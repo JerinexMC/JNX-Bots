@@ -29,8 +29,12 @@ public final class BotCommands {
                             }
 
                             try {
-                                BotManager.spawn(name, source);
-                                source.sendFeedback(() -> Text.literal("Spawned and registered bot: " + name), false);
+                                ServerPlayerEntity spawned = BotManager.spawn(name, source);
+                                if (spawned == null) {
+                                    source.sendFeedback(() -> Text.literal("Spawn requested for " + name + ". Waiting for HeroBot to register the player; check /bot list in a moment."), false);
+                                } else {
+                                    source.sendFeedback(() -> Text.literal("Spawned and registered bot: " + name), false);
+                                }
                                 return 1;
                             } catch (Exception exception) {
                                 source.sendError(Text.literal("Could not spawn bot: " + exception.getMessage()));
@@ -60,14 +64,20 @@ public final class BotCommands {
                 .then(literal("list")
                     .executes(context -> {
                         var bots = BotManager.all();
-                        if (bots.isEmpty()) {
+                        var pending = BotManager.pendingNames();
+                        if (bots.isEmpty() && pending.isEmpty()) {
                             context.getSource().sendFeedback(() -> Text.literal("No JNX bots are currently spawned."), false);
                         } else {
-                            String names = bots.stream().map(bot -> bot.getName().getString())
-                                .collect(java.util.stream.Collectors.joining(", "));
-                            context.getSource().sendFeedback(() -> Text.literal("JNX bots: " + names), false);
+                            if (!bots.isEmpty()) {
+                                String names = bots.stream().map(bot -> bot.getName().getString())
+                                    .collect(java.util.stream.Collectors.joining(", "));
+                                context.getSource().sendFeedback(() -> Text.literal("Registered JNX bots: " + names), false);
+                            }
+                            if (!pending.isEmpty()) {
+                                context.getSource().sendFeedback(() -> Text.literal("Waiting for HeroBot registration: " + String.join(", ", pending)), false);
+                            }
                         }
-                        return bots.size();
+                        return bots.size() + pending.size();
                     })
                 )
                 .then(literal("target")
