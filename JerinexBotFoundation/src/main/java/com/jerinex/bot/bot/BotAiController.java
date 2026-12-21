@@ -1,5 +1,7 @@
 package com.jerinex.bot.bot;
 
+import com.jerinex.bot.config.BotConfig;
+
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
