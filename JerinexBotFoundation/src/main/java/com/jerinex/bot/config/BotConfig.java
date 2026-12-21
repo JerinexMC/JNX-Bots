@@ -17,8 +17,17 @@ public final class BotConfig {
     public boolean showStatusMessages = true;
     public boolean debugLogging = false;
     public boolean showNameTags = true;
+    public boolean swordAutoTargetEnabled = true;
+    public boolean swordAutoAttackEnabled = true;
+    public double swordAutoAttackRange = 3.0;
+    public double maxTargetDistance = 32.0;
 
     private BotConfig() {}
+
+    public static void setSwordAutoAttackRange(double value) {
+        INSTANCE.swordAutoAttackRange = Math.max(2.0, Math.min(6.0, value));
+        save();
+    }
 
     public static BotConfig get() {
         return INSTANCE;
@@ -51,6 +60,8 @@ public final class BotConfig {
             case "show-status-messages" -> INSTANCE.showStatusMessages = !INSTANCE.showStatusMessages;
             case "debug-logging" -> INSTANCE.debugLogging = !INSTANCE.debugLogging;
             case "show-name-tags" -> INSTANCE.showNameTags = !INSTANCE.showNameTags;
+            case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = !INSTANCE.swordAutoTargetEnabled;
+            case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = !INSTANCE.swordAutoAttackEnabled;
             default -> { return false; }
         }
         save();
@@ -62,6 +73,8 @@ public final class BotConfig {
             case "show-status-messages" -> INSTANCE.showStatusMessages;
             case "debug-logging" -> INSTANCE.debugLogging;
             case "show-name-tags" -> INSTANCE.showNameTags;
+            case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled;
+            case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled;
             default -> false;
         };
     }
