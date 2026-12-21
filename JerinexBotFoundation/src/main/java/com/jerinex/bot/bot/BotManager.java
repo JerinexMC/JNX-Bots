@@ -90,6 +90,16 @@ public final class BotManager {
         return bot;
     }
 
+    /** Manually adopt an already-online HeroBot player into the JNX registry. */
+    public static ServerPlayerEntity registerExisting(String name, MinecraftServer server) {
+        ServerPlayerEntity player = server.getPlayerManager().getPlayer(name);
+        if (player == null || !player.isAlive()) return null;
+        String key = normalize(name);
+        PENDING.remove(key);
+        BOTS.put(key, player);
+        return player;
+    }
+
     public static ServerPlayerEntity get(String name) {
         return BOTS.get(normalize(name));
     }
