@@ -43,6 +43,7 @@ public final class BotAiController {
         boolean pCritGate;
         boolean firstEncounter = true;
         boolean encounterActive;
+        boolean repositionSequence;
         final Deque<Long> hitsTaken = new ArrayDeque<>();
     }
 
@@ -170,6 +171,7 @@ public final class BotAiController {
             if (RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
                 state.movementMode = 2;
                 state.movementTicks = 2 + RANDOM.nextInt(3);
+                state.repositionSequence = true;
             }
         }
 
@@ -181,6 +183,7 @@ public final class BotAiController {
         if (!state.encounterActive && distance <= 6.0 && serverTick - state.lastCombatTick >= 100) {
             state.encounterActive = true;
             state.encounterTick = serverTick;
+            state.lastCombatTick = serverTick;
             state.hitSelect = true;
             state.hitSelectTicks = 40;
             if (state.firstEncounter) {
@@ -217,8 +220,16 @@ public final class BotAiController {
     }
 
     private static void updateMovement(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
-        if (state.movementTicks > 0) state.movementTicks--;
-        else if (state.movementMode != 0) state.movementMode = 0;
+        if (state.movementTicks > 0) {
+            state.movementTicks--;
+        } else if (state.repositionSequence && state.movementMode == 2) {
+            state.movementMode = 3;
+            state.movementTicks = 3 + RANDOM.nextInt(3);
+            state.repositionSequence = false;
+        } else if (state.movementMode != 0) {
+            state.movementMode = 0;
+            state.repositionSequence = false;
+        }
 
         Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
         if (toward.lengthSquared() < 0.0001) {
