@@ -22,7 +22,7 @@ public final class BotManager {
             throw new IllegalArgumentException("A bot with that name already exists.");
         }
 
-        ServerWorld world = owner.getServerWorld();
+        ServerWorld world = (ServerWorld) owner.getWorld();
         GameProfile profile = new GameProfile(UUID.randomUUID(), name);
         FakePlayer bot = FakePlayer.get(world, profile);
 
