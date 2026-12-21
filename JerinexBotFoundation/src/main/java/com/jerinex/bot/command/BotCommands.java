@@ -58,7 +58,7 @@ public final class BotCommands {
                         if (bots.isEmpty()) {
                             context.getSource().sendFeedback(() -> Text.literal("No JNX bots are currently spawned."), false);
                         } else {
-                            String names = bots.stream().map(bot -> bot.getGameProfile().getName())
+                            String names = bots.stream().map(bot -> bot.getName().getString())
                                 .collect(java.util.stream.Collectors.joining(", "));
                             context.getSource().sendFeedback(() -> Text.literal("JNX bots: " + names), false);
                         }
