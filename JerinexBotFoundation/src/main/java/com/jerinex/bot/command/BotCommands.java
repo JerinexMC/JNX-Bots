@@ -43,6 +43,20 @@ public final class BotCommands {
                         })
                     )
                 )
+                .then(literal("register")
+                    .then(argument("name", StringArgumentType.word())
+                        .executes(context -> {
+                            String name = StringArgumentType.getString(context, "name");
+                            ServerPlayerEntity player = BotManager.registerExisting(name, context.getSource().getServer());
+                            if (player == null) {
+                                context.getSource().sendError(Text.literal("No online player named " + name + " was found to register."));
+                                return 0;
+                            }
+                            context.getSource().sendFeedback(() -> Text.literal("Registered existing HeroBot player as JNX bot: " + name), false);
+                            return 1;
+                        })
+                    )
+                )
                 .then(literal("despawn")
                     .then(argument("name", StringArgumentType.word())
                         .executes(context -> {
