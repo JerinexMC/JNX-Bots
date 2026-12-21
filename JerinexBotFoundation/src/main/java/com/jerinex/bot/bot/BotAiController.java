@@ -289,14 +289,11 @@ public final class BotAiController {
         var inventory = bot.getInventory();
         for (int slot = 0; slot < inventory.size(); slot++) {
             ItemStack candidate = inventory.getStack(slot);
-            if (candidate.isEmpty() || !(candidate.getItem() instanceof net.minecraft.item.Equipment equipment)) {
+            if (candidate.isEmpty() || !(candidate.getItem() instanceof net.minecraft.item.ArmorItem armorItem)) {
                 continue;
             }
 
-            net.minecraft.entity.EquipmentSlot equipmentSlot = equipment.getSlotType();
-            if (equipmentSlot.getType() != net.minecraft.entity.EquipmentSlot.Type.HUMANOID_ARMOR) {
-                continue;
-            }
+            net.minecraft.entity.EquipmentSlot equipmentSlot = armorItem.getSlotType();
 
             ItemStack worn = bot.getEquippedStack(equipmentSlot);
             if (armorScore(candidate) <= armorScore(worn)) continue;
