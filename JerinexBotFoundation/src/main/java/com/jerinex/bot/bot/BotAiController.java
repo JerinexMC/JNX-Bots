@@ -289,11 +289,24 @@ public final class BotAiController {
         var inventory = bot.getInventory();
         for (int slot = 0; slot < inventory.size(); slot++) {
             ItemStack candidate = inventory.getStack(slot);
-            if (candidate.isEmpty() || !(candidate.getItem() instanceof net.minecraft.item.ArmorItem armorItem)) {
+            if (candidate.isEmpty()) continue;
+
+            // In 1.21.11 the armor item API moved; identify the four humanoid
+            // armor slots from the registered item path instead of depending
+            // on the removed net.minecraft.item.ArmorItem class.
+            String itemPath = Registries.ITEM.getId(candidate.getItem()).getPath();
+            net.minecraft.entity.EquipmentSlot equipmentSlot;
+            if (itemPath.endsWith("_helmet")) {
+                equipmentSlot = net.minecraft.entity.EquipmentSlot.HEAD;
+            } else if (itemPath.endsWith("_chestplate")) {
+                equipmentSlot = net.minecraft.entity.EquipmentSlot.CHEST;
+            } else if (itemPath.endsWith("_leggings")) {
+                equipmentSlot = net.minecraft.entity.EquipmentSlot.LEGS;
+            } else if (itemPath.endsWith("_boots")) {
+                equipmentSlot = net.minecraft.entity.EquipmentSlot.FEET;
+            } else {
                 continue;
             }
-
-            net.minecraft.entity.EquipmentSlot equipmentSlot = armorItem.getSlotType();
 
             ItemStack worn = bot.getEquippedStack(equipmentSlot);
             if (armorScore(candidate) <= armorScore(worn)) continue;
