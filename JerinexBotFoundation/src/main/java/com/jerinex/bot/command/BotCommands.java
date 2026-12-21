@@ -4,6 +4,8 @@ import com.jerinex.bot.bot.BotManager;
 import com.jerinex.bot.config.BotConfig;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.text.Text;
 
@@ -68,6 +70,37 @@ public final class BotCommands {
                         return bots.size();
                     })
                 )
+                .then(literal("target")
+                    .then(argument("bot", StringArgumentType.word())
+                        .then(argument("player", StringArgumentType.word())
+                            .executes(context -> {
+                                String botName = StringArgumentType.getString(context, "bot");
+                                String playerName = StringArgumentType.getString(context, "player");
+                                ServerPlayerEntity bot = BotManager.get(botName);
+                                ServerPlayerEntity target = context.getSource().getServer().getPlayerManager().getPlayer(playerName);
+                                if (bot == null || target == null || bot == target) {
+                                    context.getSource().sendError(Text.literal("Bot or target player was not found."));
+                                    return 0;
+                                }
+                                com.jerinex.bot.bot.BotAiController.setTarget(botName, target);
+                                context.getSource().sendFeedback(() -> Text.literal(botName + " is now following " + playerName + "."), false);
+                                return 1;
+                            })
+                        )
+                        .then(literal("clear")
+                            .executes(context -> {
+                                String botName = StringArgumentType.getString(context, "bot");
+                                if (BotManager.get(botName) == null) {
+                                    context.getSource().sendError(Text.literal("No bot named " + botName + " is registered."));
+                                    return 0;
+                                }
+                                com.jerinex.bot.bot.BotAiController.clearTarget(botName);
+                                context.getSource().sendFeedback(() -> Text.literal("Cleared target for " + botName + "."), false);
+                                return 1;
+                            })
+                        )
+                    )
+                )
                 .then(literal("settings")
                     .then(literal("show-status-messages")
                         .executes(context -> toggle(context.getSource(), "show-status-messages")))
@@ -75,12 +108,26 @@ public final class BotCommands {
                         .executes(context -> toggle(context.getSource(), "debug-logging")))
                     .then(literal("show-name-tags")
                         .executes(context -> toggle(context.getSource(), "show-name-tags")))
+                    .then(literal("auto-target")
+                        .executes(context -> toggle(context.getSource(), "sword-auto-target")))
+                    .then(literal("auto-attack")
+                        .executes(context -> toggle(context.getSource(), "sword-auto-attack")))
+                    .then(literal("sword-range")
+                        .then(argument("blocks", DoubleArgumentType.doubleArg(2.0, 6.0))
+                            .executes(context -> {
+                                double value = DoubleArgumentType.getDouble(context, "blocks");
+                                BotConfig.setSwordAutoAttackRange(value);
+                                context.getSource().sendFeedback(() -> Text.literal("Sword auto-attack range = " + value + " blocks"), false);
+                                return 1;
+                            })))
                     .executes(context -> {
                         ServerCommandSource source = context.getSource();
                         source.sendFeedback(() -> Text.literal(
                             "Status messages: " + BotConfig.value("show-status-messages")
                             + " | Debug logging: " + BotConfig.value("debug-logging")
                             + " | Name tags: " + BotConfig.value("show-name-tags")
+                            + " | Sword auto-target: " + BotConfig.value("sword-auto-target")
+                            + " | Sword auto-attack: " + BotConfig.value("sword-auto-attack")
                         ), false);
                         return 1;
                     })
