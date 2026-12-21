@@ -19,6 +19,7 @@ public final class BotConfig {
     public boolean showNameTags = true;
     public boolean swordAutoTargetEnabled = true;
     public boolean swordAutoAttackEnabled = true;
+    public boolean autoArmorEnabled = true;
     public double swordAutoAttackRange = 3.0;
     public double maxTargetDistance = 32.0;
 
@@ -62,6 +63,7 @@ public final class BotConfig {
             case "show-name-tags" -> INSTANCE.showNameTags = !INSTANCE.showNameTags;
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = !INSTANCE.swordAutoTargetEnabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = !INSTANCE.swordAutoAttackEnabled;
+            case "auto-armor" -> INSTANCE.autoArmorEnabled = !INSTANCE.autoArmorEnabled;
             default -> { return false; }
         }
         save();
@@ -75,6 +77,7 @@ public final class BotConfig {
             case "show-name-tags" -> INSTANCE.showNameTags;
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled;
+            case "auto-armor" -> INSTANCE.autoArmorEnabled;
             default -> false;
         };
     }
