@@ -11,7 +11,7 @@ public final class JerinexBotClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
             dispatcher.register(
-                literal("bot")
+                literal("botgui")
                     .then(literal("settings")
                         .then(literal("gui")
                             .executes(context -> {
