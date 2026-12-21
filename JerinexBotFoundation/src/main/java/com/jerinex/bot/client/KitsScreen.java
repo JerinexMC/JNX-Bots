@@ -25,6 +25,11 @@ public final class KitsScreen extends Screen {
             button.setMessage(toggleText("Sword auto-attack", "sword-auto-attack"));
         }).dimensions(x, y + 26, 220, 20).build());
 
+        addDrawableChild(ButtonWidget.builder(toggleText("Auto armor", "auto-armor"), button -> {
+            BotConfig.toggle("auto-armor");
+            button.setMessage(toggleText("Auto armor", "auto-armor"));
+        }).dimensions(x, y + 104, 220, 20).build());
+
         addDrawableChild(ButtonWidget.builder(rangeText(), button -> {
             BotConfig.setSwordAutoAttackRange(BotConfig.get().swordAutoAttackRange + 0.5);
             button.setMessage(rangeText());
@@ -37,7 +42,7 @@ public final class KitsScreen extends Screen {
         }).dimensions(x, y + 78, 220, 20).build());
 
         addDrawableChild(ButtonWidget.builder(Text.literal("Close"), button -> close())
-            .dimensions(x, y + 108, 220, 20).build());
+            .dimensions(x, y + 134, 220, 20).build());
     }
 
     private Text toggleText(String label, String key) {
@@ -54,7 +59,7 @@ public final class KitsScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 24, 0xFFFFFF);
         context.drawCenteredTextWithShadow(textRenderer,
             Text.literal("Sword kit settings apply when the bot's inventory matches Sword kit rules."),
-            width / 2, height / 4 + 138, 0xAAAAAA);
+            width / 2, height / 4 + 164, 0xAAAAAA);
         super.render(context, mouseX, mouseY, delta);
     }
 
