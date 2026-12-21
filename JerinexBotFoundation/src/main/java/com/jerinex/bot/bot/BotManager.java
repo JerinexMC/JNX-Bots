@@ -66,6 +66,7 @@ public final class BotManager {
     }
 
     public static ServerPlayerEntity remove(String name) {
+        com.jerinex.bot.bot.BotAiController.removeState(name);
         ServerPlayerEntity bot = BOTS.remove(normalize(name));
         if (bot == null) return null;
 
