@@ -1,5 +1,6 @@
 package com.jerinex.bot.bot;
 
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -13,6 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class BotManager {
     private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
+    private static final Map<String, Integer> PENDING = new ConcurrentHashMap<>();
+    private static final int SPAWN_REGISTRATION_TIMEOUT_TICKS = 200;
 
     private BotManager() {}
 
@@ -24,7 +27,7 @@ public final class BotManager {
      */
     public static ServerPlayerEntity spawn(String name, ServerCommandSource source) throws Exception {
         String key = normalize(name);
-        if (BOTS.containsKey(key)) {
+        if (BOTS.containsKey(key) || PENDING.containsKey(key)) {
             throw new IllegalArgumentException("A JNX bot with that name is already registered.");
         }
 
@@ -54,18 +57,20 @@ public final class BotManager {
         // Do not report success just because the command executed: confirm
         // that the server's player manager now contains the spawned player.
         ServerPlayerEntity bot = source.getServer().getPlayerManager().getPlayer(name);
-        if (bot == null || !bot.isAlive()) {
-            throw new IllegalStateException(
-                "HeroBot's playerspawn command ran, but the server did not register " + name
-                + ". Check that HeroBot is installed and compatible."
-            );
+        if (bot != null && bot.isAlive()) {
+            BOTS.put(key, bot);
+            return bot;
         }
 
-        BOTS.put(key, bot);
-        return bot;
+        // HeroBot can finish adding the player after its command returns.
+        // Keep the spawn pending and let the server tick register it once online.
+        PENDING.put(key, SPAWN_REGISTRATION_TIMEOUT_TICKS);
+        return null;
     }
 
     public static ServerPlayerEntity remove(String name) {
+        String key = normalize(name);
+        PENDING.remove(key);
         com.jerinex.bot.bot.BotAiController.removeState(name);
         ServerPlayerEntity bot = BOTS.remove(normalize(name));
         if (bot == null) return null;
@@ -90,6 +95,31 @@ public final class BotManager {
 
     public static Collection<ServerPlayerEntity> all() {
         return java.util.List.copyOf(BOTS.values());
+    }
+
+    public static Collection<String> pendingNames() {
+        return PENDING.keySet().stream().sorted().toList();
+    }
+
+    /** Register HeroBot players once they appear in the server player manager. */
+    public static void tick(MinecraftServer server) {
+        for (Map.Entry<String, Integer> entry : java.util.List.copyOf(PENDING.entrySet())) {
+            String key = entry.getKey();
+            String name = key;
+            ServerPlayerEntity player = server.getPlayerManager().getPlayer(name);
+            if (player != null && player.isAlive()) {
+                BOTS.put(key, player);
+                PENDING.remove(key);
+                continue;
+            }
+
+            int remaining = entry.getValue() - 1;
+            if (remaining <= 0) {
+                PENDING.remove(key);
+            } else {
+                PENDING.replace(key, entry.getValue(), remaining);
+            }
+        }
     }
 
     public static void removeAll() {
