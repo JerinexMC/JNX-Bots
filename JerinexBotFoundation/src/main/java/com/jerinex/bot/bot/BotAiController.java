@@ -5,6 +5,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.registry.Registries;
+import net.minecraft.item.ItemStack;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -42,6 +44,13 @@ public final class BotAiController {
 
             String name = bot.getName().getString();
             String id = key(name);
+            if (!isSwordKit(bot)) {
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
+                bot.setSprinting(false);
+                continue;
+            }
+
             PlayerEntity target = resolveTarget(bot, server, id);
             if (target == null || !target.isAlive()) {
                 bot.forwardSpeed = 0.0f;
@@ -55,6 +64,7 @@ public final class BotAiController {
             double distanceSquared = bot.squaredDistanceTo(target);
             double range = BotConfig.get().swordAutoAttackRange;
             if (BotConfig.get().swordAutoAttackEnabled
+                && !hasHigherPriorityAction(bot)
                 && distanceSquared <= range * range
                 && bot.canSee(target)
                 && isFacingTarget(bot, target, 8.0f)) {
@@ -94,6 +104,32 @@ public final class BotAiController {
                 bot.setSprinting(false);
             }
         }
+    }
+
+    private static boolean isSwordKit(ServerPlayerEntity bot) {
+        for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty()) continue;
+            String item = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (item.equals("shield") || item.equals("cobweb") || item.equals("wind_charge")
+                || item.equals("spear") || item.equals("trident")
+                || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasHigherPriorityAction(ServerPlayerEntity bot) {
+        var tags = bot.getCommandTags();
+        return tags.contains("botrinex_action_priority")
+            || tags.contains("jnx_hit_select")
+            || tags.contains("jnx_uppercut_windup")
+            || tags.contains("jnx_p_crit_gate")
+            || tags.contains("jnx_falling_sprint")
+            || tags.contains("jnx_combo_escape")
+            || tags.contains("jnx_backstab")
+            || tags.contains("jnx_reposition");
     }
 
     private static PlayerEntity resolveTarget(ServerPlayerEntity bot, MinecraftServer server, String id) {
