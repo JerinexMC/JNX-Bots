@@ -136,6 +136,8 @@ public final class BotCommands {
                         .executes(context -> toggle(context.getSource(), "sword-auto-target")))
                     .then(literal("auto-attack")
                         .executes(context -> toggle(context.getSource(), "sword-auto-attack")))
+                    .then(literal("auto-armor")
+                        .executes(context -> toggle(context.getSource(), "auto-armor")))
                     .then(literal("sword-range")
                         .then(argument("blocks", DoubleArgumentType.doubleArg(2.0, 6.0))
                             .executes(context -> {
@@ -152,6 +154,7 @@ public final class BotCommands {
                             + " | Name tags: " + BotConfig.value("show-name-tags")
                             + " | Sword auto-target: " + BotConfig.value("sword-auto-target")
                             + " | Sword auto-attack: " + BotConfig.value("sword-auto-attack")
+                            + " | Auto armor: " + BotConfig.value("auto-armor")
                         ), false);
                         return 1;
                     })
