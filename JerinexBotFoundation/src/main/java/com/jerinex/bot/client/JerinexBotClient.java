@@ -11,6 +11,18 @@ public final class JerinexBotClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
             dispatcher.register(
+                literal("kits")
+                    .executes(context -> {
+                        MinecraftClient.getInstance().send(() ->
+                            MinecraftClient.getInstance().setScreen(new KitsScreen())
+                        );
+                        return 1;
+                    })
+            )
+        );
+
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+            dispatcher.register(
                 literal("botgui")
                     .then(literal("settings")
                         .then(literal("gui")
