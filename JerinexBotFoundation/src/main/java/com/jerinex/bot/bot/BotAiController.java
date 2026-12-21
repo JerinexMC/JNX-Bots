@@ -44,6 +44,7 @@ public final class BotAiController {
         boolean firstEncounter = true;
         boolean encounterActive;
         boolean repositionSequence;
+        boolean wasWithinBackstabRange;
         final Deque<Long> hitsTaken = new ArrayDeque<>();
     }
 
@@ -160,7 +161,10 @@ public final class BotAiController {
                 state.movementTicks = 40;
                 state.comboWhiff = 1;
             }
-            if (state.hitSelect) state.hitSelect = false;
+            if (state.hitSelect) {
+                state.hitSelect = false;
+                state.uppercutDelay = 3 + RANDOM.nextInt(4);
+            }
         }
 
         if (targetHealth < state.targetHealth - 0.01f) {
@@ -212,10 +216,15 @@ public final class BotAiController {
         }
 
         // Close-range flank/backstab window.
-        if (distance <= 2.0 && state.movementMode != 1 && state.movementTicks <= 0
-            && RANDOM.nextFloat() < 0.025f) {
-            state.movementMode = 2 + RANDOM.nextInt(2);
-            state.movementTicks = 40;
+        if (distance <= 2.0 && !state.wasWithinBackstabRange) {
+            state.wasWithinBackstabRange = true;
+            if (state.movementMode != 1 && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.50f) {
+                state.movementMode = 2 + RANDOM.nextInt(2);
+                state.movementTicks = 40;
+                state.repositionSequence = false;
+            }
+        } else if (distance > 2.0) {
+            state.wasWithinBackstabRange = false;
         }
     }
 
