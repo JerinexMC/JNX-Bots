@@ -221,8 +221,8 @@ public final class BotAiController {
             state.wasWithinBackstabRange = true;
             if (state.movementMode != 1 && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.50f) {
                 state.movementMode = 2 + RANDOM.nextInt(2);
-                state.movementTicks = 40;
-                state.repositionSequence = false;
+                state.movementTicks = 2 + RANDOM.nextInt(3);
+                state.repositionSequence = true;
             }
         } else if (distance > 2.0) {
             state.wasWithinBackstabRange = false;
@@ -268,21 +268,25 @@ public final class BotAiController {
 
         if (state.groundHitPause <= 0) {
             if (state.movementMode == 2) {
-                horizontal = horizontal.add(side.multiply(-0.16));
+                horizontal = horizontal.add(side.multiply(-0.055));
             } else if (state.movementMode == 3) {
-                horizontal = horizontal.add(side.multiply(0.16));
+                horizontal = horizontal.add(side.multiply(0.055));
             }
         }
 
         // Drive horizontal motion directly. Tiny addVelocity impulses were being
         // damped by normal player friction, making the bot crawl despite sprinting.
-        double maxHorizontal = 0.30;
+        double maxHorizontal = 0.29;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setVelocity(horizontal.x, bot.getVelocity().y, horizontal.z);
+
+        // Keep sprint active whenever grounded, including during short strafes
+        // and backpedal jukes, to avoid grounded non-sprint sword movement.
+        bot.setSprinting(bot.isOnGround());
     }
 
     private static void equipBestArmor(ServerPlayerEntity bot) {
