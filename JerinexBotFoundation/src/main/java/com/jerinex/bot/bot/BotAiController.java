@@ -70,6 +70,7 @@ public final class BotAiController {
             if (bot == null || !bot.isAlive()) continue;
 
             String id = key(bot.getName().getString());
+            if (BotConfig.get().autoArmorEnabled) equipBestArmor(bot);
             if (!isSwordKit(bot)) {
                 stop(bot);
                 continue;
@@ -244,43 +245,80 @@ public final class BotAiController {
         if (toward.lengthSquared() < 0.0001) {
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
+            bot.setSprinting(false);
+            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
             return;
         }
+
         toward = toward.normalize();
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
+        Vec3d horizontal = Vec3d.ZERO;
+        boolean approaching = distance > 2.65;
+        boolean backpedaling = state.movementMode == 1 && distance < 4.0;
 
-        if (state.movementMode == 1 && distance < 4.0) {
-            bot.forwardSpeed = -1.0f;
-            bot.sidewaysSpeed = 0.0f;
+        if (backpedaling) {
+            horizontal = toward.multiply(-0.19);
             bot.setSprinting(false);
-            bot.addVelocity(-toward.x * 0.055, 0.0, -toward.z * 0.055);
-            return;
-        }
-
-        if (distance > 2.65) {
-            bot.forwardSpeed = 1.0f;
+        } else if (approaching) {
+            horizontal = toward.multiply(bot.isOnGround() ? 0.27 : 0.23);
             bot.setSprinting(true);
-            bot.addVelocity(toward.x * (bot.isOnGround() ? 0.045 : 0.012),
-                0.0, toward.z * (bot.isOnGround() ? 0.045 : 0.012));
         } else {
-            bot.forwardSpeed = 0.0f;
             bot.setSprinting(false);
         }
 
-        if (state.groundHitPause > 0) {
-            bot.sidewaysSpeed = 0.0f;
-            return;
+        if (state.groundHitPause <= 0) {
+            if (state.movementMode == 2) {
+                horizontal = horizontal.add(side.multiply(-0.16));
+            } else if (state.movementMode == 3) {
+                horizontal = horizontal.add(side.multiply(0.16));
+            }
         }
 
-        if (state.movementMode == 2) {
-            bot.sidewaysSpeed = -0.35f;
-            bot.addVelocity(-side.x * 0.025, 0.0, -side.z * 0.025);
-        } else if (state.movementMode == 3) {
-            bot.sidewaysSpeed = 0.35f;
-            bot.addVelocity(side.x * 0.025, 0.0, side.z * 0.025);
-        } else {
-            bot.sidewaysSpeed = 0.0f;
+        // Drive horizontal motion directly. Tiny addVelocity impulses were being
+        // damped by normal player friction, making the bot crawl despite sprinting.
+        double maxHorizontal = 0.30;
+        if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
+            horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setVelocity(horizontal.x, bot.getVelocity().y, horizontal.z);
+    }
+
+    private static void equipBestArmor(ServerPlayerEntity bot) {
+        var inventory = bot.getInventory();
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            ItemStack candidate = inventory.getStack(slot);
+            if (candidate.isEmpty() || !(candidate.getItem() instanceof net.minecraft.item.Equipment equipment)) {
+                continue;
+            }
+
+            net.minecraft.entity.EquipmentSlot equipmentSlot = equipment.getSlotType();
+            if (equipmentSlot.getType() != net.minecraft.entity.EquipmentSlot.Type.HUMANOID_ARMOR) {
+                continue;
+            }
+
+            ItemStack worn = bot.getEquippedStack(equipmentSlot);
+            if (armorScore(candidate) <= armorScore(worn)) continue;
+
+            ItemStack replacement = candidate.copy();
+            inventory.setStack(slot, worn.copy());
+            bot.equipStack(equipmentSlot, replacement);
+        }
+    }
+
+    private static int armorScore(ItemStack stack) {
+        if (stack.isEmpty()) return 0;
+        String id = Registries.ITEM.getId(stack.getItem()).getPath();
+        int materialScore;
+        if (id.startsWith("netherite_")) materialScore = 6;
+        else if (id.startsWith("diamond_")) materialScore = 5;
+        else if (id.startsWith("iron_")) materialScore = 4;
+        else if (id.startsWith("chainmail_")) materialScore = 3;
+        else if (id.startsWith("golden_")) materialScore = 2;
+        else if (id.startsWith("leather_")) materialScore = 1;
+        else materialScore = 0;
+        return materialScore * 1000 + (stack.isDamageable() ? stack.getMaxDamage() - stack.getDamage() : 0);
     }
 
     private static boolean isSwordKit(ServerPlayerEntity bot) {
