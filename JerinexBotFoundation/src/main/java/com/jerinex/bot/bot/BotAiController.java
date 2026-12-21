@@ -1,110 +1,265 @@
 package com.jerinex.bot.bot;
 
 import com.jerinex.bot.config.BotConfig;
-
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.registry.Registries;
-import net.minecraft.item.ItemStack;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 
 public final class BotAiController {
     private static final Map<String, UUID> TARGETS = new HashMap<>();
-    private static final Map<String, Integer> ATTACK_DELAYS = new HashMap<>();
+    private static final Map<String, State> STATES = new HashMap<>();
+    private static final Random RANDOM = new Random();
+    private static long serverTick;
 
     private BotAiController() {}
 
+    private static final class State {
+        UUID target;
+        float botHealth;
+        float targetHealth;
+        long lastCombatTick;
+        long encounterTick;
+        int openingDelay;
+        int hitSelectTicks;
+        int uppercutDelay;
+        int movementTicks;
+        int movementMode; // 0 approach, 1 backpedal, 2 left, 3 right
+        int groundHitPause;
+        int comboWhiff;
+        boolean hitSelect;
+        boolean pCritGate;
+        boolean firstEncounter = true;
+        boolean encounterActive;
+        final Deque<Long> hitsTaken = new ArrayDeque<>();
+    }
+
     public static void setTarget(String botName, PlayerEntity target) {
         TARGETS.put(key(botName), target.getUuid());
+        STATES.remove(key(botName));
     }
 
     public static void clearTarget(String botName) {
         TARGETS.remove(key(botName));
-        ATTACK_DELAYS.remove(key(botName));
-        ServerPlayerEntity bot = BotManager.get(botName);
-        if (bot != null) {
-            bot.forwardSpeed = 0.0f;
-            bot.sidewaysSpeed = 0.0f;
-            bot.setSprinting(false);
-        }
+        STATES.remove(key(botName));
+        stop(BotManager.get(botName));
     }
 
     public static void removeState(String botName) {
         TARGETS.remove(key(botName));
-        ATTACK_DELAYS.remove(key(botName));
+        STATES.remove(key(botName));
     }
 
     public static void tick(MinecraftServer server) {
+        serverTick++;
         for (ServerPlayerEntity bot : BotManager.all()) {
             if (bot == null || !bot.isAlive()) continue;
 
-            String name = bot.getName().getString();
-            String id = key(name);
+            String id = key(bot.getName().getString());
             if (!isSwordKit(bot)) {
-                bot.forwardSpeed = 0.0f;
-                bot.sidewaysSpeed = 0.0f;
-                bot.setSprinting(false);
+                stop(bot);
                 continue;
             }
 
-            PlayerEntity target = resolveTarget(bot, server, id);
+            PlayerEntity target = resolveTarget(bot, id);
             if (target == null || !target.isAlive()) {
-                bot.forwardSpeed = 0.0f;
-                bot.sidewaysSpeed = 0.0f;
-                bot.setSprinting(false);
+                stop(bot);
+                STATES.remove(id);
                 continue;
             }
 
+            State state = STATES.computeIfAbsent(id, ignored -> newState(bot, target));
+            if (!target.getUuid().equals(state.target)) {
+                state = newState(bot, target);
+                STATES.put(id, state);
+            }
+
+            updateCombatSignals(bot, target, state);
             aimAt(bot, target);
 
-            double distanceSquared = bot.squaredDistanceTo(target);
-            double range = BotConfig.get().swordAutoAttackRange;
-            if (BotConfig.get().swordAutoAttackEnabled
-                && !hasHigherPriorityAction(bot)
-                && distanceSquared <= range * range
-                && bot.canSee(target)
-                && isFacingTarget(bot, target, 8.0f)) {
-                int delay = ATTACK_DELAYS.getOrDefault(id, 0);
-                if (delay <= 0) {
-                    bot.attack(target);
-                    bot.swingHand(net.minecraft.util.Hand.MAIN_HAND);
-                    ATTACK_DELAYS.put(id, 10);
+            double distance = Math.sqrt(bot.squaredDistanceTo(target));
+            boolean visible = bot.canSee(target);
+            boolean facing = isFacingTarget(bot, target, 9.0f);
+            boolean priorityAction = hasExternalPriorityAction(bot);
+
+            updateEncounter(bot, target, state, distance);
+            updateMovement(bot, target, state, distance);
+
+            if (state.uppercutDelay > 0) state.uppercutDelay--;
+            if (state.groundHitPause > 0) state.groundHitPause--;
+
+            boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
+                && !priorityAction
+                && !state.hitSelect
+                && state.openingDelay <= 0
+                && state.uppercutDelay <= 0
+                && (!state.pCritGate || (!bot.isOnGround() && bot.getVelocity().y < 0.0))
+                && distance <= BotConfig.get().swordAutoAttackRange
+                && visible
+                && facing
+                && bot.getAttackCooldownProgress(0.5f) >= 1.0f;
+
+            if (mayAttack) {
+                if (state.comboWhiff > 0) {
+                    state.comboWhiff--;
                 } else {
-                    ATTACK_DELAYS.put(id, delay - 1);
+                    bot.attack(target);
+                    bot.swingHand(Hand.MAIN_HAND);
+                    state.pCritGate = false;
+                    // A small randomized pause avoids issuing attack calls every server tick.
+                    state.openingDelay = 1 + RANDOM.nextInt(3);
                 }
-            } else {
-                ATTACK_DELAYS.put(id, Math.max(0, ATTACK_DELAYS.getOrDefault(id, 0) - 1));
             }
 
-            // Keep a small gap so the bot does not continually push into the target.
-            double horizontalDistance = Math.sqrt(
-                Math.pow(target.getX() - bot.getX(), 2) +
-                Math.pow(target.getZ() - bot.getZ(), 2)
-            );
-            if (horizontalDistance > 2.65) {
-                double dx = target.getX() - bot.getX();
-                double dz = target.getZ() - bot.getZ();
-                double length = Math.sqrt(dx * dx + dz * dz);
-                if (length > 0.001) {
-                    dx /= length;
-                    dz /= length;
-                    bot.forwardSpeed = 1.0f;
-                    bot.sidewaysSpeed = 0.0f;
-                    bot.setSprinting(true);
-                    double acceleration = bot.isOnGround() ? 0.045 : 0.012;
-                    bot.addVelocity(dx * acceleration, 0.0, dz * acceleration);
-                }
-            } else {
-                bot.forwardSpeed = 0.0f;
-                bot.sidewaysSpeed = 0.0f;
-                bot.setSprinting(false);
+            if (state.openingDelay > 0) state.openingDelay--;
+        }
+    }
+
+    private static State newState(ServerPlayerEntity bot, PlayerEntity target) {
+        State state = new State();
+        state.target = target.getUuid();
+        state.botHealth = bot.getHealth();
+        state.targetHealth = target.getHealth();
+        state.lastCombatTick = serverTick;
+        state.encounterTick = serverTick;
+        return state;
+    }
+
+    private static void updateCombatSignals(ServerPlayerEntity bot, PlayerEntity target, State state) {
+        float botHealth = bot.getHealth();
+        float targetHealth = target.getHealth();
+
+        if (botHealth < state.botHealth - 0.01f) {
+            state.lastCombatTick = serverTick;
+            state.hitsTaken.addLast(serverTick);
+            while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
+                state.hitsTaken.removeFirst();
             }
+
+            // Jump reset: a short upward impulse after taking a hit while grounded.
+            if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
+
+            // Upward knockback arms the falling-only P-crit gate.
+            if (bot.getVelocity().y > 0.08) state.pCritGate = true;
+
+            if (state.hitsTaken.size() >= 2 && state.hitsTaken.size() <= 3 && RANDOM.nextFloat() < 0.75f) {
+                state.movementMode = 1;
+                state.movementTicks = 40;
+                state.comboWhiff = 1;
+            }
+            if (state.hitSelect) state.hitSelect = false;
+        }
+
+        if (targetHealth < state.targetHealth - 0.01f) {
+            state.lastCombatTick = serverTick;
+            if (bot.isOnGround()) state.groundHitPause = 3;
+
+            // Reposition after occasional hits: short left/right sequence.
+            if (RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
+                state.movementMode = 2;
+                state.movementTicks = 2 + RANDOM.nextInt(3);
+            }
+        }
+
+        state.botHealth = botHealth;
+        state.targetHealth = targetHealth;
+    }
+
+    private static void updateEncounter(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
+        if (!state.encounterActive && distance <= 6.0 && serverTick - state.lastCombatTick >= 100) {
+            state.encounterActive = true;
+            state.encounterTick = serverTick;
+            state.hitSelect = true;
+            state.hitSelectTicks = 40;
+            if (state.firstEncounter) {
+                state.openingDelay = 250 + RANDOM.nextInt(71);
+                state.firstEncounter = false;
+                if (distance > 2.9 && RANDOM.nextFloat() < 0.35f) {
+                    state.movementMode = 1;
+                    state.movementTicks = 4 + RANDOM.nextInt(3);
+                } else if (RANDOM.nextFloat() < 0.35f) {
+                    state.movementMode = 2 + RANDOM.nextInt(2);
+                    state.movementTicks = 3 + RANDOM.nextInt(4);
+                }
+            }
+        }
+
+        if (state.hitSelect) {
+            if (distance <= 3.5 || serverTick - state.encounterTick >= 40 || state.hitSelectTicks-- <= 0) {
+                state.hitSelect = false;
+                state.uppercutDelay = 3 + RANDOM.nextInt(4);
+                if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
+            }
+        }
+
+        if (state.encounterActive && serverTick - state.lastCombatTick > 100) {
+            state.encounterActive = false;
+        }
+
+        // Close-range flank/backstab window.
+        if (distance <= 2.0 && state.movementMode != 1 && state.movementTicks <= 0
+            && RANDOM.nextFloat() < 0.025f) {
+            state.movementMode = 2 + RANDOM.nextInt(2);
+            state.movementTicks = 40;
+        }
+    }
+
+    private static void updateMovement(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
+        if (state.movementTicks > 0) state.movementTicks--;
+        else if (state.movementMode != 0) state.movementMode = 0;
+
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        if (toward.lengthSquared() < 0.0001) {
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            return;
+        }
+        toward = toward.normalize();
+        Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
+
+        if (state.movementMode == 1 && distance < 4.0) {
+            bot.forwardSpeed = -1.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setSprinting(false);
+            bot.addVelocity(-toward.x * 0.055, 0.0, -toward.z * 0.055);
+            return;
+        }
+
+        if (distance > 2.65) {
+            bot.forwardSpeed = 1.0f;
+            bot.setSprinting(true);
+            bot.addVelocity(toward.x * (bot.isOnGround() ? 0.045 : 0.012),
+                0.0, toward.z * (bot.isOnGround() ? 0.045 : 0.012));
+        } else {
+            bot.forwardSpeed = 0.0f;
+            bot.setSprinting(false);
+        }
+
+        if (state.groundHitPause > 0) {
+            bot.sidewaysSpeed = 0.0f;
+            return;
+        }
+
+        if (state.movementMode == 2) {
+            bot.sidewaysSpeed = -0.35f;
+            bot.addVelocity(-side.x * 0.025, 0.0, -side.z * 0.025);
+        } else if (state.movementMode == 3) {
+            bot.sidewaysSpeed = 0.35f;
+            bot.addVelocity(side.x * 0.025, 0.0, side.z * 0.025);
+        } else {
+            bot.sidewaysSpeed = 0.0f;
         }
     }
 
@@ -114,7 +269,7 @@ public final class BotAiController {
             if (stack.isEmpty()) continue;
             String item = Registries.ITEM.getId(stack.getItem()).getPath();
             if (item.equals("shield") || item.equals("cobweb") || item.equals("wind_charge")
-                || item.equals("spear") || item.equals("trident")
+                || item.contains("spear") || item.equals("trident")
                 || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")) {
                 return false;
             }
@@ -122,7 +277,7 @@ public final class BotAiController {
         return true;
     }
 
-    private static boolean hasHigherPriorityAction(ServerPlayerEntity bot) {
+    private static boolean hasExternalPriorityAction(ServerPlayerEntity bot) {
         var tags = bot.getCommandTags();
         return tags.contains("botrinex_action_priority")
             || tags.contains("jnx_hit_select")
@@ -134,7 +289,7 @@ public final class BotAiController {
             || tags.contains("jnx_reposition");
     }
 
-    private static PlayerEntity resolveTarget(ServerPlayerEntity bot, MinecraftServer server, String id) {
+    private static PlayerEntity resolveTarget(ServerPlayerEntity bot, String id) {
         UUID targetId = TARGETS.get(id);
         if (targetId != null) {
             PlayerEntity explicit = bot.getEntityWorld().getPlayerByUuid(targetId);
@@ -147,7 +302,8 @@ public final class BotAiController {
         PlayerEntity closest = null;
         double closestDistance = BotConfig.get().maxTargetDistance * BotConfig.get().maxTargetDistance;
         for (PlayerEntity candidate : bot.getEntityWorld().getPlayers()) {
-            if (candidate == bot || !candidate.isAlive() || BotManager.get(candidate.getName().getString()) != null) continue;
+            if (candidate == bot || !candidate.isAlive()
+                || BotManager.get(candidate.getName().getString()) != null) continue;
             double distance = bot.squaredDistanceTo(candidate);
             if (distance < closestDistance) {
                 closestDistance = distance;
@@ -165,24 +321,30 @@ public final class BotAiController {
         double dy = to.y - from.y;
         double dz = to.z - from.z;
         double horizontal = Math.sqrt(dx * dx + dz * dz);
-        float wantedYaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
-        float wantedPitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
-        bot.setYaw(approachAngle(bot.getYaw(), wantedYaw, 24.0f));
-        bot.setHeadYaw(approachAngle(bot.getHeadYaw(), wantedYaw, 30.0f));
-        bot.setPitch(approachAngle(bot.getPitch(), wantedPitch, 20.0f));
+        float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        bot.setYaw(approachAngle(bot.getYaw(), yaw, 24.0f));
+        bot.setHeadYaw(approachAngle(bot.getHeadYaw(), yaw, 30.0f));
+        bot.setPitch(approachAngle(bot.getPitch(), pitch, 20.0f));
     }
 
     private static boolean isFacingTarget(ServerPlayerEntity bot, PlayerEntity target, float tolerance) {
         Vec3d look = bot.getRotationVec(1.0f).normalize();
         Vec3d toTarget = target.getEyePos().subtract(bot.getEyePos()).normalize();
         double dot = MathHelper.clamp(look.dotProduct(toTarget), -1.0, 1.0);
-        double angle = Math.toDegrees(Math.acos(dot));
-        return angle <= tolerance;
+        return Math.toDegrees(Math.acos(dot)) <= tolerance;
     }
 
     private static float approachAngle(float current, float target, float maxStep) {
         float difference = MathHelper.wrapDegrees(target - current);
         return current + MathHelper.clamp(difference, -maxStep, maxStep);
+    }
+
+    private static void stop(ServerPlayerEntity bot) {
+        if (bot == null) return;
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(false);
     }
 
     private static String key(String name) {
