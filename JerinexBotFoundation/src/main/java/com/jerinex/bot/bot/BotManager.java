@@ -1,77 +1,108 @@
 package com.jerinex.bot.bot;
 
-import com.mojang.authlib.GameProfile;
-import net.fabricmc.fabric.api.entity.FakePlayer;
+import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.math.Vec2f;
+import net.minecraft.util.math.Vec3d;
 
 import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class BotManager {
-    private static final Map<String, FakePlayer> BOTS = new ConcurrentHashMap<>();
+    private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
 
     private BotManager() {}
 
-    public static FakePlayer spawn(String name, ServerPlayerEntity owner) {
+    /**
+     * Spawn through HeroBot's playerspawn command.
+     *
+     * This intentionally follows the working approach used by the old
+     * JerinexPvPAI BotManager instead of constructing a FakePlayer directly.
+     */
+    public static ServerPlayerEntity spawn(String name, ServerCommandSource source) throws Exception {
         String key = normalize(name);
         if (BOTS.containsKey(key)) {
-            throw new IllegalArgumentException("A bot with that name already exists.");
+            throw new IllegalArgumentException("A JNX bot with that name is already registered.");
         }
 
-        ServerWorld world = (ServerWorld) owner.getEntityWorld();
-        GameProfile profile = new GameProfile(UUID.randomUUID(), name);
-        FakePlayer bot = FakePlayer.get(world, profile);
+        ServerPlayerEntity existing = source.getServer().getPlayerManager().getPlayer(name);
+        if (existing != null) {
+            throw new IllegalArgumentException("A player or bot named " + name + " is already online.");
+        }
 
-        bot.refreshPositionAndAngles(
-            owner.getX() + 1.5,
-            owner.getY(),
-            owner.getZ() + 1.5,
-            owner.getYaw(),
-            owner.getPitch()
+        Vec3d pos = source.getPosition();
+        Vec2f rotation = source.getRotation();
+
+        // Place the bot slightly beside the command source, using the same
+        // HeroBot command path used by the old JerinexPvPAI implementation.
+        String command = String.format(
+            Locale.US,
+            "playerspawn %s at %.2f %.2f %.2f facing %.2f %.2f in survival",
+            name,
+            pos.x + 1.5,
+            pos.y,
+            pos.z + 1.5,
+            rotation.y,
+            rotation.x
         );
 
-        if (!world.spawnEntity(bot)) {
-            throw new IllegalStateException("The server refused to spawn the bot.");
+        source.getServer().getCommandManager().getDispatcher().execute(command, source);
+
+        // Do not report success just because the command executed: confirm
+        // that the server's player manager now contains the spawned player.
+        ServerPlayerEntity bot = source.getServer().getPlayerManager().getPlayer(name);
+        if (bot == null || !bot.isAlive()) {
+            throw new IllegalStateException(
+                "HeroBot's playerspawn command ran, but the server did not register " + name
+                + ". Check that HeroBot is installed and compatible."
+            );
         }
 
         BOTS.put(key, bot);
         return bot;
     }
 
-    public static FakePlayer remove(String name) {
-        FakePlayer bot = BOTS.remove(normalize(name));
-        if (bot != null) {
-            bot.discard();
+    public static ServerPlayerEntity remove(String name) {
+        ServerPlayerEntity bot = BOTS.remove(normalize(name));
+        if (bot == null) return null;
+
+        try {
+            ServerWorld world = (ServerWorld) bot.getEntityWorld();
+            String botName = bot.getName().getString();
+            world.getServer().getCommandManager().getDispatcher().execute(
+                "player " + botName + " kill",
+                world.getServer().getCommandSource()
+            );
+        } catch (Exception exception) {
+            BOTS.put(normalize(name), bot);
+            throw new IllegalStateException("Could not remove bot " + name + ": " + exception.getMessage(), exception);
         }
         return bot;
     }
 
-    public static FakePlayer get(String name) {
+    public static ServerPlayerEntity get(String name) {
         return BOTS.get(normalize(name));
     }
 
-    public static Collection<FakePlayer> all() {
-        return ListCopy.copy(BOTS.values());
+    public static Collection<ServerPlayerEntity> all() {
+        return java.util.List.copyOf(BOTS.values());
     }
 
     public static void removeAll() {
-        for (FakePlayer bot : BOTS.values()) {
-            bot.discard();
+        for (String name : java.util.List.copyOf(BOTS.keySet())) {
+            try {
+                remove(name);
+            } catch (Exception ignored) {
+                // Server shutdown must continue even if a bot cannot be removed.
+            }
         }
         BOTS.clear();
     }
 
     private static String normalize(String name) {
         return name.toLowerCase(Locale.ROOT);
-    }
-
-    private static final class ListCopy {
-        private static <T> Collection<T> copy(Collection<T> values) {
-            return java.util.List.copyOf(values);
-        }
     }
 }
