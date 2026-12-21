@@ -5,7 +5,6 @@ import com.jerinex.bot.config.BotConfig;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.server.command.ServerCommandSource;
-import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.text.Text;
 
 import static net.minecraft.server.command.CommandManager.argument;
@@ -28,9 +27,8 @@ public final class BotCommands {
                             }
 
                             try {
-                                ServerPlayerEntity owner = source.getPlayerOrThrow();
-                                BotManager.spawn(name, owner);
-                                source.sendFeedback(() -> Text.literal("Spawned bot: " + name), false);
+                                BotManager.spawn(name, source);
+                                source.sendFeedback(() -> Text.literal("Spawned and registered bot: " + name), false);
                                 return 1;
                             } catch (Exception exception) {
                                 source.sendError(Text.literal("Could not spawn bot: " + exception.getMessage()));
@@ -43,12 +41,17 @@ public final class BotCommands {
                     .then(argument("name", StringArgumentType.word())
                         .executes(context -> {
                             String name = StringArgumentType.getString(context, "name");
-                            if (BotManager.remove(name) == null) {
-                                context.getSource().sendError(Text.literal("No bot named " + name + " is registered."));
+                            try {
+                                if (BotManager.remove(name) == null) {
+                                    context.getSource().sendError(Text.literal("No bot named " + name + " is registered."));
+                                    return 0;
+                                }
+                                context.getSource().sendFeedback(() -> Text.literal("Despawned bot: " + name), false);
+                                return 1;
+                            } catch (Exception exception) {
+                                context.getSource().sendError(Text.literal("Could not despawn bot: " + exception.getMessage()));
                                 return 0;
                             }
-                            context.getSource().sendFeedback(() -> Text.literal("Despawned bot: " + name), false);
-                            return 1;
                         })
                     )
                 )
