@@ -14,7 +14,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class BotManager {
     private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
-    private static final Map<String, Integer> PENDING = new ConcurrentHashMap<>();
+    private record PendingSpawn(String name, int ticksRemaining) {}
+    private static final Map<String, PendingSpawn> PENDING = new ConcurrentHashMap<>();
     private static final int SPAWN_REGISTRATION_TIMEOUT_TICKS = 200;
 
     private BotManager() {}
@@ -64,7 +65,7 @@ public final class BotManager {
 
         // HeroBot can finish adding the player after its command returns.
         // Keep the spawn pending and let the server tick register it once online.
-        PENDING.put(key, SPAWN_REGISTRATION_TIMEOUT_TICKS);
+        PENDING.put(key, new PendingSpawn(name, SPAWN_REGISTRATION_TIMEOUT_TICKS));
         return null;
     }
 
@@ -98,26 +99,26 @@ public final class BotManager {
     }
 
     public static Collection<String> pendingNames() {
-        return PENDING.keySet().stream().sorted().toList();
+        return PENDING.values().stream().map(PendingSpawn::name).sorted(String.CASE_INSENSITIVE_ORDER).toList();
     }
 
     /** Register HeroBot players once they appear in the server player manager. */
     public static void tick(MinecraftServer server) {
-        for (Map.Entry<String, Integer> entry : java.util.List.copyOf(PENDING.entrySet())) {
+        for (Map.Entry<String, PendingSpawn> entry : java.util.List.copyOf(PENDING.entrySet())) {
             String key = entry.getKey();
-            String name = key;
-            ServerPlayerEntity player = server.getPlayerManager().getPlayer(name);
+            PendingSpawn pending = entry.getValue();
+            ServerPlayerEntity player = server.getPlayerManager().getPlayer(pending.name());
             if (player != null && player.isAlive()) {
                 BOTS.put(key, player);
                 PENDING.remove(key);
                 continue;
             }
 
-            int remaining = entry.getValue() - 1;
+            int remaining = pending.ticksRemaining() - 1;
             if (remaining <= 0) {
-                PENDING.remove(key);
+                PENDING.remove(key, pending);
             } else {
-                PENDING.replace(key, entry.getValue(), remaining);
+                PENDING.replace(key, pending, new PendingSpawn(pending.name(), remaining));
             }
         }
     }
