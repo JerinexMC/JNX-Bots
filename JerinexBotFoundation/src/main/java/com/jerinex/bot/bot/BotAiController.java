@@ -364,7 +364,7 @@ public final class BotAiController {
             : (state.movementMode == 2 ? -1 : state.movementMode == 3 ? 1 : 0);
         if (desiredStrafeSign != 0 && state.lastStrafeSign != 0
             && desiredStrafeSign != state.lastStrafeSign && state.strafeNeutralTicks <= 0) {
-            state.strafeNeutralTicks = 1 + RANDOM.nextInt(2);
+            state.strafeNeutralTicks = 2 + RANDOM.nextInt(2);
         }
         if (state.strafeNeutralTicks > 0) state.strafeNeutralTicks--;
         if (desiredStrafeSign != 0 && state.strafeNeutralTicks <= 0) state.lastStrafeSign = desiredStrafeSign;
