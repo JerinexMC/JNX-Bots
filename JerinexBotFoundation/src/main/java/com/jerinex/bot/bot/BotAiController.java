@@ -133,7 +133,6 @@ public final class BotAiController {
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
 
-            if (state.attackLockoutTicks > 0) state.attackLockoutTicks--;
             double attackRange = "hard".equals(BotManager.difficulty(bot.getName().getString()))
                 ? 2.95 : BotConfig.get().swordAutoAttackRange;
             boolean pCritEnabled = BotConfig.get().pCrit;
@@ -150,7 +149,6 @@ public final class BotAiController {
             boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
                 && !priorityAction
                 && !state.hitSelect
-                && state.attackLockoutTicks <= 0
                 && state.openingDelay <= 0
                 && pCritFalling
                 && distance <= attackRange
@@ -207,7 +205,6 @@ public final class BotAiController {
 
             state.comboTakenCount = state.hitsTaken.size();
             if (state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.65f) state.preferredStrafeSign *= -1;
-            state.attackLockoutTicks = Math.min(8, 2 + state.comboTakenCount + RANDOM.nextInt(3));
 
             // A heavy trade triggers a committed diagonal retreat, not a straight-line run.
             if (state.hitsTaken.size() >= 2 && BotConfig.get().disengaging) {
