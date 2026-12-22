@@ -49,7 +49,11 @@ public final class BotAiController {
         boolean hitSelect;
         boolean pCritGate;
         boolean pCritJumpStarted;
-        boolean delayBypassed;
+        boolean pCritWasAirborne;
+        int jukeStep;
+        int targetRetreatTicks;
+        double previousTargetDistance = -1.0;
+        long nextJukeTick;
         int successfulHitsInCombo;
         boolean firstEncounter = true;
         boolean encounterActive;
@@ -130,18 +134,14 @@ public final class BotAiController {
             if (state.groundHitPause > 0) state.groundHitPause--;
 
             if (state.attackLockoutTicks > 0) state.attackLockoutTicks--;
-            boolean inHumanRange = distance <= 2.92;
-            if (inHumanRange && !state.wasInAttackRange) {
-                state.reactionTicks = 2 + RANDOM.nextInt(4);
-            }
-            state.wasInAttackRange = inHumanRange;
-            if (state.reactionTicks > 0) state.reactionTicks--;
-
             double attackRange = "hard".equals(BotManager.difficulty(bot.getName().getString()))
                 ? 2.95 : BotConfig.get().swordAutoAttackRange;
             boolean pCritEnabled = BotConfig.get().pCrit || "medium".equals(BotManager.difficulty(bot.getName().getString()))
                 || "hard".equals(BotManager.difficulty(bot.getName().getString()));
-            if (pCritEnabled && bot.isOnGround() && state.pCritJumpStarted) {
+
+            // Only clear the P-crit cycle after the bot has actually left the ground and landed.
+            if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
+                state.pCritWasAirborne = false;
                 state.pCritJumpStarted = false;
                 state.pCritGate = false;
             }
@@ -154,12 +154,12 @@ public final class BotAiController {
                 bot.addVelocity(0.0, 0.42, 0.0);
                 state.pCritGate = true;
                 state.pCritJumpStarted = true;
+                state.pCritWasAirborne = true;
             }
             boolean pCritFalling = !pCritEnabled || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
             boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
                 && !priorityAction
                 && !state.hitSelect
-                && state.reactionTicks <= 0
                 && state.attackLockoutTicks <= 0
                 && state.openingDelay <= 0
                 && state.uppercutDelay <= 0
@@ -176,8 +176,7 @@ public final class BotAiController {
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
                     state.pCritGate = false;
-                    state.pCritJumpStarted = false;
-                    // Do not add an artificial delay after a successful hit; the vanilla attack cooldown gates the next swing.
+                    // Keep the jump-cycle latch until landing; this prevents repeated ground jumps.
                     state.openingDelay = 0;
                 }
             }
@@ -218,11 +217,7 @@ public final class BotAiController {
             state.comboTakenCount = state.hitsTaken.size();
             if (state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.65f) state.preferredStrafeSign *= -1;
             state.attackLockoutTicks = Math.min(8, 2 + state.comboTakenCount + RANDOM.nextInt(3));
-            if (state.delayBypassed) {
-                state.delayBypassed = false;
-                state.successfulHitsInCombo = 0;
-                state.openingDelay = openingDelayTicks(bot); 
-            }
+
             // A heavy trade triggers a committed diagonal retreat, not a straight-line run.
             if (state.hitsTaken.size() >= 2 && BotConfig.get().disengaging) {
                 state.movementMode = RANDOM.nextBoolean() ? 5 : 6;
@@ -285,10 +280,6 @@ public final class BotAiController {
         if (targetHealth < state.targetHealth - 0.01f) {
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
-            if (state.successfulHitsInCombo >= 2) {
-                state.delayBypassed = true;
-                state.openingDelay = 0;
-            }
             if (bot.isOnGround()) state.groundHitPause = 3;
 
             // Randomly apply one configured tap after a successful bot hit.
@@ -335,14 +326,16 @@ public final class BotAiController {
             state.encounterTick = serverTick;
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.get().hitSelect;
-            state.hitSelectTicks = 40;
+            state.hitSelectTicks = 12;
+            // Each newly detected encounter gets one opening delay; there are no extra
+            // reaction delays when the bot re-enters attack range during that encounter.
+            state.openingDelay = openingDelayTicks(bot);
+            state.firstEncounter = false;
+            if (BotConfig.get().uppercut && !BotConfig.get().pCrit) {
+                state.uppercutDelay = 2;
+                if (bot.isOnGround()) bot.addVelocity(0.0, 0.32, 0.0);
+            }
             if (state.firstEncounter) {
-                state.openingDelay = openingDelayTicks(bot);
-                if (BotConfig.get().uppercut) {
-                    state.uppercutDelay = 2;
-                    if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
-                }
-                state.firstEncounter = false;
                 if (distance > 2.9 && BotConfig.get().jukes && BotConfig.get().backawayJuke && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 1;
                     state.movementTicks = BotConfig.get().backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().backawayMaxTicks - BotConfig.get().backawayMinTicks + 1));
@@ -357,8 +350,8 @@ public final class BotAiController {
         if (state.hitSelect) {
             if (distance <= 3.5) state.hitSelectRangeTicks++;
             else state.hitSelectRangeTicks = 0;
-            boolean waitedOneSecondInRange = state.hitSelectRangeTicks >= 20;
-            if (waitedOneSecondInRange || serverTick - state.encounterTick >= 40 || state.hitSelectTicks-- <= 0) {
+            boolean shortHitSelectWindow = state.hitSelectRangeTicks >= 8;
+            if (shortHitSelectWindow || serverTick - state.encounterTick >= 12 || state.hitSelectTicks-- <= 0) {
                 state.hitSelect = false;
                 state.hitSelectRangeTicks = 0;
                 state.uppercutDelay = BotConfig.get().uppercut ? 2 : 0;
@@ -370,6 +363,24 @@ public final class BotAiController {
         }
 
         // Occasional configurable backaway juke around close range.
+        // Read an opponent retreating for at least one second; occasionally answer with a
+        // controlled feint instead of permanently chasing their back.
+        if (state.previousTargetDistance >= 0.0 && distance > state.previousTargetDistance + 0.025) {
+            state.targetRetreatTicks++;
+        } else {
+            state.targetRetreatTicks = Math.max(0, state.targetRetreatTicks - 2);
+        }
+        state.previousTargetDistance = distance;
+        if (BotConfig.get().jukes && state.jukeStep == 0 && state.movementTicks <= 0
+            && serverTick >= state.nextJukeTick && distance >= 3.0
+            && ((state.hitsTaken.size() >= 2) || state.targetRetreatTicks >= 20)) {
+            state.jukeStep = 1;
+            state.movementMode = RANDOM.nextBoolean() ? 7 : 8;
+            state.movementTicks = 4 + RANDOM.nextInt(4);
+            state.targetRetreatTicks = 0;
+            state.nextJukeTick = serverTick + 60;
+        }
+
         if (BotConfig.get().jukes && BotConfig.get().backawayJuke && distance >= 2.65 && distance <= 2.95
             && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.12f) {
             state.movementMode = 1;
@@ -406,13 +417,36 @@ public final class BotAiController {
         }
         if (state.strafeNeutralTicks > 0) state.strafeNeutralTicks--;
         if (desiredStrafeSign != 0 && state.strafeNeutralTicks <= 0) state.lastStrafeSign = desiredStrafeSign;
+        double strafeChance = switch (BotManager.difficulty(bot.getName().getString())) {
+            case "hard" -> 0.12;
+            case "medium" -> 0.085;
+            case "normal" -> 0.065;
+            default -> 0.075;
+        };
         if (state.movementTicks <= 0 && state.movementMode == 0 && BotConfig.get().strafing
-            && distance > 2.7 && distance < 5.5 && RANDOM.nextFloat() < 0.045f) {
+            && distance > 2.7 && distance < 5.5 && RANDOM.nextDouble() < strafeChance) {
             state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
-            state.movementTicks = 3 + RANDOM.nextInt(4);
+            state.movementTicks = 5 + RANDOM.nextInt(4);
         }
         if (state.movementTicks > 0) {
             state.movementTicks--;
+        } else if (state.jukeStep == 1) {
+            state.jukeStep = 2;
+            state.movementMode = 4;
+            state.movementTicks = 2 + RANDOM.nextInt(2);
+        } else if (state.jukeStep == 2) {
+            state.jukeStep = 3;
+            state.movementMode = 9;
+            state.movementTicks = 4 + RANDOM.nextInt(3);
+        } else if (state.jukeStep == 3) {
+            state.jukeStep = 4;
+            state.movementMode = RANDOM.nextBoolean() ? 7 : 8;
+            state.movementTicks = 4 + RANDOM.nextInt(4);
+        } else if (state.jukeStep == 4) {
+            state.jukeStep = 0;
+            state.movementMode = 0; // Commit after the fake approach and lateral cut.
+            state.movementTicks = 0;
+            state.nextJukeTick = serverTick + 50 + RANDOM.nextInt(51);
         } else if (state.repositionSequence && state.movementMode == 2) {
             state.movementMode = 3;
             state.movementTicks = 3 + RANDOM.nextInt(3);
@@ -472,7 +506,14 @@ public final class BotAiController {
             }
         }
 
-        if (backpedaling) {
+        if (state.jukeStep > 0 && (state.movementMode == 7 || state.movementMode == 8)) {
+            int sign = state.movementMode == 7 ? -1 : 1;
+            horizontal = toward.multiply(0.035).add(side.multiply(sign * 0.25));
+            bot.setSprinting(false);
+        } else if (state.jukeStep > 0 && state.movementMode == 9) {
+            horizontal = toward.multiply(0.29);
+            bot.setSprinting(true);
+        } else if (backpedaling) {
             horizontal = toward.multiply(diagonalRetreat ? -0.24 : -0.19);
             if (diagonalRetreat) {
                 int sign = state.movementMode == 5 ? -1 : 1;
@@ -480,7 +521,7 @@ public final class BotAiController {
             }
             bot.setSprinting(true);
         } else if (approaching) {
-            horizontal = toward.multiply(bot.isOnGround() ? 0.34 : 0.29);
+            horizontal = toward.multiply(bot.isOnGround() ? 0.32 : 0.28);
             bot.setSprinting(true);
         } else {
             bot.setSprinting(false);
@@ -497,21 +538,21 @@ public final class BotAiController {
             if (state.strafeNeutralTicks > 0) {
                 // Briefly release sideways input before reversing A/D.
             } else if (state.movementMode == 2) {
-                horizontal = horizontal.add(side.multiply(-0.14));
+                horizontal = horizontal.add(side.multiply(-0.23));
             } else if (state.movementMode == 3) {
-                horizontal = horizontal.add(side.multiply(0.14));
+                horizontal = horizontal.add(side.multiply(0.23));
             }
         }
 
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
-        double maxHorizontal = backpedaling ? 0.34 : 0.38;
+        double maxHorizontal = backpedaling ? 0.34 : 0.40;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
         Vec3d change = horizontal.subtract(current);
-        double acceleration = bot.isOnGround() ? 0.075 : 0.045;
+        double acceleration = bot.isOnGround() ? 0.095 : 0.055;
         if (change.lengthSquared() > acceleration * acceleration) {
             change = change.normalize().multiply(acceleration);
         }
@@ -684,7 +725,12 @@ public final class BotAiController {
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
         float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
-        float turnRate = distance < 3.0 ? 22.0f : 15.0f;
+        float turnRate = switch (BotManager.difficulty(bot.getName().getString())) {
+            case "hard" -> distance < 3.0 ? 24.0f : 18.0f;
+            case "medium" -> distance < 3.0 ? 21.0f : 16.0f;
+            case "normal" -> distance < 3.0 ? 17.0f : 13.0f;
+            default -> distance < 3.0 ? 20.0f : 15.0f;
+        };
         bot.setYaw(approachAngle(bot.getYaw(), yaw, turnRate));
         bot.setHeadYaw(approachAngle(bot.getHeadYaw(), yaw, turnRate + 2.0f));
         bot.setPitch(approachAngle(bot.getPitch(), pitch, 11.0f));
