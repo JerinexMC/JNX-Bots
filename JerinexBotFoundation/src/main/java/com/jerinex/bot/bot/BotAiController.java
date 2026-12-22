@@ -41,8 +41,7 @@ public final class BotAiController {
         int groundHitPause;
         int comboWhiff;
         int hitsSinceJumpReset;
-        int tapMode;
-        int tapTicks;
+        int nextRandomJumpAt = 4 + RANDOM.nextInt(7);
         long nextDisengageTick;
         boolean hitSelect;
         boolean pCritGate;
@@ -162,7 +161,7 @@ public final class BotAiController {
             String resetMode = BotConfig.get().jumpResetMode;
             if (BotConfig.get().jumpReset) {
                 if ("ALWAYS".equals(resetMode)) resetJump = true;
-                else if ("RANDOM".equals(resetMode)) resetJump = state.hitsSinceJumpReset >= 4 + RANDOM.nextInt(7);
+                else if ("RANDOM".equals(resetMode)) resetJump = state.hitsSinceJumpReset >= state.nextRandomJumpAt;
                 else {
                     boolean targetInCobweb = bot.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
                     resetJump = state.hitsTaken.size() >= 2
@@ -174,6 +173,7 @@ public final class BotAiController {
             if (resetJump && bot.isOnGround()) {
                 bot.addVelocity(0.0, 0.42, 0.0);
                 state.hitsSinceJumpReset = 0;
+                state.nextRandomJumpAt = 4 + RANDOM.nextInt(7);
             }
 
             // Upward knockback arms the falling-only P-crit gate.
@@ -231,7 +231,7 @@ public final class BotAiController {
     }
 
     private static void updateEncounter(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
-        if (!state.encounterActive && distance <= 6.0 && serverTick - state.lastCombatTick >= 100) {
+        if (!state.encounterActive && distance <= 6.0 && serverTick - state.lastCombatTick >= 80) {
             state.encounterActive = true;
             state.encounterTick = serverTick;
             state.lastCombatTick = serverTick;
@@ -257,7 +257,7 @@ public final class BotAiController {
             }
         }
 
-        if (state.encounterActive && serverTick - state.lastCombatTick > 100) {
+        if (state.encounterActive && serverTick - state.lastCombatTick > 80) {
             state.encounterActive = false;
         }
 
@@ -306,7 +306,7 @@ public final class BotAiController {
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
         Vec3d horizontal = Vec3d.ZERO;
         boolean approaching = distance > 2.65;
-        boolean backpedaling = (state.movementMode == 1 && distance < 4.0)
+        boolean backpedaling = (state.movementMode == 1)
             || (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
 
         if (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0
@@ -319,9 +319,9 @@ public final class BotAiController {
         }
         if (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance > 3.0 && distance <= 6.0
             && state.movementTicks <= 0 && serverTick >= state.nextDisengageTick && RANDOM.nextFloat() < 0.15f) {
-            state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
-            state.movementTicks = 3 + RANDOM.nextInt(4);
-            state.nextDisengageTick = serverTick + 30;
+            state.movementMode = 1;
+            state.movementTicks = 20;
+            state.nextDisengageTick = serverTick + 60;
         }
 
         if (backpedaling) {
@@ -334,10 +334,10 @@ public final class BotAiController {
             bot.setSprinting(false);
         }
 
-        if (state.groundHitPause <= 0 && BotConfig.get().strafing) {
-            if (state.movementMode == 2) {
+        if (state.groundHitPause <= 0) {
+            if (state.movementMode == 2 && BotConfig.get().strafing) {
                 horizontal = horizontal.add(side.multiply(-0.055));
-            } else if (state.movementMode == 3) {
+            } else if (state.movementMode == 3 && BotConfig.get().strafing) {
                 horizontal = horizontal.add(side.multiply(0.055));
             } else if (state.movementMode == 4) {
                 horizontal = Vec3d.ZERO;
