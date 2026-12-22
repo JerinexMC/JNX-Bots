@@ -43,6 +43,8 @@ public final class BotAiController {
         int hitsSinceJumpReset;
         int nextRandomJumpAt = 4 + RANDOM.nextInt(7);
         long nextDisengageTick;
+        long disengageUntil;
+        int hitsSinceSideHit;
         boolean hitSelect;
         boolean pCritGate;
         boolean firstEncounter = true;
@@ -158,6 +160,7 @@ public final class BotAiController {
 
             // Jump reset is performed by the bot entity only; real players are never controlled.
             state.hitsSinceJumpReset++;
+            state.hitsSinceSideHit++;
             boolean resetJump = false;
             String resetMode = BotConfig.get().jumpResetMode;
             if (BotConfig.get().jumpReset) {
@@ -180,7 +183,7 @@ public final class BotAiController {
             // Upward knockback arms the falling-only P-crit gate.
             if (bot.getVelocity().y > 0.08) state.pCritGate = true;
 
-            if (state.hitsTaken.size() >= 2 && state.hitsTaken.size() <= 3 && RANDOM.nextFloat() < 0.75f) {
+            if (state.hitsSinceSideHit >= 2 && BotConfig.get().sideHits) {
                 state.movementMode = 1;
                 state.movementTicks = 40;
                 state.comboWhiff = 1;
@@ -224,6 +227,7 @@ public final class BotAiController {
                 state.movementMode = 2;
                 state.movementTicks = 2 + RANDOM.nextInt(3);
                 state.repositionSequence = true;
+                state.hitsSinceSideHit = 0;
             }
         }
 
@@ -237,7 +241,7 @@ public final class BotAiController {
             state.encounterTick = serverTick;
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.get().hitSelect;
-            state.hitSelectTicks = 20;
+            state.hitSelectTicks = 40;
             if (state.firstEncounter) {
                 state.openingDelay = 4 + RANDOM.nextInt(4);
                 if (BotConfig.get().uppercut) {
@@ -256,7 +260,8 @@ public final class BotAiController {
         }
 
         if (state.hitSelect) {
-            if (distance <= 3.5 || serverTick - state.encounterTick >= 40 || state.hitSelectTicks-- <= 0) {
+            boolean waitedOneSecondInRange = distance <= 3.5 && serverTick - state.encounterTick >= 20;
+            if (waitedOneSecondInRange || serverTick - state.encounterTick >= 40 || state.hitSelectTicks-- <= 0) {
                 state.hitSelect = false;
                 state.uppercutDelay = BotConfig.get().uppercut ? 2 : 0;
             }
@@ -280,6 +285,7 @@ public final class BotAiController {
                 state.movementMode = 2 + RANDOM.nextInt(2);
                 state.movementTicks = 2 + RANDOM.nextInt(3);
                 state.repositionSequence = true;
+                state.hitsSinceSideHit = 0;
             }
         } else if (distance > 3.0) {
             state.wasWithinBackstabRange = false;
@@ -324,6 +330,7 @@ public final class BotAiController {
             state.movementMode = 1;
             state.movementTicks = BotConfig.get().disengageMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().disengageMaxTicks - BotConfig.get().disengageMinTicks + 1));
             state.nextDisengageTick = serverTick + 40;
+            state.disengageUntil = serverTick + 40;
             if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
             backpedaling = true;
         }
@@ -332,6 +339,16 @@ public final class BotAiController {
             state.movementMode = 1;
             state.movementTicks = 20;
             state.nextDisengageTick = serverTick + 60;
+            state.disengageUntil = serverTick + 60;
+        }
+        if (BotConfig.get().disengaging && serverTick < state.disengageUntil && state.movementTicks <= 0) {
+            if (distance <= 3.5) {
+                state.movementMode = 4;
+                state.movementTicks = 2;
+            } else if (distance <= 6.0 && RANDOM.nextFloat() < 0.20f) {
+                state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+                state.movementTicks = 3 + RANDOM.nextInt(4);
+            }
         }
 
         if (backpedaling) {
