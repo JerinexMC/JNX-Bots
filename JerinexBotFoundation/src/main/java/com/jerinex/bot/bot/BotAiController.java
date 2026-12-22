@@ -110,12 +110,24 @@ public final class BotAiController {
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
 
+            boolean pCritEnabled = BotConfig.get().pCrit;
+            boolean canStartPCrit = pCritEnabled && bot.isOnGround()
+                && distance <= BotConfig.get().swordAutoAttackRange
+                && visible && facing && !priorityAction && !state.hitSelect
+                && state.openingDelay <= 0 && state.uppercutDelay <= 0
+                && bot.getAttackCooldownProgress(0.5f) >= 1.0f;
+            if (canStartPCrit) {
+                bot.addVelocity(0.0, 0.42, 0.0);
+                bot.velocityModified = true;
+                state.pCritGate = true;
+            }
+            boolean pCritFalling = !pCritEnabled || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
             boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
                 && !priorityAction
                 && !state.hitSelect
                 && state.openingDelay <= 0
                 && state.uppercutDelay <= 0
-                && (!BotConfig.get().pCrit || !state.pCritGate || (!bot.isOnGround() && bot.getVelocity().y < 0.0))
+                && pCritFalling
                 && distance <= BotConfig.get().swordAutoAttackRange
                 && visible
                 && facing
@@ -321,6 +333,13 @@ public final class BotAiController {
         toward = toward.normalize();
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
         Vec3d horizontal = Vec3d.ZERO;
+        if (state.repositionSequence && distance <= 4.0) {
+            double targetYaw = Math.toRadians(target.getYaw());
+            Vec3d targetForward = new Vec3d(-Math.sin(targetYaw), 0.0, Math.cos(targetYaw));
+            Vec3d behindTarget = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ())
+                .add(targetForward.multiply(-0.85));
+            if (behindTarget.lengthSquared() > 0.0001) toward = behindTarget.normalize();
+        }
         boolean approaching = distance > 2.65;
         boolean backpedaling = (state.movementMode == 1)
             || (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
@@ -355,7 +374,7 @@ public final class BotAiController {
             horizontal = toward.multiply(-0.19);
             bot.setSprinting(false);
         } else if (approaching) {
-            horizontal = toward.multiply(bot.isOnGround() ? 0.27 : 0.23);
+            horizontal = toward.multiply(bot.isOnGround() ? 0.34 : 0.29);
             bot.setSprinting(true);
         } else {
             bot.setSprinting(false);
@@ -366,21 +385,32 @@ public final class BotAiController {
             horizontal = Vec3d.ZERO;
         } else if (state.groundHitPause <= 0) {
             if (state.movementMode == 2) {
-                horizontal = horizontal.add(side.multiply(-0.055));
+                horizontal = horizontal.add(side.multiply(-0.14));
             } else if (state.movementMode == 3) {
-                horizontal = horizontal.add(side.multiply(0.055));
+                horizontal = horizontal.add(side.multiply(0.14));
             }
         }
 
-        // Drive horizontal motion directly. Tiny addVelocity impulses were being
-        // damped by normal player friction, making the bot crawl despite sprinting.
-        double maxHorizontal = 0.29;
+        // Accelerate toward the desired movement instead of replacing velocity every tick.
+        // Preserve incoming knockback and add a visible ramp-up/ramp-down.
+        double maxHorizontal = backpedaling ? 0.22 : 0.34;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
+        Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
+        Vec3d change = horizontal.subtract(current);
+        double acceleration = bot.isOnGround() ? 0.075 : 0.045;
+        if (change.lengthSquared() > acceleration * acceleration) {
+            change = change.normalize().multiply(acceleration);
+        }
+        Vec3d next = current.add(change);
+        double speedLimit = backpedaling ? 0.25 : 0.38;
+        if (next.lengthSquared() > speedLimit * speedLimit) {
+            next = next.normalize().multiply(speedLimit);
+        }
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
-        bot.setVelocity(horizontal.x, bot.getVelocity().y, horizontal.z);
+        bot.setVelocity(next.x, bot.getVelocity().y, next.z);
 
         // Sprint only on the bot while grounded; falling-sprint technique can preserve it in air.
         bot.setSprinting(bot.isOnGround() || (BotConfig.get().fallingSprintHitTech && bot.getVelocity().y < 0.0));
