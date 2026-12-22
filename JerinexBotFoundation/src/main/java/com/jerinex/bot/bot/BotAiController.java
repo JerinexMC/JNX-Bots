@@ -235,9 +235,9 @@ public final class BotAiController {
                 }
             }
             // Side-hit repositioning is a bot movement choice, not a player control.
-            if (BotConfig.get().sideHits && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
-                state.movementMode = 2;
-                state.movementTicks = 2 + RANDOM.nextInt(3);
+            if (BotConfig.get().sideHits && RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
+                state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+                state.movementTicks = 3 + RANDOM.nextInt(4);
                 state.repositionSequence = true;
                 state.hitsSinceSideHit = 0;
             }
@@ -267,6 +267,7 @@ public final class BotAiController {
                 } else if (BotConfig.get().sideHits && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 2 + RANDOM.nextInt(2);
                     state.movementTicks = 3 + RANDOM.nextInt(4);
+                    state.repositionSequence = true;
                 }
             }
         }
