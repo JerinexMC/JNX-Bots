@@ -9,9 +9,7 @@ import java.nio.file.Path;
 
 public final class BotConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path FILE = FabricLoader.getInstance()
-        .getConfigDir().resolve("jerinexbot.json");
-
+    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("jerinexbot.json");
     private static BotConfig INSTANCE = new BotConfig();
 
     public boolean showStatusMessages = true;
@@ -23,15 +21,64 @@ public final class BotConfig {
     public double swordAutoAttackRange = 3.0;
     public double maxTargetDistance = 32.0;
 
+    // Sword-kit movement defaults requested by the user.
+    public boolean strafing = true;
+    public boolean wTap = true;
+    public boolean sTap = true;
+    public boolean aTap = true;
+    public boolean dTap = true;
+    public int wTapTicks = 3;
+    public int sTapTicks = 3;
+    public int aTapTicks = 3;
+    public int dTapTicks = 3;
+    public boolean pCrit = true;
+    public boolean uppercut = true;
+    public boolean sideHits = true;
+    public boolean jukes = true;
+    public boolean backawayJuke = true;
+    public int backawayMinTicks = 3;
+    public int backawayMaxTicks = 10;
+    public boolean hitSelect = true;
+    public boolean jumpReset = true;
+    public String jumpResetMode = "SMART";
+    public boolean fallingSprintHitTech = true;
+    public boolean disengaging = true;
+    public int disengageMinTicks = 5;
+    public int disengageMaxTicks = 8;
+
     private BotConfig() {}
+
+    public static BotConfig get() { return INSTANCE; }
 
     public static void setSwordAutoAttackRange(double value) {
         INSTANCE.swordAutoAttackRange = Math.max(2.0, Math.min(6.0, value));
         save();
     }
 
-    public static BotConfig get() {
-        return INSTANCE;
+    public static void setTapTicks(String tap, int ticks) {
+        int value = Math.max(1, Math.min(5, ticks));
+        switch (tap.toLowerCase(java.util.Locale.ROOT)) {
+            case "w" -> INSTANCE.wTapTicks = value;
+            case "s" -> INSTANCE.sTapTicks = value;
+            case "a" -> INSTANCE.aTapTicks = value;
+            case "d" -> INSTANCE.dTapTicks = value;
+            default -> { return; }
+        }
+        save();
+    }
+
+    public static void setJumpResetMode(String mode) {
+        if (mode == null) return;
+        String normalized = mode.toUpperCase(java.util.Locale.ROOT);
+        if (!normalized.equals("SMART") && !normalized.equals("RANDOM") && !normalized.equals("ALWAYS")) return;
+        INSTANCE.jumpResetMode = normalized;
+        save();
+    }
+
+    public static void setBackawayRange(int min, int max) {
+        INSTANCE.backawayMinTicks = Math.max(1, Math.min(20, min));
+        INSTANCE.backawayMaxTicks = Math.max(INSTANCE.backawayMinTicks, Math.min(30, max));
+        save();
     }
 
     public static void load() {
@@ -40,12 +87,20 @@ public final class BotConfig {
                 BotConfig loaded = GSON.fromJson(Files.readString(FILE), BotConfig.class);
                 if (loaded != null) INSTANCE = loaded;
             }
+            // Keep values from older config files valid and preserve requested defaults.
+            if (INSTANCE.jumpResetMode == null) INSTANCE.jumpResetMode = "SMART";
+            INSTANCE.wTapTicks = clamp(INSTANCE.wTapTicks, 1, 5);
+            INSTANCE.sTapTicks = clamp(INSTANCE.sTapTicks, 1, 5);
+            INSTANCE.aTapTicks = clamp(INSTANCE.aTapTicks, 1, 5);
+            INSTANCE.dTapTicks = clamp(INSTANCE.dTapTicks, 1, 5);
             save();
         } catch (Exception exception) {
             System.err.println("[JerinexBot] Could not load config: " + exception.getMessage());
             INSTANCE = new BotConfig();
         }
     }
+
+    private static int clamp(int n, int min, int max) { return Math.max(min, Math.min(max, n)); }
 
     public static void save() {
         try {
@@ -64,6 +119,20 @@ public final class BotConfig {
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = !INSTANCE.swordAutoTargetEnabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = !INSTANCE.swordAutoAttackEnabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled = !INSTANCE.autoArmorEnabled;
+            case "strafing" -> INSTANCE.strafing = !INSTANCE.strafing;
+            case "w-tap" -> INSTANCE.wTap = !INSTANCE.wTap;
+            case "s-tap" -> INSTANCE.sTap = !INSTANCE.sTap;
+            case "a-tap" -> INSTANCE.aTap = !INSTANCE.aTap;
+            case "d-tap" -> INSTANCE.dTap = !INSTANCE.dTap;
+            case "p-crit" -> INSTANCE.pCrit = !INSTANCE.pCrit;
+            case "uppercut" -> INSTANCE.uppercut = !INSTANCE.uppercut;
+            case "side-hits" -> INSTANCE.sideHits = !INSTANCE.sideHits;
+            case "jukes" -> INSTANCE.jukes = !INSTANCE.jukes;
+            case "backaway-juke" -> INSTANCE.backawayJuke = !INSTANCE.backawayJuke;
+            case "hit-select" -> INSTANCE.hitSelect = !INSTANCE.hitSelect;
+            case "jump-reset" -> INSTANCE.jumpReset = !INSTANCE.jumpReset;
+            case "falling-sprint-hit-tech" -> INSTANCE.fallingSprintHitTech = !INSTANCE.fallingSprintHitTech;
+            case "disengaging" -> INSTANCE.disengaging = !INSTANCE.disengaging;
             default -> { return false; }
         }
         save();
@@ -78,6 +147,20 @@ public final class BotConfig {
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled;
+            case "strafing" -> INSTANCE.strafing;
+            case "w-tap" -> INSTANCE.wTap;
+            case "s-tap" -> INSTANCE.sTap;
+            case "a-tap" -> INSTANCE.aTap;
+            case "d-tap" -> INSTANCE.dTap;
+            case "p-crit" -> INSTANCE.pCrit;
+            case "uppercut" -> INSTANCE.uppercut;
+            case "side-hits" -> INSTANCE.sideHits;
+            case "jukes" -> INSTANCE.jukes;
+            case "backaway-juke" -> INSTANCE.backawayJuke;
+            case "hit-select" -> INSTANCE.hitSelect;
+            case "jump-reset" -> INSTANCE.jumpReset;
+            case "falling-sprint-hit-tech" -> INSTANCE.fallingSprintHitTech;
+            case "disengaging" -> INSTANCE.disengaging;
             default -> false;
         };
     }
