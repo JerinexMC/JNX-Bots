@@ -164,7 +164,7 @@ public final class BotAiController {
                 && state.openingDelay <= 0
                 && state.uppercutDelay <= 0
                 && pCritFalling
-                && distance <= BotConfig.get().swordAutoAttackRange
+                && distance <= attackRange
                 && visible
                 && facing
                 && bot.getAttackCooldownProgress(0.5f) >= 1.0f;
@@ -320,6 +320,9 @@ public final class BotAiController {
     }
 
     private static void updateEncounter(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
+        while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
+            state.hitsTaken.removeFirst();
+        }
         if (!state.encounterActive && distance <= 6.0
             && (state.firstEncounter || serverTick - state.lastCombatTick >= 80)) {
             state.encounterActive = true;
