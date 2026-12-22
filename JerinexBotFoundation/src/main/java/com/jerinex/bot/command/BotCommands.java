@@ -1,6 +1,7 @@
 package com.jerinex.bot.command;
 
 import com.jerinex.bot.bot.BotManager;
+import com.jerinex.bot.bot.BotKitManager;
 import com.jerinex.bot.config.BotConfig;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -78,6 +79,105 @@ public final class BotCommands {
                         }
                         return bots.size() + pending.size();
                     })
+                )
+                .then(literal("kit")
+                    .then(literal("create")
+                        .then(argument("kit", StringArgumentType.word())
+                            .executes(context -> {
+                                ServerPlayerEntity player = context.getSource().getPlayer();
+                                if (player == null) {
+                                    context.getSource().sendError(Text.literal("Run this command as a player while holding the inventory you want to copy."));
+                                    return 0;
+                                }
+                                String kit = StringArgumentType.getString(context, "kit");
+                                if (BotKitManager.isBuiltIn(kit)) {
+                                    context.getSource().sendError(Text.literal("That name is reserved for a built-in kit."));
+                                    return 0;
+                                }
+                                BotKitManager.create(kit, player, context.getSource().getServer());
+                                context.getSource().sendFeedback(() -> Text.literal("Saved your complete inventory as kit '" + kit + "'."), false);
+                                return 1;
+                            })
+                        )
+                    )
+                    .then(literal("give")
+                        .then(argument("bot", StringArgumentType.word())
+                            .then(argument("kit", StringArgumentType.word())
+                                .suggests((context, builder) -> {
+                                    BotKitManager.names().forEach(builder::suggest);
+                                    return builder.buildFuture();
+                                })
+                                .executes(context -> {
+                                    String botName = StringArgumentType.getString(context, "bot");
+                                    String kit = StringArgumentType.getString(context, "kit");
+                                    ServerPlayerEntity bot = BotManager.get(botName);
+                                    if (bot == null) {
+                                        context.getSource().sendError(Text.literal("No JNX bot named " + botName + " is registered."));
+                                        return 0;
+                                    }
+                                    if (!BotKitManager.give(kit, bot, context.getSource().getServer())) {
+                                        context.getSource().sendError(Text.literal("Unknown kit '" + kit + "'."));
+                                        return 0;
+                                    }
+                                    context.getSource().sendFeedback(() -> Text.literal("Gave kit '" + kit + "' to " + botName + "."), false);
+                                    return 1;
+                                })
+                            )
+                        )
+                    )
+                    .then(literal("give-near")
+                        .then(argument("distance", DoubleArgumentType.doubleArg(0.0, 128.0))
+                            .then(argument("kit", StringArgumentType.word())
+                                .suggests((context, builder) -> {
+                                    BotKitManager.names().forEach(builder::suggest);
+                                    return builder.buildFuture();
+                                })
+                                .executes(context -> {
+                                    double distance = DoubleArgumentType.getDouble(context, "distance");
+                                    String kit = StringArgumentType.getString(context, "kit");
+                                    var bots = BotManager.all().stream()
+                                        .filter(bot -> bot.squaredDistanceTo(context.getSource().getPosition()) <= distance * distance)
+                                        .toList();
+                                    if (bots.isEmpty()) {
+                                        context.getSource().sendError(Text.literal("No registered JNX bots are within " + distance + " blocks."));
+                                        return 0;
+                                    }
+                                    if (!BotKitManager.isBuiltIn(kit) && !BotKitManager.names().contains(kit.toLowerCase(java.util.Locale.ROOT))) {
+                                        context.getSource().sendError(Text.literal("Unknown kit '" + kit + "'."));
+                                        return 0;
+                                    }
+                                    int applied = 0;
+                                    for (ServerPlayerEntity bot : bots) {
+                                        if (BotKitManager.give(kit, bot, context.getSource().getServer())) applied++;
+                                    }
+                                    int count = applied;
+                                    context.getSource().sendFeedback(() -> Text.literal("Gave kit '" + kit + "' to " + count + " nearby bot(s)."), false);
+                                    return applied;
+                                })
+                            )
+                        )
+                    )
+                    .then(literal("delete")
+                        .then(argument("kit", StringArgumentType.word())
+                            .suggests((context, builder) -> {
+                                BotKitManager.names().forEach(builder::suggest);
+                                return builder.buildFuture();
+                            })
+                            .executes(context -> {
+                                String kit = StringArgumentType.getString(context, "kit");
+                                if (BotKitManager.isBuiltIn(kit)) {
+                                    context.getSource().sendError(Text.literal("Built-in kits cannot be deleted."));
+                                    return 0;
+                                }
+                                if (!BotKitManager.delete(kit)) {
+                                    context.getSource().sendError(Text.literal("Custom kit '" + kit + "' was not found."));
+                                    return 0;
+                                }
+                                context.getSource().sendFeedback(() -> Text.literal("Deleted kit '" + kit + "'."), false);
+                                return 1;
+                            })
+                        )
+                    )
                 )
                 .then(literal("target")
                     .then(argument("bot", StringArgumentType.word())
