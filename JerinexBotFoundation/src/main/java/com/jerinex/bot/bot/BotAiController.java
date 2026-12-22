@@ -239,6 +239,10 @@ public final class BotAiController {
             state.hitSelectTicks = 20;
             if (state.firstEncounter) {
                 state.openingDelay = 4 + RANDOM.nextInt(4);
+                if (BotConfig.get().uppercut) {
+                    state.uppercutDelay = 2;
+                    if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
+                }
                 state.firstEncounter = false;
                 if (distance > 2.9 && BotConfig.get().jukes && BotConfig.get().backawayJuke && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 1;
@@ -268,15 +272,15 @@ public final class BotAiController {
             state.movementTicks = BotConfig.get().backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().backawayMaxTicks - BotConfig.get().backawayMinTicks + 1));
         }
 
-        // Close-range flank/backstab window.
-        if (BotConfig.get().sideHits && distance <= 2.0 && !state.wasWithinBackstabRange) {
+        // Close-range side reposition window.
+        if (BotConfig.get().sideHits && distance <= 3.0 && !state.wasWithinBackstabRange) {
             state.wasWithinBackstabRange = true;
             if (state.movementMode != 1 && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.50f) {
                 state.movementMode = 2 + RANDOM.nextInt(2);
                 state.movementTicks = 2 + RANDOM.nextInt(3);
                 state.repositionSequence = true;
             }
-        } else if (distance > 2.0) {
+        } else if (distance > 3.0) {
             state.wasWithinBackstabRange = false;
         }
     }
@@ -334,13 +338,14 @@ public final class BotAiController {
             bot.setSprinting(false);
         }
 
-        if (state.groundHitPause <= 0) {
-            if (state.movementMode == 2 && BotConfig.get().strafing) {
+        if (state.movementMode == 4) {
+            // W-tap is an immediate stop, even during the short post-hit movement pause.
+            horizontal = Vec3d.ZERO;
+        } else if (state.groundHitPause <= 0 && BotConfig.get().strafing) {
+            if (state.movementMode == 2) {
                 horizontal = horizontal.add(side.multiply(-0.055));
-            } else if (state.movementMode == 3 && BotConfig.get().strafing) {
+            } else if (state.movementMode == 3) {
                 horizontal = horizontal.add(side.multiply(0.055));
-            } else if (state.movementMode == 4) {
-                horizontal = Vec3d.ZERO;
             }
         }
 
