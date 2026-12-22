@@ -56,6 +56,11 @@ public final class BotAiController {
         int reactionTicks;
         boolean wasInAttackRange;
         int comboTakenCount;
+        int attackLockoutTicks;
+        int aimOffsetTicks;
+        double aimOffsetX;
+        double aimOffsetY;
+        double aimOffsetZ;
         final Deque<Long> hitsTaken = new ArrayDeque<>();
     }
 
@@ -115,6 +120,7 @@ public final class BotAiController {
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
 
+            if (state.attackLockoutTicks > 0) state.attackLockoutTicks--;
             boolean inHumanRange = distance <= 2.92;
             if (inHumanRange && !state.wasInAttackRange) {
                 state.reactionTicks = 2 + RANDOM.nextInt(4);
@@ -138,6 +144,7 @@ public final class BotAiController {
                 && !priorityAction
                 && !state.hitSelect
                 && state.reactionTicks <= 0
+                && state.attackLockoutTicks <= 0
                 && state.openingDelay <= 0
                 && state.uppercutDelay <= 0
                 && pCritFalling
@@ -184,6 +191,7 @@ public final class BotAiController {
             }
 
             state.comboTakenCount = state.hitsTaken.size();
+            state.attackLockoutTicks = Math.min(8, 2 + state.comboTakenCount + RANDOM.nextInt(3));
             // A heavy trade triggers a committed diagonal retreat, not a straight-line run.
             if (state.hitsTaken.size() >= 2 && BotConfig.get().disengaging) {
                 state.movementMode = RANDOM.nextBoolean() ? 5 : 6;
@@ -578,7 +586,13 @@ public final class BotAiController {
 
     private static void aimAt(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
         Vec3d from = bot.getEyePos();
-        Vec3d to = target.getEyePos().add(0.0, -0.22, 0.0);
+        if (state.aimOffsetTicks-- <= 0) {
+            state.aimOffsetTicks = 8 + RANDOM.nextInt(9);
+            state.aimOffsetX = (RANDOM.nextDouble() - 0.5) * 0.22;
+            state.aimOffsetY = (RANDOM.nextDouble() - 0.5) * 0.12;
+            state.aimOffsetZ = (RANDOM.nextDouble() - 0.5) * 0.22;
+        }
+        Vec3d to = target.getEyePos().add(state.aimOffsetX, -0.22 + state.aimOffsetY, state.aimOffsetZ);
         double dx = to.x - from.x;
         double dy = to.y - from.y;
         double dz = to.z - from.z;
