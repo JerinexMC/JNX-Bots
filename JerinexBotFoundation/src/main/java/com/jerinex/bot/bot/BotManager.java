@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class BotManager {
     private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
+    private static final Map<String, String> DIFFICULTIES = new ConcurrentHashMap<>();
     private record PendingSpawn(String name, int ticksRemaining) {}
     private static final Map<String, PendingSpawn> PENDING = new ConcurrentHashMap<>();
     private static final int SPAWN_REGISTRATION_TIMEOUT_TICKS = 200;
@@ -27,7 +28,15 @@ public final class BotManager {
      * JerinexPvPAI BotManager instead of constructing a FakePlayer directly.
      */
     public static ServerPlayerEntity spawn(String name, ServerCommandSource source) throws Exception {
+        return spawn(name, source, "default");
+    }
+
+    public static ServerPlayerEntity spawn(String name, ServerCommandSource source, String difficulty) throws Exception {
         String key = normalize(name);
+        String normalizedDifficulty = difficulty == null ? "default" : difficulty.toLowerCase(Locale.ROOT);
+        if (!java.util.Set.of("default", "normal", "medium", "hard").contains(normalizedDifficulty)) {
+            throw new IllegalArgumentException("Difficulty must be normal, medium, or hard.");
+        }
         if (BOTS.containsKey(key) || PENDING.containsKey(key)) {
             throw new IllegalArgumentException("A JNX bot with that name is already registered.");
         }
@@ -60,18 +69,21 @@ public final class BotManager {
         ServerPlayerEntity bot = source.getServer().getPlayerManager().getPlayer(name);
         if (bot != null && bot.isAlive()) {
             BOTS.put(key, bot);
+            DIFFICULTIES.put(key, normalizedDifficulty);
             return bot;
         }
 
         // HeroBot can finish adding the player after its command returns.
         // Keep the spawn pending and let the server tick register it once online.
         PENDING.put(key, new PendingSpawn(name, SPAWN_REGISTRATION_TIMEOUT_TICKS));
+        DIFFICULTIES.put(key, normalizedDifficulty);
         return null;
     }
 
     public static ServerPlayerEntity remove(String name) {
         String key = normalize(name);
         PENDING.remove(key);
+        DIFFICULTIES.remove(key);
         com.jerinex.bot.bot.BotAiController.removeState(name);
         ServerPlayerEntity bot = BOTS.remove(normalize(name));
         if (bot == null) return null;
@@ -104,6 +116,10 @@ public final class BotManager {
         return BOTS.get(normalize(name));
     }
 
+    public static String difficulty(String name) {
+        return DIFFICULTIES.getOrDefault(normalize(name), "default");
+    }
+
     public static Collection<ServerPlayerEntity> all() {
         return java.util.List.copyOf(BOTS.values());
     }
@@ -120,6 +136,7 @@ public final class BotManager {
             ServerPlayerEntity player = server.getPlayerManager().getPlayer(pending.name());
             if (player != null && player.isAlive()) {
                 BOTS.put(key, player);
+                DIFFICULTIES.putIfAbsent(key, "default");
                 PENDING.remove(key);
                 continue;
             }
@@ -142,6 +159,7 @@ public final class BotManager {
             }
         }
         BOTS.clear();
+        DIFFICULTIES.clear();
     }
 
     private static String normalize(String name) {
