@@ -518,22 +518,22 @@ public final class BotAiController {
             horizontal = toward.multiply(0.29);
             bot.setSprinting(true);
         } else if (backpedaling) {
-            horizontal = toward.multiply(diagonalRetreat ? -0.24 : -0.19);
+            horizontal = toward.multiply(diagonalRetreat ? -0.21 : -0.18);
             if (diagonalRetreat) {
                 int sign = state.movementMode == 5 ? -1 : 1;
-                horizontal = horizontal.add(side.multiply(sign * 0.22));
+                horizontal = horizontal.add(side.multiply(sign * 0.19));
             }
             bot.setSprinting(true);
         } else if (approaching) {
-            horizontal = toward.multiply(bot.isOnGround() ? 0.32 : 0.28);
+            horizontal = toward.multiply(bot.isOnGround() ? 0.28 : 0.25);
             bot.setSprinting(true);
         } else {
             bot.setSprinting(false);
         }
 
         if (state.neutralStrafeTicks > 0 && distance >= 6.0 && distance <= 15.0 && !backpedaling) {
-            horizontal = state.strafeNeutralTicks > 0 ? toward.multiply(0.24)
-                : toward.multiply(0.24).add(side.multiply(state.neutralStrafeSign * 0.22));
+            horizontal = state.strafeNeutralTicks > 0 ? toward.multiply(0.20)
+                : toward.multiply(0.20).add(side.multiply(state.neutralStrafeSign * 0.20));
         }
         if (state.movementMode == 4) {
             // W-tap is an immediate stop, even during the short post-hit movement pause.
@@ -542,29 +542,27 @@ public final class BotAiController {
             if (state.strafeNeutralTicks > 0) {
                 // Briefly release sideways input before reversing A/D.
             } else if (state.movementMode == 2) {
-                horizontal = horizontal.add(side.multiply(-0.23));
+                horizontal = horizontal.add(side.multiply(-0.20));
             } else if (state.movementMode == 3) {
-                horizontal = horizontal.add(side.multiply(0.23));
+                horizontal = horizontal.add(side.multiply(0.20));
             }
         }
 
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
-        double maxHorizontal = backpedaling ? 0.34 : 0.40;
+        double maxHorizontal = backpedaling ? 0.28 : 0.31;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
         Vec3d change = horizontal.subtract(current);
-        double acceleration = bot.isOnGround() ? 0.095 : 0.055;
+        double acceleration = bot.isOnGround() ? 0.085 : 0.050;
         if (change.lengthSquared() > acceleration * acceleration) {
             change = change.normalize().multiply(acceleration);
         }
         Vec3d next = current.add(change);
-        double speedLimit = backpedaling ? 0.36 : 0.40;
-        if (next.lengthSquared() > speedLimit * speedLimit) {
-            next = next.normalize().multiply(speedLimit);
-        }
+        // Do not clamp the resulting velocity: that would erase real knockback.
+        // The AI target is capped above, while vanilla physics is allowed to carry KB momentum.
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setVelocity(next.x, bot.getVelocity().y, next.z);
