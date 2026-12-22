@@ -136,33 +136,22 @@ public final class BotAiController {
             if (state.attackLockoutTicks > 0) state.attackLockoutTicks--;
             double attackRange = "hard".equals(BotManager.difficulty(bot.getName().getString()))
                 ? 2.95 : BotConfig.get().swordAutoAttackRange;
-            boolean pCritEnabled = BotConfig.get().pCrit || "medium".equals(BotManager.difficulty(bot.getName().getString()))
-                || "hard".equals(BotManager.difficulty(bot.getName().getString()));
+            boolean pCritEnabled = BotConfig.get().pCrit;
 
-            // Only clear the P-crit cycle after the bot has actually left the ground and landed.
+            // Sword kit normal crit/uppercut automation is intentionally disabled.
+            // P-crit is reactive only: an opponent must first launch the bot upward.
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
                 state.pCritWasAirborne = false;
                 state.pCritJumpStarted = false;
                 state.pCritGate = false;
             }
-            boolean canStartPCrit = pCritEnabled && bot.isOnGround() && !state.pCritJumpStarted
-                && distance <= attackRange
-                && visible && facing && !priorityAction && !state.hitSelect
-                && state.openingDelay <= 0 && state.uppercutDelay <= 0
-                && bot.getAttackCooldownProgress(0.5f) >= 1.0f;
-            if (canStartPCrit) {
-                bot.addVelocity(0.0, 0.42, 0.0);
-                state.pCritGate = true;
-                state.pCritJumpStarted = true;
-                state.pCritWasAirborne = true;
-            }
-            boolean pCritFalling = !pCritEnabled || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
+            boolean pCritFalling = !pCritEnabled || !state.pCritGate
+                || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
             boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
                 && !priorityAction
                 && !state.hitSelect
                 && state.attackLockoutTicks <= 0
                 && state.openingDelay <= 0
-                && state.uppercutDelay <= 0
                 && pCritFalling
                 && distance <= attackRange
                 && visible
@@ -175,8 +164,10 @@ public final class BotAiController {
                 } else {
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
-                    state.pCritGate = false;
-                    // Keep the jump-cycle latch until landing; this prevents repeated ground jumps.
+                    if (state.pCritGate) {
+                        state.pCritGate = false;
+                        state.pCritWasAirborne = false;
+                    }
                     state.openingDelay = 0;
                 }
             }
@@ -260,8 +251,12 @@ public final class BotAiController {
                 }
 
 
-            // Upward knockback arms the falling-only P-crit gate.
-            if (bot.getVelocity().y > 0.08) state.pCritGate = true;
+            // Only upward knockback received with this damage event arms P-crit.
+            // Jump-reset/uppercut automation must never arm it.
+            if (BotConfig.get().pCrit && bot.getVelocity().y > 0.08) {
+                state.pCritGate = true;
+                state.pCritWasAirborne = true;
+            }
 
             if (state.hitsSinceSideHit >= 2 && BotConfig.get().sideHits) {
                 // After taking a couple of hits, make a short diagonal reset instead
@@ -273,7 +268,7 @@ public final class BotAiController {
             }
             if (state.hitSelect) {
                 state.hitSelect = false;
-                state.uppercutDelay = BotConfig.get().uppercut ? 2 : 0;
+                state.hitSelectRangeTicks = 0;
             }
         }
 
@@ -329,16 +324,12 @@ public final class BotAiController {
             state.encounterTick = serverTick;
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.get().hitSelect;
-            state.hitSelectTicks = 12;
+            state.hitSelectTicks = 40; // 2 seconds at 20 TPS
             // Each newly detected encounter gets one opening delay; there are no extra
             // reaction delays when the bot re-enters attack range during that encounter.
             state.openingDelay = openingDelayTicks(bot);
             boolean wasFirstEncounter = state.firstEncounter;
             state.firstEncounter = false;
-            if (BotConfig.get().uppercut && !BotConfig.get().pCrit) {
-                state.uppercutDelay = 2;
-                if (bot.isOnGround()) bot.addVelocity(0.0, 0.32, 0.0);
-            }
             if (wasFirstEncounter) {
                 if (distance > 2.9 && BotConfig.get().jukes && BotConfig.get().backawayJuke && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 1;
@@ -354,11 +345,12 @@ public final class BotAiController {
         if (state.hitSelect) {
             if (distance <= 3.5) state.hitSelectRangeTicks++;
             else state.hitSelectRangeTicks = 0;
-            boolean shortHitSelectWindow = state.hitSelectRangeTicks >= 8;
-            if (shortHitSelectWindow || serverTick - state.encounterTick >= 12 || state.hitSelectTicks-- <= 0) {
+            // Hit-select ends on an incoming hit, when the opponent closes to
+            // 3.5 blocks, or after the full 2-second timeout.
+            boolean opponentClosed = distance <= 3.5;
+            if (opponentClosed || serverTick - state.encounterTick >= 40 || state.hitSelectTicks-- <= 0) {
                 state.hitSelect = false;
                 state.hitSelectRangeTicks = 0;
-                state.uppercutDelay = BotConfig.get().uppercut ? 2 : 0;
             }
         }
 
