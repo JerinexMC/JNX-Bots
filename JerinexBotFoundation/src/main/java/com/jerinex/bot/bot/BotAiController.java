@@ -35,6 +35,7 @@ public final class BotAiController {
         long encounterTick;
         int openingDelay;
         int hitSelectTicks;
+        int hitSelectRangeTicks;
         int uppercutDelay;
         int movementTicks;
         int movementMode; // 0 approach, 1 backpedal, 2 left, 3 right
@@ -354,9 +355,12 @@ public final class BotAiController {
         }
 
         if (state.hitSelect) {
-            boolean waitedOneSecondInRange = distance <= 3.5 && serverTick - state.encounterTick >= 20;
+            if (distance <= 3.5) state.hitSelectRangeTicks++;
+            else state.hitSelectRangeTicks = 0;
+            boolean waitedOneSecondInRange = state.hitSelectRangeTicks >= 20;
             if (waitedOneSecondInRange || serverTick - state.encounterTick >= 40 || state.hitSelectTicks-- <= 0) {
                 state.hitSelect = false;
+                state.hitSelectRangeTicks = 0;
                 state.uppercutDelay = BotConfig.get().uppercut ? 2 : 0;
             }
         }
