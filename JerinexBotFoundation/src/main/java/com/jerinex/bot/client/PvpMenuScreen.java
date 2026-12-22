@@ -1,0 +1,119 @@
+package com.jerinex.bot.client;
+
+import com.jerinex.bot.config.BotConfig;
+import net.minecraft.client.gui.DrawContext;
+import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.text.Text;
+
+public final class PvpMenuScreen extends Screen {
+    public PvpMenuScreen() { super(Text.literal("JNX PvP Training")); }
+
+    @Override
+    protected void init() {
+        int x = width / 2 - 105;
+        int y = height / 2 - 20;
+        addDrawableChild(ButtonWidget.builder(Text.literal("§6§lMovement"), b ->
+            client.setScreen(new MovementScreen())).dimensions(x, y, 210, 42).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
+            .dimensions(x, y + 52, 210, 20).build());
+    }
+
+    @Override
+    public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+        renderBackground(context, mouseX, mouseY, delta);
+        context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 28, 0xFFFFFF);
+        context.drawCenteredTextWithShadow(textRenderer,
+            Text.literal("Bot-only PvP training settings"), width / 2, 48, 0xAAAAAA);
+        super.render(context, mouseX, mouseY, delta);
+    }
+
+    @Override public boolean shouldPause() { return false; }
+
+    private static final class MovementScreen extends Screen {
+        MovementScreen() { super(Text.literal("Movement Settings")); }
+
+        @Override
+        protected void init() {
+            int left = width / 2 - 214;
+            int right = width / 2 + 4;
+            int top = 48;
+            addToggle(left, top, "Strafing", "strafing");
+            addTap(left, top + 25, "W Tap", "w");
+            addTap(left, top + 50, "S Tap", "s");
+            addTap(left, top + 75, "A Tap", "a");
+            addTap(left, top + 100, "D Tap", "d");
+            addToggle(left, top + 125, "P-crit", "p-crit");
+            addToggle(right, top, "Uppercut", "uppercut");
+            addToggle(right, top + 25, "Side Hits", "side-hits");
+            addToggle(right, top + 50, "Jukes", "jukes");
+            addToggle(right, top + 75, "Backaway Juke", "backaway-juke");
+            addToggle(right, top + 100, "Hit Select", "hit-select");
+            addToggle(right, top + 125, "Jump Reset", "jump-reset");
+            addMode(right, top + 150);
+            addToggle(left, top + 150, "Falling Sprint Hit Tech", "falling-sprint-hit-tech");
+            addToggle(left, top + 175, "Disengaging", "disengaging");
+            addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
+                client.setScreen(new PvpMenuScreen())).dimensions(width / 2 - 105, height - 34, 100, 20).build());
+            addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
+                .dimensions(width / 2 + 5, height - 34, 100, 20).build());
+        }
+
+        private void addToggle(int x, int y, String label, String key) {
+            addDrawableChild(ButtonWidget.builder(toggleText(label, key), b -> {
+                BotConfig.toggle(key);
+                b.setMessage(toggleText(label, key));
+            }).dimensions(x, y, 210, 20).build());
+        }
+
+        private void addTap(int x, int y, String label, String tap) {
+            String key = tap + "-tap";
+            addDrawableChild(ButtonWidget.builder(tapText(label, tap, key), b -> {
+                BotConfig.toggle(key);
+                b.setMessage(tapText(label, tap, key));
+            }).dimensions(x, y, 112, 20).build());
+            addDrawableChild(ButtonWidget.builder(tapDurationText(tap), b -> {
+                int next = tapTicks(tap) >= 5 ? 1 : tapTicks(tap) + 1;
+                BotConfig.setTapTicks(tap, next);
+                b.setMessage(tapDurationText(tap));
+            }).dimensions(x + 116, y, 94, 20).build());
+        }
+
+        private void addMode(int x, int y) {
+            addDrawableChild(ButtonWidget.builder(modeText(), b -> {
+                String mode = BotConfig.get().jumpResetMode;
+                BotConfig.setJumpResetMode(mode.equals("SMART") ? "RANDOM" : mode.equals("RANDOM") ? "ALWAYS" : "SMART");
+                b.setMessage(modeText());
+            }).dimensions(x, y, 210, 20).build());
+        }
+
+        private Text toggleText(String label, String key) {
+            return Text.literal(label + ": " + (BotConfig.value(key) ? "ON" : "OFF"));
+        }
+        private Text tapText(String label, String tap, String key) {
+            return Text.literal(label + ": " + (BotConfig.value(key) ? "ON" : "OFF"));
+        }
+        private Text tapDurationText(String tap) {
+            return Text.literal(tap.toUpperCase() + ": " + tapTicks(tap) + "t");
+        }
+        private int tapTicks(String tap) {
+            return switch (tap) {
+                case "w" -> BotConfig.get().wTapTicks;
+                case "s" -> BotConfig.get().sTapTicks;
+                case "a" -> BotConfig.get().aTapTicks;
+                default -> BotConfig.get().dTapTicks;
+            };
+        }
+        private Text modeText() { return Text.literal("Jump Reset Mode: " + BotConfig.get().jumpResetMode); }
+
+        @Override
+        public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+            renderBackground(context, mouseX, mouseY, delta);
+            context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 22, 0xFFFFFF);
+            context.drawCenteredTextWithShadow(textRenderer,
+                Text.literal("Tap duration buttons cycle from 1 to 5 ticks"), width / 2, 36, 0xAAAAAA);
+            super.render(context, mouseX, mouseY, delta);
+        }
+        @Override public boolean shouldPause() { return false; }
+    }
+}
