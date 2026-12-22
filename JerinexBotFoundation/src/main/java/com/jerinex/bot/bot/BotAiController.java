@@ -171,20 +171,23 @@ public final class BotAiController {
                 && RANDOM.nextFloat() < critCommitChance;
 
             if (shouldStartCrit) {
-                bot.setSprinting(false);
+                // Keep sprint through takeoff; release it only during the falling attack window.
                 bot.jump();
                 state.critJumpPending = true;
                 state.critSprintReleaseTicks = 1;
             }
 
+            boolean fallingAttackWindow = !bot.isOnGround() && bot.fallDistance > 0.0f
+                && cooldown >= 0.85f && distance <= attackRange && visible && facing
+                && !priorityAction && state.openingDelay <= 0;
+            if (fallingAttackWindow && bot.isSprinting()) {
+                bot.setSprinting(false);
+            }
             boolean fallingCrit = state.critJumpPending
                 && bot.fallDistance > 0.0f && !bot.isOnGround()
                 && !bot.isClimbing() && !bot.isTouchingWater()
                 && !bot.hasStatusEffect(StatusEffects.BLINDNESS)
                 && !bot.hasVehicle() && !bot.isSprinting();
-            if (state.critJumpPending && bot.getVelocity().y < 0.0 && bot.isSprinting()) {
-                bot.setSprinting(false);
-            }
             if (state.critSprintReleaseTicks > 0) state.critSprintReleaseTicks--;
 
             boolean pCritFalling = !pCritEnabled || !state.pCritGate
@@ -201,7 +204,11 @@ public final class BotAiController {
                 if (state.comboWhiff > 0) {
                     state.comboWhiff--;
                 } else {
-                    bot.setSprinting(false);
+                    // Grounded attacks keep sprint for sprint-hit knockback.
+                    // Only falling attacks in the ready window release sprint for crits.
+                    if (!bot.isOnGround() && bot.fallDistance > 0.0f && cooldown >= 0.85f) {
+                        bot.setSprinting(false);
+                    }
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
                     state.critJumpPending = false;
