@@ -5,6 +5,8 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 
 public final class PvpMenuScreen extends Screen {
     public PvpMenuScreen() { super(Text.literal("JNX PvP Training")); }
@@ -23,6 +25,7 @@ public final class PvpMenuScreen extends Screen {
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         renderBackground(context, mouseX, mouseY, delta);
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 28, 0xFFFFFF);
+        context.drawItem(new ItemStack(Items.GOLDEN_BOOTS), width / 2 - 8, height / 2 - 54);
         context.drawCenteredTextWithShadow(textRenderer,
             Text.literal("Bot-only PvP training settings"), width / 2, 48, 0xAAAAAA);
         super.render(context, mouseX, mouseY, delta);
