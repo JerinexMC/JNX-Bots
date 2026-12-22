@@ -8,6 +8,7 @@ import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Hand;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
@@ -50,6 +51,9 @@ public final class BotAiController {
         boolean pCritGate;
         boolean pCritJumpStarted;
         boolean pCritWasAirborne;
+        boolean critJumpPending;
+        int critSprintReleaseTicks;
+        boolean hitSelectCounterHit;
         int jukeStep;
         int targetRetreatTicks;
         double previousTargetDistance = -1.0;
@@ -133,35 +137,68 @@ public final class BotAiController {
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
 
-            double attackRange = "hard".equals(BotManager.difficulty(bot.getName().getString()))
-                ? 2.95 : BotConfig.get().swordAutoAttackRange;
+            String difficulty = BotManager.difficulty(bot.getName().getString());
+            double attackRange = switch (difficulty) {
+                case "hard" -> 2.78;
+                case "medium" -> 2.84;
+                case "normal" -> 2.90;
+                default -> BotConfig.get().swordAutoAttackRange;
+            };
             boolean pCritEnabled = BotConfig.get().pCrit;
+            float cooldown = bot.getAttackCooldownProgress(0.5f);
 
-            // Sword kit normal crit/uppercut automation is intentionally disabled.
-            // P-crit is reactive only: an opponent must first launch the bot upward.
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
                 state.pCritWasAirborne = false;
                 state.pCritJumpStarted = false;
                 state.pCritGate = false;
             }
+
+            boolean safeForJumpCrit = !bot.isTouchingWater() && !bot.isClimbing()
+                && !bot.hasVehicle() && !bot.hasStatusEffect(StatusEffects.BLINDNESS)
+                && !bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB);
+            boolean inCritSpacing = distance >= 1.85 && distance <= Math.min(attackRange, 2.90);
+            boolean shouldStartCrit = BotConfig.get().uppercut && safeForJumpCrit
+                && !state.critJumpPending && bot.isOnGround() && inCritSpacing
+                && cooldown >= 0.52f && cooldown <= 0.72f
+                && state.openingDelay <= 0 && !priorityAction && !state.hitSelect;
+
+            if (shouldStartCrit) {
+                bot.setSprinting(false);
+                bot.jump();
+                state.critJumpPending = true;
+                state.critSprintReleaseTicks = 1;
+            }
+
+            boolean fallingCrit = state.critJumpPending
+                && bot.fallDistance > 0.0f && !bot.isOnGround()
+                && !bot.isClimbing() && !bot.isTouchingWater()
+                && !bot.hasStatusEffect(StatusEffects.BLINDNESS)
+                && !bot.hasVehicle() && !bot.isSprinting();
+            if (state.critJumpPending && bot.getVelocity().y < 0.0 && bot.isSprinting()) {
+                bot.setSprinting(false);
+            }
+            if (state.critSprintReleaseTicks > 0) state.critSprintReleaseTicks--;
+
             boolean pCritFalling = !pCritEnabled || !state.pCritGate
                 || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
+            boolean hitSelectReleased = !state.hitSelect || state.hitSelectCounterHit;
             boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
-                && !priorityAction
-                && !state.hitSelect
-                && state.openingDelay <= 0
-                && pCritFalling
-                && distance <= attackRange
-                && visible
-                && facing
-                && bot.getAttackCooldownProgress(0.5f) >= 1.0f;
+                && !priorityAction && hitSelectReleased
+                && state.openingDelay <= 0 && pCritFalling
+                && distance <= attackRange && visible && facing
+                && cooldown >= (state.critJumpPending ? 0.90f : 0.96f)
+                && (!state.critJumpPending || fallingCrit);
 
             if (mayAttack) {
                 if (state.comboWhiff > 0) {
                     state.comboWhiff--;
                 } else {
+                    bot.setSprinting(false);
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
+                    state.critJumpPending = false;
+                    state.critSprintReleaseTicks = 0;
+                    state.hitSelectCounterHit = false;
                     if (state.pCritGate) {
                         state.pCritGate = false;
                         state.pCritWasAirborne = false;
@@ -178,7 +215,8 @@ public final class BotAiController {
         return switch (BotManager.difficulty(bot.getName().getString())) {
             case "medium" -> 5 + RANDOM.nextInt(3); // after same-tick countdown: 4-6 ticks = 200-300 ms
             case "hard" -> 6; // after same-tick countdown: 5 ticks = 250 ms
-            default -> 0; // Default and Normal follow their own general/simple behavior.
+            case "normal" -> 4 + RANDOM.nextInt(3); // 200-300 ms
+            default -> 3 + RANDOM.nextInt(3); // 150-250 ms
         };
     }
 
@@ -265,6 +303,7 @@ public final class BotAiController {
             }
             if (state.hitSelect) {
                 state.hitSelect = false;
+                state.hitSelectCounterHit = true;
                 state.hitSelectRangeTicks = 0;
             }
         }
@@ -321,7 +360,7 @@ public final class BotAiController {
             state.encounterTick = serverTick;
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.get().hitSelect;
-            state.hitSelectTicks = 40; // 2 seconds at 20 TPS
+            state.hitSelectTicks = 5 + RANDOM.nextInt(3); // short conditional wait
             // Each newly detected encounter gets one opening delay; there are no extra
             // reaction delays when the bot re-enters attack range during that encounter.
             state.openingDelay = openingDelayTicks(bot);
@@ -342,10 +381,9 @@ public final class BotAiController {
         if (state.hitSelect) {
             if (distance <= 3.5) state.hitSelectRangeTicks++;
             else state.hitSelectRangeTicks = 0;
-            // Hit-select ends on an incoming hit, when the opponent closes to
-            // 3.5 blocks, or after the full 2-second timeout.
-            boolean opponentClosed = distance <= 3.5;
-            if (opponentClosed || serverTick - state.encounterTick >= 40 || state.hitSelectTicks-- <= 0) {
+            // Keep the select window active as the opponent closes; a received hit
+            // releases a counter immediately, otherwise this short window expires.
+            if (state.hitSelectTicks-- <= 0) {
                 state.hitSelect = false;
                 state.hitSelectRangeTicks = 0;
             }
@@ -557,7 +595,8 @@ public final class BotAiController {
         bot.setVelocity(next.x, bot.getVelocity().y, next.z);
 
         // Sprint only on the bot while grounded; falling-sprint technique can preserve it in air.
-        bot.setSprinting(bot.isOnGround() || (BotConfig.get().fallingSprintHitTech && bot.getVelocity().y < 0.0));
+        bot.setSprinting(!state.critJumpPending
+            && (bot.isOnGround() || (BotConfig.get().fallingSprintHitTech && bot.getVelocity().y < 0.0)));
     }
 
     private static void equipBestArmor(ServerPlayerEntity bot) {
