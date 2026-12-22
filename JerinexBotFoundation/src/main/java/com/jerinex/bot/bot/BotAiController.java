@@ -79,6 +79,7 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
+            equipBestSword(bot);
 
             PlayerEntity target = resolveTarget(bot, id);
             if (target == null || !target.isAlive()) {
@@ -398,6 +399,31 @@ public final class BotAiController {
             inventory.setStack(slot, worn.copy());
             bot.equipStack(equipmentSlot, replacement);
         }
+    }
+
+    private static void equipBestSword(ServerPlayerEntity bot) {
+        var inventory = bot.getInventory();
+        int bestSlot = -1;
+        int bestScore = -1;
+        // Sword-kit weapon selection is restricted to the spawned bot's own hotbar.
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (stack.isEmpty()) continue;
+            String id = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (!id.endsWith("_sword")) continue;
+            int material = id.startsWith("netherite_") ? 6
+                : id.startsWith("diamond_") ? 5
+                : id.startsWith("iron_") ? 4
+                : id.startsWith("stone_") ? 3
+                : id.startsWith("golden_") ? 2
+                : id.startsWith("wooden_") ? 1 : 0;
+            int score = material * 1000 + (stack.isDamageable() ? stack.getMaxDamage() - stack.getDamage() : 0);
+            if (score > bestScore) {
+                bestScore = score;
+                bestSlot = slot;
+            }
+        }
+        if (bestSlot >= 0) inventory.selectedSlot = bestSlot;
     }
 
     private static int armorScore(ItemStack stack) {
