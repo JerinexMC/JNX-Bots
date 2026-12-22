@@ -56,6 +56,11 @@ public final class BotAiController {
         int reactionTicks;
         boolean wasInAttackRange;
         int comboTakenCount;
+        int preferredStrafeSign = RANDOM.nextFloat() < 0.60f ? -1 : 1;
+        int lastStrafeSign;
+        int strafeNeutralTicks;
+        float lastTargetYaw;
+        boolean targetYawInitialized;
         int attackLockoutTicks;
         int aimOffsetTicks;
         double aimOffsetX;
@@ -136,7 +141,6 @@ public final class BotAiController {
                 && bot.getAttackCooldownProgress(0.5f) >= 1.0f;
             if (canStartPCrit) {
                 bot.addVelocity(0.0, 0.42, 0.0);
-                bot.velocityModified = true;
                 state.pCritGate = true;
             }
             boolean pCritFalling = !pCritEnabled || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
@@ -191,6 +195,7 @@ public final class BotAiController {
             }
 
             state.comboTakenCount = state.hitsTaken.size();
+            if (state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.65f) state.preferredStrafeSign *= -1;
             state.attackLockoutTicks = Math.min(8, 2 + state.comboTakenCount + RANDOM.nextInt(3));
             // A heavy trade triggers a committed diagonal retreat, not a straight-line run.
             if (state.hitsTaken.size() >= 2 && BotConfig.get().disengaging) {
@@ -215,11 +220,24 @@ public final class BotAiController {
                         || (state.hitSelect && RANDOM.nextFloat() < 0.65f);
                 }
             }
-            if (resetJump && bot.isOnGround()) {
+            // Jump resets are imperfect: only react when the bot was facing the opponent,
+            // and let stronger armor tiers react more reliably. Side/back hits keep their knockback.
+            float facingYaw = MathHelper.wrapDegrees(target.getYaw() - bot.getYaw());
+            boolean expectingHit = Math.abs(facingYaw) <= 45.0f;
+            float resetChance = isHighTierThree(bot) ? 0.70f : 0.40f;
+            if (resetJump && bot.isOnGround() && expectingHit && RANDOM.nextFloat() < resetChance) {
                 bot.addVelocity(0.0, 0.42, 0.0);
                 state.hitsSinceJumpReset = 0;
                 state.nextRandomJumpAt = 4 + RANDOM.nextInt(7);
             }
+            // A small panic mistake can create a punishable, badly timed hop.
+            if (bot.isOnGround() && (bot.getHealth() < 8.0f || state.hitsTaken.size() >= 3)
+                && RANDOM.nextFloat() < 0.10f) {
+                bot.addVelocity(0.0, 0.30, 0.0);
+            }
+            if (state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.65f) {
+                }
+
 
             // Upward knockback arms the falling-only P-crit gate.
             if (bot.getVelocity().y > 0.08) state.pCritGate = true;
@@ -338,10 +356,18 @@ public final class BotAiController {
         // At neutral range, hold a wide diagonal lane for a meaningful interval.
         if (distance >= 6.0 && distance <= 15.0 && state.neutralStrafeTicks <= 0
             && BotConfig.get().jukes && BotConfig.get().strafing) {
-            state.neutralStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
+            state.neutralStrafeSign = RANDOM.nextFloat() < 0.60f ? state.preferredStrafeSign : -state.preferredStrafeSign;
             state.neutralStrafeTicks = 12 + RANDOM.nextInt(5);
         }
         if (state.neutralStrafeTicks > 0) state.neutralStrafeTicks--;
+        int desiredStrafeSign = state.neutralStrafeTicks > 0 ? state.neutralStrafeSign
+            : (state.movementMode == 2 ? -1 : state.movementMode == 3 ? 1 : 0);
+        if (desiredStrafeSign != 0 && state.lastStrafeSign != 0
+            && desiredStrafeSign != state.lastStrafeSign && state.strafeNeutralTicks <= 0) {
+            state.strafeNeutralTicks = 1 + RANDOM.nextInt(2);
+        }
+        if (state.strafeNeutralTicks > 0) state.strafeNeutralTicks--;
+        if (desiredStrafeSign != 0 && state.strafeNeutralTicks <= 0) state.lastStrafeSign = desiredStrafeSign;
         if (state.movementTicks <= 0 && state.movementMode == 0 && BotConfig.get().strafing
             && distance > 2.7 && distance < 5.5 && RANDOM.nextFloat() < 0.045f) {
             state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
@@ -423,13 +449,16 @@ public final class BotAiController {
         }
 
         if (state.neutralStrafeTicks > 0 && distance >= 6.0 && distance <= 15.0 && !backpedaling) {
-            horizontal = toward.multiply(0.24).add(side.multiply(state.neutralStrafeSign * 0.22));
+            horizontal = state.strafeNeutralTicks > 0 ? toward.multiply(0.24)
+                : toward.multiply(0.24).add(side.multiply(state.neutralStrafeSign * 0.22));
         }
         if (state.movementMode == 4) {
             // W-tap is an immediate stop, even during the short post-hit movement pause.
             horizontal = Vec3d.ZERO;
         } else if (state.groundHitPause <= 0) {
-            if (state.movementMode == 2) {
+            if (state.strafeNeutralTicks > 0) {
+                // Briefly release sideways input before reversing A/D.
+            } else if (state.movementMode == 2) {
                 horizontal = horizontal.add(side.multiply(-0.14));
             } else if (state.movementMode == 3) {
                 horizontal = horizontal.add(side.multiply(0.14));
@@ -518,6 +547,18 @@ public final class BotAiController {
         if (bestSlot >= 0) inventory.setSelectedSlot(bestSlot);
     }
 
+    private static boolean isHighTierThree(ServerPlayerEntity bot) {
+        int diamondOrBetter = 0;
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
+        }) {
+            String id = Registries.ITEM.getId(bot.getEquippedStack(slot).getItem()).getPath();
+            if (id.startsWith("diamond_") || id.startsWith("netherite_")) diamondOrBetter++;
+        }
+        return diamondOrBetter >= 3;
+    }
+
     private static int armorScore(ItemStack stack) {
         if (stack.isEmpty()) return 0;
         String id = Registries.ITEM.getId(stack.getItem()).getPath();
@@ -593,6 +634,12 @@ public final class BotAiController {
             state.aimOffsetZ = (RANDOM.nextDouble() - 0.5) * 0.22;
         }
         Vec3d to = target.getEyePos().add(state.aimOffsetX, -0.22 + state.aimOffsetY, state.aimOffsetZ);
+        // Start the turn-back during the final few retreat ticks, before movement releases.
+        if ((state.movementMode == 5 || state.movementMode == 6 || state.movementMode == 1)
+            && state.movementTicks > 0 && state.movementTicks <= 3) {
+            state.aimOffsetX *= 0.35;
+            state.aimOffsetZ *= 0.35;
+        }
         double dx = to.x - from.x;
         double dy = to.y - from.y;
         double dz = to.z - from.z;
