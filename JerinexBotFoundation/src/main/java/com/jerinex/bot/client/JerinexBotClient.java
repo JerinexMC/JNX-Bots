@@ -11,9 +11,8 @@ public final class JerinexBotClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(
-                literal("bot")
-                    .then(literal("gui")
-                        .then(literal("pvp")
+                literal("botgui")
+                    .then(literal("pvp")
                             .executes(context -> {
                                 MinecraftClient.getInstance().send(() ->
                                     MinecraftClient.getInstance().setScreen(new PvpMenuScreen()));
