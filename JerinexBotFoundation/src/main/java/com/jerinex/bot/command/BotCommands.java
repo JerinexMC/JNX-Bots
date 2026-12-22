@@ -198,6 +198,20 @@ public final class BotCommands {
                                 context.getSource().sendFeedback(() -> Text.literal("Jump reset mode = " + mode.toUpperCase()), false);
                                 return 1;
                             })))
+                    .then(literal("backaway")
+                        .then(argument("min", IntegerArgumentType.integer(1, 20))
+                            .then(argument("max", IntegerArgumentType.integer(1, 30))
+                                .executes(context -> {
+                                    int min = IntegerArgumentType.getInteger(context, "min");
+                                    int max = IntegerArgumentType.getInteger(context, "max");
+                                    if (max < min) {
+                                        context.getSource().sendError(Text.literal("Maximum duration must be at least the minimum."));
+                                        return 0;
+                                    }
+                                    BotConfig.setBackawayRange(min, max);
+                                    context.getSource().sendFeedback(() -> Text.literal("Backaway juke duration = " + min + "-" + max + " ticks"), false);
+                                    return 1;
+                                }))))
                     .executes(context -> {
                         context.getSource().sendFeedback(
                             () -> Text.literal("PvP settings are stored on this server and apply only to registered JNX bots."),
