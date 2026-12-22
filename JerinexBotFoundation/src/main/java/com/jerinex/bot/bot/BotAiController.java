@@ -47,6 +47,9 @@ public final class BotAiController {
         int hitsSinceSideHit;
         boolean hitSelect;
         boolean pCritGate;
+        boolean pCritJumpStarted;
+        boolean delayBypassed;
+        int successfulHitsInCombo;
         boolean firstEncounter = true;
         boolean encounterActive;
         boolean repositionSequence;
@@ -133,17 +136,25 @@ public final class BotAiController {
             state.wasInAttackRange = inHumanRange;
             if (state.reactionTicks > 0) state.reactionTicks--;
 
-            boolean pCritEnabled = BotConfig.get().pCrit;
-            boolean canStartPCrit = pCritEnabled && bot.isOnGround()
-                && distance <= BotConfig.get().swordAutoAttackRange
+            boolean pCritEnabled = BotConfig.get().pCrit || "medium".equals(BotManager.difficulty(bot.getName().getString()))
+                || "hard".equals(BotManager.difficulty(bot.getName().getString()));
+            if (pCritEnabled && bot.isOnGround() && state.pCritJumpStarted) {
+                state.pCritJumpStarted = false;
+                state.pCritGate = false;
+            }
+            boolean canStartPCrit = pCritEnabled && bot.isOnGround() && !state.pCritJumpStarted
+                && distance <= attackRange
                 && visible && facing && !priorityAction && !state.hitSelect
                 && state.openingDelay <= 0 && state.uppercutDelay <= 0
                 && bot.getAttackCooldownProgress(0.5f) >= 1.0f;
             if (canStartPCrit) {
                 bot.addVelocity(0.0, 0.42, 0.0);
                 state.pCritGate = true;
+                state.pCritJumpStarted = true;
             }
             boolean pCritFalling = !pCritEnabled || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
+            double attackRange = "hard".equals(BotManager.difficulty(bot.getName().getString()))
+                ? 2.95 : BotConfig.get().swordAutoAttackRange;
             boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
                 && !priorityAction
                 && !state.hitSelect
@@ -164,6 +175,7 @@ public final class BotAiController {
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
                     state.pCritGate = false;
+                    state.pCritJumpStarted = false;
                     // Do not add an artificial delay after a successful hit; the vanilla attack cooldown gates the next swing.
                     state.openingDelay = 0;
                 }
@@ -171,6 +183,14 @@ public final class BotAiController {
 
             if (state.openingDelay > 0) state.openingDelay--;
         }
+    }
+
+    private static int openingDelayTicks(ServerPlayerEntity bot) {
+        return switch (BotManager.difficulty(bot.getName().getString())) {
+            case "medium" -> 4 + RANDOM.nextInt(3); // 200-300 ms at 20 TPS
+            case "hard" -> 5; // 250 ms at 20 TPS
+            default -> 0; // Default and Normal follow their own general/simple behavior.
+        };
     }
 
     private static State newState(ServerPlayerEntity bot, PlayerEntity target) {
@@ -197,6 +217,11 @@ public final class BotAiController {
             state.comboTakenCount = state.hitsTaken.size();
             if (state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.65f) state.preferredStrafeSign *= -1;
             state.attackLockoutTicks = Math.min(8, 2 + state.comboTakenCount + RANDOM.nextInt(3));
+            if (state.delayBypassed) {
+                state.delayBypassed = false;
+                state.successfulHitsInCombo = 0;
+                state.openingDelay = openingDelayTicks(bot); 
+            }
             // A heavy trade triggers a committed diagonal retreat, not a straight-line run.
             if (state.hitsTaken.size() >= 2 && BotConfig.get().disengaging) {
                 state.movementMode = RANDOM.nextBoolean() ? 5 : 6;
@@ -243,9 +268,12 @@ public final class BotAiController {
             if (bot.getVelocity().y > 0.08) state.pCritGate = true;
 
             if (state.hitsSinceSideHit >= 2 && BotConfig.get().sideHits) {
-                state.movementMode = 1;
-                state.movementTicks = 40;
+                // After taking a couple of hits, make a short diagonal reset instead
+                // of backing straight away for two full seconds.
+                state.movementMode = RANDOM.nextBoolean() ? 5 : 6;
+                state.movementTicks = 8 + RANDOM.nextInt(5);
                 state.comboWhiff = 1;
+                state.hitsSinceSideHit = 0;
             }
             if (state.hitSelect) {
                 state.hitSelect = false;
@@ -255,6 +283,11 @@ public final class BotAiController {
 
         if (targetHealth < state.targetHealth - 0.01f) {
             state.lastCombatTick = serverTick;
+            state.successfulHitsInCombo++;
+            if (state.successfulHitsInCombo >= 2) {
+                state.delayBypassed = true;
+                state.openingDelay = 0;
+            }
             if (bot.isOnGround()) state.groundHitPause = 3;
 
             // Randomly apply one configured tap after a successful bot hit.
@@ -295,14 +328,15 @@ public final class BotAiController {
     }
 
     private static void updateEncounter(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
-        if (!state.encounterActive && distance <= 6.0 && serverTick - state.lastCombatTick >= 80) {
+        if (!state.encounterActive && distance <= 6.0
+            && (state.firstEncounter || serverTick - state.lastCombatTick >= 80)) {
             state.encounterActive = true;
             state.encounterTick = serverTick;
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.get().hitSelect;
             state.hitSelectTicks = 40;
             if (state.firstEncounter) {
-                state.openingDelay = 4 + RANDOM.nextInt(4);
+                state.openingDelay = openingDelayTicks(bot);
                 if (BotConfig.get().uppercut) {
                     state.uppercutDelay = 2;
                     if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
