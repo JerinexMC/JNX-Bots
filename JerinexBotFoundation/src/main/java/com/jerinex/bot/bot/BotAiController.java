@@ -444,7 +444,8 @@ public final class BotAiController {
         UUID targetId = TARGETS.get(id);
         if (targetId != null) {
             PlayerEntity explicit = bot.getEntityWorld().getPlayerByUuid(targetId);
-            if (explicit != null && explicit.isAlive() && explicit != bot) return explicit;
+            if (explicit != null && explicit.isAlive() && explicit != bot
+                && BotManager.get(explicit.getName().getString()) == null) return explicit;
             TARGETS.remove(id);
         }
 
