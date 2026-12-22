@@ -333,12 +333,13 @@ public final class BotAiController {
             // Each newly detected encounter gets one opening delay; there are no extra
             // reaction delays when the bot re-enters attack range during that encounter.
             state.openingDelay = openingDelayTicks(bot);
+            boolean wasFirstEncounter = state.firstEncounter;
             state.firstEncounter = false;
             if (BotConfig.get().uppercut && !BotConfig.get().pCrit) {
                 state.uppercutDelay = 2;
                 if (bot.isOnGround()) bot.addVelocity(0.0, 0.32, 0.0);
             }
-            if (state.firstEncounter) {
+            if (wasFirstEncounter) {
                 if (distance > 2.9 && BotConfig.get().jukes && BotConfig.get().backawayJuke && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 1;
                     state.movementTicks = BotConfig.get().backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().backawayMaxTicks - BotConfig.get().backawayMinTicks + 1));
