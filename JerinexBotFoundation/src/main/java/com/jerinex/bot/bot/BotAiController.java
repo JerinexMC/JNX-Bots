@@ -440,7 +440,7 @@ public final class BotAiController {
                 bestSlot = slot;
             }
         }
-        if (bestSlot >= 0) inventory.selectedSlot = bestSlot;
+        if (bestSlot >= 0) inventory.setSelectedSlot(bestSlot);
     }
 
     private static int armorScore(ItemStack stack) {
