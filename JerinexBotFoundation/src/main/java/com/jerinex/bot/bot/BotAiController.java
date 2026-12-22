@@ -187,8 +187,8 @@ public final class BotAiController {
 
     private static int openingDelayTicks(ServerPlayerEntity bot) {
         return switch (BotManager.difficulty(bot.getName().getString())) {
-            case "medium" -> 4 + RANDOM.nextInt(3); // 200-300 ms at 20 TPS
-            case "hard" -> 5; // 250 ms at 20 TPS
+            case "medium" -> 5 + RANDOM.nextInt(3); // after same-tick countdown: 4-6 ticks = 200-300 ms
+            case "hard" -> 6; // after same-tick countdown: 5 ticks = 250 ms
             default -> 0; // Default and Normal follow their own general/simple behavior.
         };
     }
