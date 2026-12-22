@@ -9,32 +9,27 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.lit
 public final class JerinexBotClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
             dispatcher.register(
-                literal("kits")
-                    .executes(context -> {
-                        MinecraftClient.getInstance().send(() ->
-                            MinecraftClient.getInstance().setScreen(new KitsScreen())
-                        );
-                        return 1;
-                    })
-            )
-        );
-
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) ->
+                literal("bot")
+                    .then(literal("gui")
+                        .then(literal("pvp")
+                            .executes(context -> {
+                                MinecraftClient.getInstance().send(() ->
+                                    MinecraftClient.getInstance().setScreen(new PvpMenuScreen()));
+                                return 1;
+                            })))
+            );
             dispatcher.register(
                 literal("botgui")
                     .then(literal("settings")
                         .then(literal("gui")
                             .executes(context -> {
                                 MinecraftClient.getInstance().send(() ->
-                                    MinecraftClient.getInstance().setScreen(new SettingsScreen())
-                                );
+                                    MinecraftClient.getInstance().setScreen(new SettingsScreen()));
                                 return 1;
-                            })
-                        )
-                    )
-            )
-        );
+                            })))
+            );
+        });
     }
 }
