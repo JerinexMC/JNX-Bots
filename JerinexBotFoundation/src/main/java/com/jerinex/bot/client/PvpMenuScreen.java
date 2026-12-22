@@ -62,6 +62,7 @@ public final class PvpMenuScreen extends Screen {
         private void addToggle(int x, int y, String label, String key) {
             addDrawableChild(ButtonWidget.builder(toggleText(label, key), b -> {
                 BotConfig.toggle(key);
+                sync("bot pvp set " + key + " " + BotConfig.value(key));
                 b.setMessage(toggleText(label, key));
             }).dimensions(x, y, 210, 20).build());
         }
@@ -70,11 +71,13 @@ public final class PvpMenuScreen extends Screen {
             String key = tap + "-tap";
             addDrawableChild(ButtonWidget.builder(tapText(label, tap, key), b -> {
                 BotConfig.toggle(key);
+                sync("bot pvp set " + key + " " + BotConfig.value(key));
                 b.setMessage(tapText(label, tap, key));
             }).dimensions(x, y, 112, 20).build());
             addDrawableChild(ButtonWidget.builder(tapDurationText(tap), b -> {
                 int next = tapTicks(tap) >= 5 ? 1 : tapTicks(tap) + 1;
                 BotConfig.setTapTicks(tap, next);
+                sync("bot pvp tap " + tap + " " + next);
                 b.setMessage(tapDurationText(tap));
             }).dimensions(x + 116, y, 94, 20).build());
         }
@@ -82,9 +85,17 @@ public final class PvpMenuScreen extends Screen {
         private void addMode(int x, int y) {
             addDrawableChild(ButtonWidget.builder(modeText(), b -> {
                 String mode = BotConfig.get().jumpResetMode;
-                BotConfig.setJumpResetMode(mode.equals("SMART") ? "RANDOM" : mode.equals("RANDOM") ? "ALWAYS" : "SMART");
+                String next = mode.equals("SMART") ? "RANDOM" : mode.equals("RANDOM") ? "ALWAYS" : "SMART";
+                BotConfig.setJumpResetMode(next);
+                sync("bot pvp jump-reset-mode " + next.toLowerCase(java.util.Locale.ROOT));
                 b.setMessage(modeText());
             }).dimensions(x, y, 210, 20).build());
+        }
+
+        private void sync(String command) {
+            if (client != null && client.player != null) {
+                client.player.networkHandler.sendChatCommand(command);
+            }
         }
 
         private Text toggleText(String label, String key) {
