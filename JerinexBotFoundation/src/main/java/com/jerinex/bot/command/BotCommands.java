@@ -5,6 +5,8 @@ import com.jerinex.bot.config.BotConfig;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.text.Text;
@@ -160,9 +162,45 @@ public final class BotCommands {
                     })
                 )
                 .then(literal("pvp")
+                    .then(literal("set")
+                        .then(argument("key", StringArgumentType.word())
+                            .then(argument("enabled", BoolArgumentType.bool())
+                                .executes(context -> {
+                                    String key = StringArgumentType.getString(context, "key");
+                                    boolean enabled = BoolArgumentType.getBool(context, "enabled");
+                                    BotConfig.setToggle(key, enabled);
+                                    context.getSource().sendFeedback(() -> Text.literal("PvP setting " + key + " = " + enabled), false);
+                                    return 1;
+                                }))))
+                    .then(literal("tap")
+                        .then(argument("tap", StringArgumentType.word())
+                            .then(argument("ticks", IntegerArgumentType.integer(1, 5))
+                                .executes(context -> {
+                                    String tap = StringArgumentType.getString(context, "tap");
+                                    int ticks = IntegerArgumentType.getInteger(context, "ticks");
+                                    if (!tap.equals("w") && !tap.equals("s") && !tap.equals("a") && !tap.equals("d")) {
+                                        context.getSource().sendError(Text.literal("Tap must be w, s, a, or d."));
+                                        return 0;
+                                    }
+                                    BotConfig.setTapTicks(tap, ticks);
+                                    context.getSource().sendFeedback(() -> Text.literal(tap.toUpperCase() + " tap duration = " + ticks + " ticks"), false);
+                                    return 1;
+                                }))))
+                    .then(literal("jump-reset-mode")
+                        .then(argument("mode", StringArgumentType.word())
+                            .executes(context -> {
+                                String mode = StringArgumentType.getString(context, "mode");
+                                if (!mode.equalsIgnoreCase("smart") && !mode.equalsIgnoreCase("random") && !mode.equalsIgnoreCase("always")) {
+                                    context.getSource().sendError(Text.literal("Mode must be smart, random, or always."));
+                                    return 0;
+                                }
+                                BotConfig.setJumpResetMode(mode);
+                                context.getSource().sendFeedback(() -> Text.literal("Jump reset mode = " + mode.toUpperCase()), false);
+                                return 1;
+                            })))
                     .executes(context -> {
                         context.getSource().sendFeedback(
-                            () -> Text.literal("PvP mechanics module is reserved for future work."),
+                            () -> Text.literal("PvP settings are stored on this server and apply only to registered JNX bots."),
                             false
                         );
                         return 1;
