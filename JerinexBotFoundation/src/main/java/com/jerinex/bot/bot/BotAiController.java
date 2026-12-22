@@ -136,6 +136,8 @@ public final class BotAiController {
             state.wasInAttackRange = inHumanRange;
             if (state.reactionTicks > 0) state.reactionTicks--;
 
+            double attackRange = "hard".equals(BotManager.difficulty(bot.getName().getString()))
+                ? 2.95 : BotConfig.get().swordAutoAttackRange;
             boolean pCritEnabled = BotConfig.get().pCrit || "medium".equals(BotManager.difficulty(bot.getName().getString()))
                 || "hard".equals(BotManager.difficulty(bot.getName().getString()));
             if (pCritEnabled && bot.isOnGround() && state.pCritJumpStarted) {
@@ -153,8 +155,6 @@ public final class BotAiController {
                 state.pCritJumpStarted = true;
             }
             boolean pCritFalling = !pCritEnabled || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
-            double attackRange = "hard".equals(BotManager.difficulty(bot.getName().getString()))
-                ? 2.95 : BotConfig.get().swordAutoAttackRange;
             boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
                 && !priorityAction
                 && !state.hitSelect
