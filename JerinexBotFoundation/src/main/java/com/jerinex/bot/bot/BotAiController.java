@@ -3,6 +3,7 @@ package com.jerinex.bot.bot;
 import com.jerinex.bot.config.BotConfig;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.block.Blocks;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -39,6 +40,10 @@ public final class BotAiController {
         int movementMode; // 0 approach, 1 backpedal, 2 left, 3 right
         int groundHitPause;
         int comboWhiff;
+        int hitsSinceJumpReset;
+        int tapMode;
+        int tapTicks;
+        long nextDisengageTick;
         boolean hitSelect;
         boolean pCritGate;
         boolean firstEncounter = true;
@@ -108,7 +113,7 @@ public final class BotAiController {
                 && !state.hitSelect
                 && state.openingDelay <= 0
                 && state.uppercutDelay <= 0
-                && (!state.pCritGate || (!bot.isOnGround() && bot.getVelocity().y < 0.0))
+                && (!BotConfig.get().pCrit || !state.pCritGate || (!bot.isOnGround() && bot.getVelocity().y < 0.0))
                 && distance <= BotConfig.get().swordAutoAttackRange
                 && visible
                 && facing
@@ -151,8 +156,25 @@ public final class BotAiController {
                 state.hitsTaken.removeFirst();
             }
 
-            // Jump reset: a short upward impulse after taking a hit while grounded.
-            if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
+            // Jump reset is performed by the bot entity only; real players are never controlled.
+            state.hitsSinceJumpReset++;
+            boolean resetJump = false;
+            String resetMode = BotConfig.get().jumpResetMode;
+            if (BotConfig.get().jumpReset) {
+                if ("ALWAYS".equals(resetMode)) resetJump = true;
+                else if ("RANDOM".equals(resetMode)) resetJump = state.hitsSinceJumpReset >= 4 + RANDOM.nextInt(7);
+                else {
+                    boolean targetInCobweb = bot.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
+                    resetJump = state.hitsTaken.size() >= 2
+                        || (targetInCobweb && RANDOM.nextFloat() < 0.85f)
+                        || target.getHealth() <= 8.0f
+                        || (state.hitSelect && RANDOM.nextFloat() < 0.65f);
+                }
+            }
+            if (resetJump && bot.isOnGround()) {
+                bot.addVelocity(0.0, 0.42, 0.0);
+                state.hitsSinceJumpReset = 0;
+            }
 
             // Upward knockback arms the falling-only P-crit gate.
             if (bot.getVelocity().y > 0.08) state.pCritGate = true;
@@ -164,7 +186,7 @@ public final class BotAiController {
             }
             if (state.hitSelect) {
                 state.hitSelect = false;
-                state.uppercutDelay = 3 + RANDOM.nextInt(4);
+                state.uppercutDelay = BotConfig.get().uppercut ? 2 : 0;
             }
         }
 
@@ -172,8 +194,32 @@ public final class BotAiController {
             state.lastCombatTick = serverTick;
             if (bot.isOnGround()) state.groundHitPause = 3;
 
-            // Reposition after occasional hits: short left/right sequence.
-            if (RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
+            // Randomly apply one configured tap after a successful bot hit.
+            if (BotConfig.get().strafing) {
+                int[] choices = new int[] {
+                    BotConfig.get().wTap ? 4 : -1,
+                    BotConfig.get().sTap ? 1 : -1,
+                    BotConfig.get().aTap ? 2 : -1,
+                    BotConfig.get().dTap ? 3 : -1
+                };
+                int available = 0;
+                for (int choice : choices) if (choice >= 0) available++;
+                if (available > 0) {
+                    int selected = RANDOM.nextInt(available);
+                    for (int choice : choices) if (choice >= 0 && selected-- == 0) {
+                        state.movementMode = choice;
+                        state.movementTicks = switch (choice) {
+                            case 4 -> BotConfig.get().wTapTicks;
+                            case 1 -> BotConfig.get().sTapTicks;
+                            case 2 -> BotConfig.get().aTapTicks;
+                            default -> BotConfig.get().dTapTicks;
+                        };
+                        break;
+                    }
+                }
+            }
+            // Side-hit repositioning is a bot movement choice, not a player control.
+            if (BotConfig.get().sideHits && RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
                 state.movementMode = 2;
                 state.movementTicks = 2 + RANDOM.nextInt(3);
                 state.repositionSequence = true;
@@ -189,15 +235,15 @@ public final class BotAiController {
             state.encounterActive = true;
             state.encounterTick = serverTick;
             state.lastCombatTick = serverTick;
-            state.hitSelect = true;
-            state.hitSelectTicks = 40;
+            state.hitSelect = BotConfig.get().hitSelect;
+            state.hitSelectTicks = 20;
             if (state.firstEncounter) {
-                state.openingDelay = 250 + RANDOM.nextInt(71);
+                state.openingDelay = 4 + RANDOM.nextInt(4);
                 state.firstEncounter = false;
-                if (distance > 2.9 && RANDOM.nextFloat() < 0.35f) {
+                if (distance > 2.9 && BotConfig.get().jukes && BotConfig.get().backawayJuke && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 1;
-                    state.movementTicks = 4 + RANDOM.nextInt(3);
-                } else if (RANDOM.nextFloat() < 0.35f) {
+                    state.movementTicks = BotConfig.get().backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().backawayMaxTicks - BotConfig.get().backawayMinTicks + 1));
+                } else if (BotConfig.get().sideHits && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 2 + RANDOM.nextInt(2);
                     state.movementTicks = 3 + RANDOM.nextInt(4);
                 }
@@ -207,8 +253,7 @@ public final class BotAiController {
         if (state.hitSelect) {
             if (distance <= 3.5 || serverTick - state.encounterTick >= 40 || state.hitSelectTicks-- <= 0) {
                 state.hitSelect = false;
-                state.uppercutDelay = 3 + RANDOM.nextInt(4);
-                if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
+                state.uppercutDelay = BotConfig.get().uppercut ? 2 : 0;
             }
         }
 
@@ -216,8 +261,15 @@ public final class BotAiController {
             state.encounterActive = false;
         }
 
+        // Occasional configurable backaway juke around close range.
+        if (BotConfig.get().jukes && BotConfig.get().backawayJuke && distance >= 2.65 && distance <= 2.95
+            && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.12f) {
+            state.movementMode = 1;
+            state.movementTicks = BotConfig.get().backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().backawayMaxTicks - BotConfig.get().backawayMinTicks + 1));
+        }
+
         // Close-range flank/backstab window.
-        if (distance <= 2.0 && !state.wasWithinBackstabRange) {
+        if (BotConfig.get().sideHits && distance <= 2.0 && !state.wasWithinBackstabRange) {
             state.wasWithinBackstabRange = true;
             if (state.movementMode != 1 && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.50f) {
                 state.movementMode = 2 + RANDOM.nextInt(2);
@@ -254,7 +306,23 @@ public final class BotAiController {
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
         Vec3d horizontal = Vec3d.ZERO;
         boolean approaching = distance > 2.65;
-        boolean backpedaling = state.movementMode == 1 && distance < 4.0;
+        boolean backpedaling = (state.movementMode == 1 && distance < 4.0)
+            || (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
+
+        if (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0
+            && serverTick >= state.nextDisengageTick) {
+            state.movementMode = 1;
+            state.movementTicks = BotConfig.get().disengageMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().disengageMaxTicks - BotConfig.get().disengageMinTicks + 1));
+            state.nextDisengageTick = serverTick + 40;
+            if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
+            backpedaling = true;
+        }
+        if (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance > 3.0 && distance <= 6.0
+            && state.movementTicks <= 0 && serverTick >= state.nextDisengageTick && RANDOM.nextFloat() < 0.15f) {
+            state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+            state.movementTicks = 3 + RANDOM.nextInt(4);
+            state.nextDisengageTick = serverTick + 30;
+        }
 
         if (backpedaling) {
             horizontal = toward.multiply(-0.19);
@@ -266,11 +334,13 @@ public final class BotAiController {
             bot.setSprinting(false);
         }
 
-        if (state.groundHitPause <= 0) {
+        if (state.groundHitPause <= 0 && BotConfig.get().strafing) {
             if (state.movementMode == 2) {
                 horizontal = horizontal.add(side.multiply(-0.055));
             } else if (state.movementMode == 3) {
                 horizontal = horizontal.add(side.multiply(0.055));
+            } else if (state.movementMode == 4) {
+                horizontal = Vec3d.ZERO;
             }
         }
 
@@ -284,9 +354,8 @@ public final class BotAiController {
         bot.sidewaysSpeed = 0.0f;
         bot.setVelocity(horizontal.x, bot.getVelocity().y, horizontal.z);
 
-        // Keep sprint active whenever grounded, including during short strafes
-        // and backpedal jukes, to avoid grounded non-sprint sword movement.
-        bot.setSprinting(bot.isOnGround());
+        // Sprint only on the bot while grounded; falling-sprint technique can preserve it in air.
+        bot.setSprinting(bot.isOnGround() || (BotConfig.get().fallingSprintHitTech && bot.getVelocity().y < 0.0));
     }
 
     private static void equipBestArmor(ServerPlayerEntity bot) {
@@ -417,6 +486,7 @@ public final class BotAiController {
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
+        bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
     }
 
     private static String key(String name) {
