@@ -195,7 +195,7 @@ public final class BotAiController {
             if (bot.isOnGround()) state.groundHitPause = 3;
 
             // Randomly apply one configured tap after a successful bot hit.
-            if (BotConfig.get().strafing) {
+            {
                 int[] choices = new int[] {
                     BotConfig.get().wTap ? 4 : -1,
                     BotConfig.get().sTap ? 1 : -1,
@@ -219,7 +219,7 @@ public final class BotAiController {
                 }
             }
             // Side-hit repositioning is a bot movement choice, not a player control.
-            if (BotConfig.get().sideHits && RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
+            if (BotConfig.get().sideHits && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
                 state.movementMode = 2;
                 state.movementTicks = 2 + RANDOM.nextInt(3);
                 state.repositionSequence = true;
@@ -286,6 +286,11 @@ public final class BotAiController {
     }
 
     private static void updateMovement(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
+        if (state.movementTicks <= 0 && state.movementMode == 0 && BotConfig.get().strafing
+            && distance > 2.7 && distance < 5.5 && RANDOM.nextFloat() < 0.045f) {
+            state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+            state.movementTicks = 2 + RANDOM.nextInt(3);
+        }
         if (state.movementTicks > 0) {
             state.movementTicks--;
         } else if (state.repositionSequence && state.movementMode == 2) {
@@ -341,7 +346,7 @@ public final class BotAiController {
         if (state.movementMode == 4) {
             // W-tap is an immediate stop, even during the short post-hit movement pause.
             horizontal = Vec3d.ZERO;
-        } else if (state.groundHitPause <= 0 && BotConfig.get().strafing) {
+        } else if (state.groundHitPause <= 0) {
             if (state.movementMode == 2) {
                 horizontal = horizontal.add(side.multiply(-0.055));
             } else if (state.movementMode == 3) {
