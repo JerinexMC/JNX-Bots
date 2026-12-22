@@ -128,8 +128,8 @@ public final class BotAiController {
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
                     state.pCritGate = false;
-                    // A small randomized pause avoids issuing attack calls every server tick.
-                    state.openingDelay = 1 + RANDOM.nextInt(3);
+                    // Do not add an artificial delay after a successful hit; the vanilla attack cooldown gates the next swing.
+                    state.openingDelay = 0;
                 }
             }
 
