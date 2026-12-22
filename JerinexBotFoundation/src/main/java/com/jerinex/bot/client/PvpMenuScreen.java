@@ -7,6 +7,7 @@ import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.text.Text;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.util.Formatting;
 
 public final class PvpMenuScreen extends Screen {
     public PvpMenuScreen() { super(Text.literal("JNX PvP Training")); }
@@ -15,7 +16,7 @@ public final class PvpMenuScreen extends Screen {
     protected void init() {
         int x = width / 2 - 105;
         int y = height / 2 - 20;
-        addDrawableChild(ButtonWidget.builder(Text.literal("§6§lMovement"), b ->
+        addDrawableChild(ButtonWidget.builder(Text.literal("Movement").formatted(Formatting.GOLD, Formatting.BOLD), b ->
             client.setScreen(new MovementScreen())).dimensions(x, y, 210, 42).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
             .dimensions(x, y + 52, 210, 20).build());
@@ -54,6 +55,7 @@ public final class PvpMenuScreen extends Screen {
             addToggle(right, top + 100, "Hit Select", "hit-select");
             addToggle(right, top + 125, "Jump Reset", "jump-reset");
             addMode(right, top + 150);
+            addBackawayDuration(right, top + 175);
             addToggle(left, top + 150, "Falling Sprint Hit Tech", "falling-sprint-hit-tech");
             addToggle(left, top + 175, "Disengaging", "disengaging");
             addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
@@ -83,6 +85,17 @@ public final class PvpMenuScreen extends Screen {
                 sync("bot pvp tap " + tap + " " + next);
                 b.setMessage(tapDurationText(tap));
             }).dimensions(x + 116, y, 94, 20).build());
+        }
+
+        private void addBackawayDuration(int x, int y) {
+            addDrawableChild(ButtonWidget.builder(backawayText(), b -> {
+                int min = BotConfig.get().backawayMinTicks;
+                int next = min >= 5 ? 3 : min + 1;
+                int max = BotConfig.get().backawayMaxTicks;
+                BotConfig.setBackawayRange(next, max);
+                sync("bot pvp backaway " + next + " " + max);
+                b.setMessage(backawayText());
+            }).dimensions(x, y, 210, 20).build());
         }
 
         private void addMode(int x, int y) {
@@ -119,6 +132,9 @@ public final class PvpMenuScreen extends Screen {
             };
         }
         private Text modeText() { return Text.literal("Jump Reset Mode: " + BotConfig.get().jumpResetMode); }
+        private Text backawayText() {
+            return Text.literal("Backaway Duration: " + BotConfig.get().backawayMinTicks + "-" + BotConfig.get().backawayMaxTicks + "t");
+        }
 
         @Override
         public void render(DrawContext context, int mouseX, int mouseY, float delta) {
