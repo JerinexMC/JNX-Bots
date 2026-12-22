@@ -111,6 +111,27 @@ public final class BotConfig {
         }
     }
 
+    public static void setToggle(String key, boolean enabled) {
+        switch (key) {
+            case "strafing" -> INSTANCE.strafing = enabled;
+            case "w-tap" -> INSTANCE.wTap = enabled;
+            case "s-tap" -> INSTANCE.sTap = enabled;
+            case "a-tap" -> INSTANCE.aTap = enabled;
+            case "d-tap" -> INSTANCE.dTap = enabled;
+            case "p-crit" -> INSTANCE.pCrit = enabled;
+            case "uppercut" -> INSTANCE.uppercut = enabled;
+            case "side-hits" -> INSTANCE.sideHits = enabled;
+            case "jukes" -> INSTANCE.jukes = enabled;
+            case "backaway-juke" -> INSTANCE.backawayJuke = enabled;
+            case "hit-select" -> INSTANCE.hitSelect = enabled;
+            case "jump-reset" -> INSTANCE.jumpReset = enabled;
+            case "falling-sprint-hit-tech" -> INSTANCE.fallingSprintHitTech = enabled;
+            case "disengaging" -> INSTANCE.disengaging = enabled;
+            default -> { return; }
+        }
+        save();
+    }
+
     public static boolean toggle(String key) {
         switch (key) {
             case "show-status-messages" -> INSTANCE.showStatusMessages = !INSTANCE.showStatusMessages;
