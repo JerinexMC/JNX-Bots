@@ -157,10 +157,18 @@ public final class BotAiController {
                 && !bot.hasVehicle() && !bot.hasStatusEffect(StatusEffects.BLINDNESS)
                 && !bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB);
             boolean inCritSpacing = distance >= 1.85 && distance <= Math.min(attackRange, 2.90);
+            float critCommitChance = switch (difficulty) {
+                case "hard" -> 0.95f;
+                case "medium" -> 0.78f;
+                case "normal" -> 0.58f;
+                default -> 0.42f;
+            };
             boolean shouldStartCrit = BotConfig.get().uppercut && safeForJumpCrit
                 && !state.critJumpPending && bot.isOnGround() && inCritSpacing
-                && cooldown >= 0.52f && cooldown <= 0.72f
-                && state.openingDelay <= 0 && !priorityAction && !state.hitSelect;
+                && cooldown >= (difficulty.equals("hard") ? 0.48f : 0.54f)
+                && cooldown <= 0.74f
+                && state.openingDelay <= 0 && !priorityAction && !state.hitSelect
+                && RANDOM.nextFloat() < critCommitChance;
 
             if (shouldStartCrit) {
                 bot.setSprinting(false);
@@ -449,10 +457,10 @@ public final class BotAiController {
         if (state.strafeNeutralTicks > 0) state.strafeNeutralTicks--;
         if (desiredStrafeSign != 0 && state.strafeNeutralTicks <= 0) state.lastStrafeSign = desiredStrafeSign;
         double strafeChance = switch (BotManager.difficulty(bot.getName().getString())) {
-            case "hard" -> 0.12;
-            case "medium" -> 0.085;
-            case "normal" -> 0.065;
-            default -> 0.075;
+            case "hard" -> 0.19;
+            case "medium" -> 0.13;
+            case "normal" -> 0.08;
+            default -> 0.045;
         };
         if (state.movementTicks <= 0 && state.movementMode == 0 && BotConfig.get().strafing
             && distance > 2.7 && distance < 5.5 && RANDOM.nextDouble() < strafeChance) {
@@ -756,10 +764,10 @@ public final class BotAiController {
         float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
         float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
         float turnRate = switch (BotManager.difficulty(bot.getName().getString())) {
-            case "hard" -> distance < 3.0 ? 24.0f : 18.0f;
+            case "hard" -> distance < 3.0 ? 25.0f : 19.0f;
             case "medium" -> distance < 3.0 ? 21.0f : 16.0f;
             case "normal" -> distance < 3.0 ? 17.0f : 13.0f;
-            default -> distance < 3.0 ? 20.0f : 15.0f;
+            default -> distance < 3.0 ? 14.0f : 11.0f;
         };
         bot.setYaw(approachAngle(bot.getYaw(), yaw, turnRate));
         bot.setHeadYaw(approachAngle(bot.getHeadYaw(), yaw, turnRate + 2.0f));
