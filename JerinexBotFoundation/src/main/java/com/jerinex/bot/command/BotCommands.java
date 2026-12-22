@@ -22,27 +22,10 @@ public final class BotCommands {
             literal("bot")
                 .then(literal("spawn")
                     .then(argument("name", StringArgumentType.word())
-                        .executes(context -> {
-                            ServerCommandSource source = context.getSource();
-                            String name = StringArgumentType.getString(context, "name");
-                            if (!name.matches("[A-Za-z0-9_]{1,16}")) {
-                                source.sendError(Text.literal("Bot names must be 1-16 letters, numbers, or underscores."));
-                                return 0;
-                            }
-
-                            try {
-                                ServerPlayerEntity spawned = BotManager.spawn(name, source);
-                                if (spawned == null) {
-                                    source.sendFeedback(() -> Text.literal("Spawn requested for " + name + ". Waiting for HeroBot to register the player; check /bot list in a moment."), false);
-                                } else {
-                                    source.sendFeedback(() -> Text.literal("Spawned and registered bot: " + name), false);
-                                }
-                                return 1;
-                            } catch (Exception exception) {
-                                source.sendError(Text.literal("Could not spawn bot: " + exception.getMessage()));
-                                return 0;
-                            }
-                        })
+                        .executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "default"))
+                        .then(literal("normal").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "normal")))
+                        .then(literal("medium").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "medium")))
+                        .then(literal("hard").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "hard")))
                     )
                 )
                 .then(literal("register")
@@ -222,6 +205,26 @@ public final class BotCommands {
                     })
                 )
         );
+    }
+
+    private static int spawn(ServerCommandSource source, String name, String difficulty) {
+        if (!name.matches("[A-Za-z0-9_]{1,16}")) {
+            source.sendError(Text.literal("Bot names must be 1-16 letters, numbers, or underscores."));
+            return 0;
+        }
+        try {
+            ServerPlayerEntity spawned = BotManager.spawn(name, source, difficulty);
+            String label = difficulty.equals("default") ? "general settings" : difficulty;
+            if (spawned == null) {
+                source.sendFeedback(() -> Text.literal("Spawn requested for " + name + " (" + label + "). Waiting for HeroBot registration."), false);
+            } else {
+                source.sendFeedback(() -> Text.literal("Spawned " + label + " bot: " + name), false);
+            }
+            return 1;
+        } catch (Exception exception) {
+            source.sendError(Text.literal("Could not spawn bot: " + exception.getMessage()));
+            return 0;
+        }
     }
 
     private static int toggle(ServerCommandSource source, String key) {
