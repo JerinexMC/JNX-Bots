@@ -610,8 +610,10 @@ public final class BotAiController {
         bot.setVelocity(next.x, bot.getVelocity().y, next.z);
 
         // Sprint only on the bot while grounded; falling-sprint technique can preserve it in air.
-        bot.setSprinting(!state.critJumpPending
-            && (bot.isOnGround() || (BotConfig.get().fallingSprintHitTech && bot.getVelocity().y < 0.0)));
+        // Sprint on every grounded movement tick, including while a crit jump is pending.
+        // The attack loop above is responsible for the brief falling-only release window.
+        bot.setSprinting(bot.isOnGround()
+            || (BotConfig.get().fallingSprintHitTech && bot.getVelocity().y < 0.0));
     }
 
     private static void equipBestArmor(ServerPlayerEntity bot) {
