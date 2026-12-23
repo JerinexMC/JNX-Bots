@@ -307,7 +307,6 @@ public final class BotAiController {
                     state.lastAttackWasSprint = sprintAtAttack;
                     state.wasSprintFallingAttack = !bot.isOnGround() && bot.fallDistance > 0.0f && sprintAtAttack;
                     state.fallingSprintTechAttack = false;
-                    state.wasSprintFallingAttack = !bot.isOnGround() && bot.fallDistance > 0.0f && sprintAtAttack;
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
                     state.sneakNextAttack = false;
