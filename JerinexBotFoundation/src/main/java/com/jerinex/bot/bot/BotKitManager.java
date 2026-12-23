@@ -140,7 +140,7 @@ public final class BotKitManager {
                 put(inventory, 3, Items.RESPAWN_ANCHOR, 64);
                 put(inventory, 4, Items.GLOWSTONE, 64);
                 put(inventory, 5, Items.TOTEM_OF_UNDYING, 1);
-                put(inventory, 6, Items.ENDERCHEST, 1);
+                put(inventory, 6, Items.ENDER_CHEST, 1);
                 putArmor(inventory, Items.NETHERITE_HELMET, Items.NETHERITE_CHESTPLATE,
                     Items.NETHERITE_LEGGINGS, Items.NETHERITE_BOOTS);
             }
