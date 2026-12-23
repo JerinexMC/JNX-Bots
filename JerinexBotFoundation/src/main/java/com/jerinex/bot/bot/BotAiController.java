@@ -27,6 +27,9 @@ public final class BotAiController {
     private static final Map<String, UUID> REVENGE_TARGETS = new HashMap<>();
     private static final Map<String, Boolean> KIT_CACHE = new HashMap<>();
     private static final Map<String, Long> KIT_CHECK_TICKS = new HashMap<>();
+    private static final Map<String, Long> ARMOR_CHECK_TICKS = new HashMap<>();
+    private static final Map<String, UUID> TARGET_CACHE = new HashMap<>();
+    private static final Map<String, Long> TARGET_SCAN_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
     private static final Random RANDOM = new Random();
     private static long serverTick;
@@ -127,17 +130,31 @@ public final class BotAiController {
     }
 
     public static void setTarget(String botName, PlayerEntity target) {
-        TARGETS.put(key(botName), target.getUuid());
-        STATES.remove(key(botName));
+        String id = key(botName);
+        TARGETS.put(id, target.getUuid());
+        TARGET_CACHE.put(id, target.getUuid());
+        TARGET_SCAN_TICKS.put(id, serverTick);
+        STATES.remove(id);
     }
 
     public static void recordDamage(ServerPlayerEntity bot, LivingEntity attacker) {
-        if (bot != null && attacker != null && attacker != bot && attacker.isAlive()) REVENGE_TARGETS.put(key(bot.getName().getString()), attacker.getUuid());
+        if (bot != null && attacker != null && attacker != bot && attacker.isAlive()) {
+            String id = key(bot.getName().getString());
+            REVENGE_TARGETS.put(id, attacker.getUuid());
+            TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after taking damage.
+        }
     }
 
     public static void clearTarget(String botName) {
-        TARGETS.remove(key(botName));
-        STATES.remove(key(botName));KIT_CACHE.remove(key(botName));KIT_CHECK_TICKS.remove(key(botName));REVENGE_TARGETS.remove(key(botName));
+        String id = key(botName);
+        TARGETS.remove(id);
+        STATES.remove(id);
+        KIT_CACHE.remove(id);
+        KIT_CHECK_TICKS.remove(id);
+        ARMOR_CHECK_TICKS.remove(id);
+        TARGET_CACHE.remove(id);
+        TARGET_SCAN_TICKS.remove(id);
+        REVENGE_TARGETS.remove(id);
         stop(BotManager.get(botName));
     }
 
@@ -156,14 +173,18 @@ public final class BotAiController {
             if (bot == null || !bot.isAlive()) continue;
 
             String id = key(bot.getName().getString());
-            if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled) equipBestArmor(bot);
+            if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
+                && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, Long.MIN_VALUE) >= 20) {
+                equipBestArmor(bot);
+                ARMOR_CHECK_TICKS.put(id, serverTick);
+            }
             if (!isSwordKitCached(bot, id)) {
                 stop(bot);
                 continue;
             }
             equipBestSword(bot);
 
-            LivingEntity target = resolveTarget(bot, id);
+            LivingEntity target = getCachedTarget(bot, id);
             if (target == null || !target.isAlive()) {
                 stop(bot);
                 STATES.remove(id);
@@ -1077,6 +1098,22 @@ public final class BotAiController {
             || tags.contains("jnx_combo_escape")
             || tags.contains("jnx_backstab")
             || tags.contains("jnx_reposition");
+    }
+
+    private static LivingEntity getCachedTarget(ServerPlayerEntity bot, String id) {
+        UUID cachedId = TARGET_CACHE.get(id);
+        Entity cachedEntity = cachedId == null ? null : bot.getEntityWorld().getEntity(cachedId);
+        boolean cachedTargetValid = cachedEntity instanceof LivingEntity living
+            && living.isAlive() && living != bot;
+        long lastScan = TARGET_SCAN_TICKS.getOrDefault(id, Long.MIN_VALUE);
+        if (!cachedTargetValid || serverTick - lastScan >= 20) {
+            LivingEntity refreshed = resolveTarget(bot, id);
+            TARGET_SCAN_TICKS.put(id, serverTick);
+            if (refreshed == null) TARGET_CACHE.remove(id);
+            else TARGET_CACHE.put(id, refreshed.getUuid());
+            return refreshed;
+        }
+        return (LivingEntity) cachedEntity;
     }
 
     private static LivingEntity resolveTarget(ServerPlayerEntity bot, String id) {
