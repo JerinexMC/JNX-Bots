@@ -45,10 +45,65 @@ public final class BotConfig {
     public boolean disengaging = true;
     public int disengageMinTicks = 5;
     public int disengageMaxTicks = 8;
+    public boolean backstab = true;
+    public boolean sneakHit = true;
+    public boolean strafingAimMiss = true;
+    public int aimDisableDuration = 5;
+    public int firstEncounterDelayMinMs = 285;
+    public int firstEncounterDelayMaxMs = 285;
+    public int airborneEncounterDelayMs = 340;
+    public float airborneEncounterDelayChance = 0.75f;
+    public int uppercutMinHits = 3;
+    public int uppercutMaxHits = 7;
+    public int sneakHitMinTicks = 3;
+    public int sneakHitMaxTicks = 5;
+    public float sneakHitFollowupChance = 0.50f;
+    public float sneakHitPunishMissChance = 0.75f;
+    public double firstEncounterRangeMin = 3.3;
+    public double firstEncounterRangeMax = 4.0;
+    public int aimTurnMultiplier = 100;
 
     private BotConfig() {}
 
     public static BotConfig get() { return INSTANCE; }
+
+    public static BotConfig forBot(String botName) {
+        String difficulty = com.jerinex.bot.bot.BotManager.difficulty(botName);
+        if (difficulty == null || difficulty.equals("default")) return INSTANCE;
+        BotConfig profile = GSON.fromJson(GSON.toJson(INSTANCE), BotConfig.class);
+        switch (difficulty) {
+            case "easy" -> {
+                profile.strafing = false; profile.uppercut = false; profile.sideHits = true;
+                profile.jukes = true; profile.backawayJuke = true; profile.hitSelect = false;
+                profile.jumpReset = false; profile.fallingSprintHitTech = false;
+                profile.disengaging = true; profile.sneakHit = false;
+                profile.swordAutoAttackRange = 2.0;
+                profile.firstEncounterDelayMinMs = 350; profile.firstEncounterDelayMaxMs = 450;
+                profile.aimTurnMultiplier = 33;
+            }
+            case "medium" -> {
+                profile.strafing = true; profile.uppercut = false; profile.sideHits = true;
+                profile.jukes = true; profile.backawayJuke = true; profile.hitSelect = false;
+                profile.jumpReset = false; profile.fallingSprintHitTech = true;
+                profile.disengaging = true; profile.sneakHit = true;
+                profile.swordAutoAttackRange = 2.5;
+                profile.firstEncounterDelayMinMs = 285; profile.firstEncounterDelayMaxMs = 315;
+            }
+            case "hard" -> {
+                profile.strafing = true; profile.uppercut = true; profile.sideHits = true;
+                profile.jukes = true; profile.backawayJuke = true; profile.hitSelect = true;
+                profile.jumpReset = true; profile.fallingSprintHitTech = true;
+                profile.disengaging = true; profile.sneakHit = true;
+                profile.swordAutoAttackRange = 3.0;
+                profile.firstEncounterDelayMinMs = 270; profile.firstEncounterDelayMaxMs = 270;
+            }
+            default -> { return INSTANCE; }
+        }
+        profile.disengageMinTicks = 5; profile.disengageMaxTicks = 8;
+        profile.backawayMinTicks = 3; profile.backawayMaxTicks = 10;
+        profile.wTapTicks = profile.sTapTicks = profile.aTapTicks = profile.dTapTicks = 3;
+        return profile;
+    }
 
     public static void setSwordAutoAttackRange(double value) {
         INSTANCE.swordAutoAttackRange = Math.max(2.0, Math.min(6.0, value));
