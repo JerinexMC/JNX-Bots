@@ -161,6 +161,7 @@ public final class BotAiController {
             if (target == null || !target.isAlive()) {
                 stop(bot);
                 STATES.remove(id);
+                SwordHealingController.clear(bot.getName().getString());
                 continue;
             }
 
@@ -168,6 +169,7 @@ public final class BotAiController {
             if (!target.getUuid().equals(state.target)) {
                 state = newState(bot, target);
                 STATES.put(id, state);
+                SwordHealingController.clear(bot.getName().getString());
             }
 
             updateCombatSignals(bot, target, state);
