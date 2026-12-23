@@ -221,12 +221,12 @@ public final class BotAiController {
             String difficulty = BotManager.difficulty(bot.getName().getString());
             BotConfig botConfig = BotConfig.forBot(bot.getName().getString());
             double attackRange = botConfig.swordAutoAttackRange;
-            if (state.initialRangeTicks > 0 && (difficulty.equals("medium") || difficulty.equals("hard"))) {
-                attackRange = 2.4;
-            } else if (!state.hitsTaken.isEmpty() && difficulty.equals("medium")) {
+            if (!state.hitsTaken.isEmpty() && difficulty.equals("medium")) {
                 attackRange = 2.7;
             } else if (!state.hitsTaken.isEmpty() && difficulty.equals("hard")) {
                 attackRange = 2.8;
+            } else if (state.initialRangeTicks > 0 && (difficulty.equals("medium") || difficulty.equals("hard"))) {
+                attackRange = 2.4;
             }
             boolean pCritEnabled = botConfig.pCrit;
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
@@ -440,7 +440,7 @@ public final class BotAiController {
             state.successfulHitsInCombo++;
             BotConfig config = BotConfig.forBot(bot.getName().getString());
             if (config.sneakHit) {
-                state.sneakhitTicks = config.sneakHitMinTicks
+                state.sneakhitTicks = config.sneakHitMinTicks + 1
                     + RANDOM.nextInt(Math.max(1, config.sneakHitMaxTicks - config.sneakHitMinTicks + 1));
                 state.sneakNextAttack = RANDOM.nextFloat() < config.sneakHitFollowupChance;
                 bot.setSneaking(true);
@@ -514,14 +514,13 @@ public final class BotAiController {
             state.encounterTick = serverTick;
             state.initialRangeTicks = 20;
             state.lastCombatTick = serverTick;
-            state.hitSelect = BotConfig.forBot(bot.getName().getString()).hitSelect;
+            state.hitSelect = BotConfig.forBot(bot.getName().getString()).hitSelect && RANDOM.nextFloat() < 0.45f;
             state.hitSelectTicks = 40; // about two seconds
             // Each newly detected encounter gets one opening delay; there are no extra
             // reaction delays when the bot re-enters attack range during that encounter.
             state.openingDelay = openingDelayTicks(bot, target);
-            boolean wasFirstEncounter = state.firstEncounter;
             state.firstEncounter = false;
-            if (wasFirstEncounter) {
+            {
                 BotConfig profile = BotConfig.forBot(bot.getName().getString());
                 boolean chooseBackstab = profile.backstab && profile.sideHits
                     ? RANDOM.nextBoolean() : profile.backstab;
