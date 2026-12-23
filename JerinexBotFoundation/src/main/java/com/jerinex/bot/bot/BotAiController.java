@@ -1072,17 +1072,9 @@ public final class BotAiController {
 
     private static float missChance(ServerPlayerEntity bot, State state) {
         String difficulty = BotManager.difficulty(bot.getName().getString());
-        if (difficulty.equals("medium") && state.mediumSpecialMissPending) return 0.85f;
-        if (state.lowHealthMissActive) return difficulty.equals("hard") ? 0.35f : 0.50f;
-        if (difficulty.equals("medium")) {
-            if (!state.mediumFirstHitReceived) return 0.65f;
-            return 0.30f;
-        }
-        return switch (difficulty) {
-            case "hard" -> 0.10f;
-            case "medium" -> 0.30f;
-            default -> 0.50f;
-        };
+        if (difficulty.equals("hard")) return 0.10f;
+        if (difficulty.equals("medium")) return state.lowHealthMissActive ? 0.30f : 0.25f;
+        return state.lowHealthMissActive ? 0.30f : 0.50f;
     }
 
     private static void runPanicRetreat(ServerPlayerEntity bot, PlayerEntity target) {
