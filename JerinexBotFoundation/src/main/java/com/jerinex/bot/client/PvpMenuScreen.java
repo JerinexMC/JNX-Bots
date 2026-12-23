@@ -61,6 +61,9 @@ public final class PvpMenuScreen extends Screen {
                 sync("bot pvp target-distance " + next);
                 b.setMessage(distanceText());
             }).dimensions(x, y + 112, 210, 20).build());
+            addToggle(x, y + 140, "Status Messages", "show-status-messages");
+            addToggle(x, y + 168, "Debug Logging", "debug-logging");
+            addToggle(x, y + 196, "Show Name Tags", "show-name-tags");
             addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
                 client.setScreen(new PvpMenuScreen())).dimensions(x, height - 34, 100, 20).build());
             addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
