@@ -30,6 +30,24 @@ public final class BotCommands {
                         .then(literal("hard").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "hard")))
                     )
                 )
+                .then(literal("difficulty")
+                    .then(literal("player")
+                        .then(argument("name", StringArgumentType.word())
+                            .then(argument("difficulty", StringArgumentType.word())
+                                .suggests((context, builder) -> {
+                                    builder.suggest("easy"); builder.suggest("medium"); builder.suggest("hard"); builder.suggest("default");
+                                    return builder.buildFuture();
+                                })
+                                .executes(context -> {
+                                    String name = StringArgumentType.getString(context, "name");
+                                    String difficulty = StringArgumentType.getString(context, "difficulty");
+                                    if (!BotManager.setDifficulty(name, difficulty)) {
+                                        context.getSource().sendError(Text.literal("Bot not found, or difficulty must be easy, medium, hard, or default."));
+                                        return 0;
+                                    }
+                                    context.getSource().sendFeedback(() -> Text.literal(name + " difficulty changed to " + difficulty + " immediately."), false);
+                                    return 1;
+                                })))))
                 .then(literal("register")
                     .then(argument("name", StringArgumentType.word())
                         .executes(context -> {
