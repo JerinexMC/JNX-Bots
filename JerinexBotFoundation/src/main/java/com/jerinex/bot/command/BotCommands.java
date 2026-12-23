@@ -244,6 +244,7 @@ public final class BotCommands {
                         .executes(context -> toggle(context.getSource(), "sword-auto-attack")))
                     .then(literal("auto-armor")
                         .executes(context -> toggle(context.getSource(), "auto-armor")))
+                    .then(literal("revenge").then(argument("enabled",BoolArgumentType.bool()).executes(context->{boolean enabled=BoolArgumentType.getBool(context,"enabled");BotConfig.setToggle("revenge",enabled);context.getSource().sendFeedback(()->Text.literal("Revenge = "+enabled),false);return 1;})))
                     .then(literal("sword-range")
                         .then(argument("blocks", DoubleArgumentType.doubleArg(2.0, 6.0))
                             .executes(context -> {
@@ -261,6 +262,7 @@ public final class BotCommands {
                             + " | Sword auto-target: " + BotConfig.value("sword-auto-target")
                             + " | Sword auto-attack: " + BotConfig.value("sword-auto-attack")
                             + " | Auto armor: " + BotConfig.value("auto-armor")
+                            + " | Revenge: " + BotConfig.value("revenge")
                         ), false);
                         return 1;
                     })
