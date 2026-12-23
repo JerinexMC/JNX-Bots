@@ -26,9 +26,19 @@ public final class SwordHealingController {
         float lastTargetHealth = 20.0f;
         int foodSlot = -1;
         long lastDamageTick;
+        long nextHealTick;
     }
 
     private SwordHealingController() {}
+
+    public static boolean isEating(String botName) {
+        EatState state = STATES.get(botName.toLowerCase(java.util.Locale.ROOT));
+        return state != null && state.eating;
+    }
+
+    public static void ensureShield(ServerPlayerEntity bot) {
+        ensureShieldOffhand(bot);
+    }
 
     public static boolean hasFood(ServerPlayerEntity bot) {
         for (int slot = 0; slot < 36; slot++) {
@@ -77,6 +87,7 @@ public final class SwordHealingController {
                 return true;
             }
             state.eating = false;
+            state.nextHealTick = tick + 40;
             equipSword(bot);
             state.foodSlot = -1;
         }
@@ -119,7 +130,8 @@ public final class SwordHealingController {
         }
         if (distance >= 6.0 && health < 20.0f) universalHeal = true;
 
-        boolean shouldEat = hasFood(bot) && (disengageHeal || universalHeal) && distance > 2.7;
+        boolean shouldEat = tick >= state.nextHealTick && hasFood(bot)
+            && (disengageHeal || universalHeal) && distance > 2.7;
         if (shouldEat && startEating(bot, state)) {
             retreatWhileEating(bot, target);
             state.lastBotHealth = health;
@@ -134,7 +146,18 @@ public final class SwordHealingController {
 
     private static boolean startEating(ServerPlayerEntity bot, EatState state) {
         int foodSlot = bestFoodSlot(bot);
+        if (foodSlot < 0 && isFood(bot.getOffHandStack())) {
+            int selected = bot.getInventory().getSelectedSlot();
+            ItemStack mainHand = bot.getInventory().getStack(selected).copy();
+            ItemStack offhand = bot.getOffHandStack().copy();
+            bot.getInventory().setStack(selected, offhand);
+            bot.equipStack(EquipmentSlot.OFFHAND, mainHand);
+            foodSlot = selected;
+        }
         if (foodSlot < 0) return false;
+        String foodId = Registries.ITEM.getId(bot.getInventory().getStack(foodSlot).getItem()).getPath();
+        if (!foodId.equals("golden_apple") && !foodId.equals("enchanted_golden_apple")
+            && bot.getHungerManager().getFoodLevel() >= 20) return false;
         ensureShieldOffhand(bot);
         state.foodSlot = foodSlot;
         bot.getInventory().setSelectedSlot(foodSlot);
