@@ -826,6 +826,7 @@ public final class BotAiController {
 
         toward = toward.normalize();
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
+        boolean closeCommit = distance <= 2.0;
         Vec3d horizontal = Vec3d.ZERO;
         if (closeCommit && BotConfig.forBot(bot.getName().getString()).backstab) {
             double targetYaw = Math.toRadians(target.getYaw());
@@ -847,7 +848,6 @@ public final class BotAiController {
             Vec3d desired = desiredPoint.subtract(new Vec3d(bot.getX(), 0.0, bot.getZ()));
             if (desired.lengthSquared() > 0.0001) toward = desired.normalize();
         }
-        boolean closeCommit = distance <= 2.0;
         boolean approaching = distance > 1.35 || state.repositionSequence;
         boolean diagonalRetreat = state.movementMode == 5 || state.movementMode == 6;
         boolean backpedaling = (state.movementMode == 1 || diagonalRetreat)
