@@ -2,6 +2,8 @@ package com.jerinex.bot.bot;
 
 import com.jerinex.bot.config.BotConfig;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.block.Blocks;
 import net.minecraft.registry.Registries;
@@ -22,6 +24,9 @@ import java.util.UUID;
 
 public final class BotAiController {
     private static final Map<String, UUID> TARGETS = new HashMap<>();
+    private static final Map<String, UUID> REVENGE_TARGETS = new HashMap<>();
+    private static final Map<String, Boolean> KIT_CACHE = new HashMap<>();
+    private static final Map<String, Long> KIT_CHECK_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
     private static final Random RANDOM = new Random();
     private static long serverTick;
@@ -82,6 +87,10 @@ public final class BotAiController {
         int sneakhitTicks;
         boolean sneakNextAttack;
         int aimDisabledTicks;
+        int attackDisabledTicks;
+        int obstacleJumpCooldown;
+        int mediumRetreatMisses;
+        boolean mediumRetreatTriggered;
         boolean closeMissRolled;
         boolean antiStrafeRolled;
         int initialRangeTicks;
@@ -122,9 +131,13 @@ public final class BotAiController {
         STATES.remove(key(botName));
     }
 
+    public static void recordDamage(ServerPlayerEntity bot, LivingEntity attacker) {
+        if (bot != null && attacker != null && attacker != bot && attacker.isAlive()) REVENGE_TARGETS.put(key(bot.getName().getString()), attacker.getUuid());
+    }
+
     public static void clearTarget(String botName) {
         TARGETS.remove(key(botName));
-        STATES.remove(key(botName));
+        STATES.remove(key(botName));KIT_CACHE.remove(key(botName));KIT_CHECK_TICKS.remove(key(botName));REVENGE_TARGETS.remove(key(botName));
         stop(BotManager.get(botName));
     }
 
@@ -144,13 +157,13 @@ public final class BotAiController {
 
             String id = key(bot.getName().getString());
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled) equipBestArmor(bot);
-            if (!isSwordKit(bot)) {
+            if (!isSwordKitCached(bot, id)) {
                 stop(bot);
                 continue;
             }
             equipBestSword(bot);
 
-            PlayerEntity target = resolveTarget(bot, id);
+            LivingEntity target = resolveTarget(bot, id);
             if (target == null || !target.isAlive()) {
                 stop(bot);
                 STATES.remove(id);
@@ -168,6 +181,8 @@ public final class BotAiController {
             if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
             if (state.closeMissCooldown > 0) state.closeMissCooldown--;
             if (state.aimDisabledTicks > 0) state.aimDisabledTicks--;
+            if (state.attackDisabledTicks > 0) state.attackDisabledTicks--;
+            if (state.obstacleJumpCooldown > 0) state.obstacleJumpCooldown--;
             if (state.hitSelectPunishDelay > 0) state.hitSelectPunishDelay--;
             BotConfig currentProfile = BotConfig.forBot(bot.getName().getString());
             if (state.fallingTechLandingPending && bot.isOnGround()) {
@@ -192,7 +207,7 @@ public final class BotAiController {
             }
             if (state.initialRangeTicks > 0) state.initialRangeTicks--;
 
-            boolean targetSwinging = target.handSwinging;
+            boolean targetSwinging = target instanceof PlayerEntity p && p.handSwinging;
             if (targetSwinging && !state.targetSwingWasActive
                 && state.previousTargetCooldown >= 0.85f && distance <= 3.0) {
                 state.targetSwingCandidate = true;
@@ -205,7 +220,7 @@ public final class BotAiController {
                 }
             }
             state.targetSwingWasActive = targetSwinging;
-            state.previousTargetCooldown = target.getAttackCooldownProgress(0.5f);
+            state.previousTargetCooldown = target instanceof PlayerEntity p ? p.getAttackCooldownProgress(0.5f) : 1.0f;
 
             if (state.panicRetreatActive) {
                 if (distance >= 6.0 || state.panicRetreatTicks-- <= 0) {
@@ -336,7 +351,7 @@ public final class BotAiController {
                 || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
             boolean hitSelectReleased = !state.hitSelect || state.hitSelectCounterHit;
             boolean mayAttack = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
-                && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
+                && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0 && pCritFalling
                 && distance <= attackRange && visible && facing
                 && cooldown >= (state.critJumpPending ? 0.90f : 0.96f)
@@ -376,7 +391,7 @@ public final class BotAiController {
         }
     }
 
-    private static int openingDelayTicks(ServerPlayerEntity bot, PlayerEntity target) {
+    private static int openingDelayTicks(ServerPlayerEntity bot, LivingEntity target) {
         BotConfig config = BotConfig.forBot(bot.getName().getString());
         int delayMs = config.firstEncounterDelayMinMs;
         if (config.firstEncounterDelayMaxMs > config.firstEncounterDelayMinMs) {
@@ -387,7 +402,7 @@ public final class BotAiController {
         return Math.max(1, (int)Math.round(delayMs / 50.0));
     }
 
-    private static State newState(ServerPlayerEntity bot, PlayerEntity target) {
+    private static State newState(ServerPlayerEntity bot, LivingEntity target) {
         State state = new State();
         state.target = target.getUuid();
         state.botHealth = bot.getHealth();
@@ -397,13 +412,14 @@ public final class BotAiController {
         return state;
     }
 
-    private static void updateCombatSignals(ServerPlayerEntity bot, PlayerEntity target, State state) {
+    private static void updateCombatSignals(ServerPlayerEntity bot, LivingEntity target, State state) {
         float botHealth = bot.getHealth();
         float targetHealth = target.getHealth();
 
         if (botHealth < state.botHealth - 0.01f) {
             state.lastCombatTick = serverTick;
             state.lastBotDamageTick = serverTick;
+            if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&RANDOM.nextFloat()<0.35f){state.aimDisabledTicks=Math.max(state.aimDisabledTicks,7);state.attackDisabledTicks=Math.max(state.attackDisabledTicks,7);}
             String difficulty = BotManager.difficulty(bot.getName().getString());
             if (bot.isSneaking() && BotConfig.forBot(bot.getName().getString()).sneakHit
                 && RANDOM.nextFloat() < BotConfig.forBot(bot.getName().getString()).sneakHitPunishMissChance) {
@@ -522,12 +538,8 @@ public final class BotAiController {
                 state.critChainActive = true;
             }
             BotConfig config = BotConfig.forBot(bot.getName().getString());
-            if (config.sneakHit) {
-                state.sneakhitTicks = config.sneakHitMinTicks + 1
-                    + RANDOM.nextInt(Math.max(1, config.sneakHitMaxTicks - config.sneakHitMinTicks + 1));
-                state.sneakNextAttack = RANDOM.nextFloat() < config.sneakHitFollowupChance;
-                bot.setSneaking(true);
-            }
+            float sneakChance=BotManager.difficulty(bot.getName().getString()).equals("medium")?0.16f:0.28f;
+            if(config.sneakHit&&RANDOM.nextFloat()<sneakChance){state.sneakhitTicks=Math.max(1,config.sneakHitMinTicks+RANDOM.nextInt(Math.max(1,config.sneakHitMaxTicks-config.sneakHitMinTicks+1)));state.sneakNextAttack=RANDOM.nextFloat()<0.20f;bot.setSneaking(true);}
             if (state.wasSprintFallingAttack) {
                 state.fallingTechLandingPending = true;
                 state.wasSprintFallingAttack = false;
@@ -585,16 +597,18 @@ public final class BotAiController {
         state.targetHealth = targetHealth;
     }
 
-    private static void updateEncounter(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
+    private static void updateEncounter(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
         while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
             state.hitsTaken.removeFirst();
         }
+        if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&!state.mediumRetreatTriggered&&distance>=4.0&&distance<=10.0){state.mediumRetreatTriggered=true;state.openingDelay=Math.max(state.openingDelay,10);state.mediumRetreatMisses=RANDOM.nextBoolean()?2:0;}
         if (!state.encounterActive
             && distance >= BotConfig.forBot(bot.getName().getString()).firstEncounterRangeMin
             && distance <= BotConfig.forBot(bot.getName().getString()).firstEncounterRangeMax
             && (state.firstEncounter || serverTick - state.lastCombatTick >= 100)) {
             state.encounterActive = true;
             state.encounterTick = serverTick;
+            if(state.mediumRetreatMisses>0){state.comboWhiff=Math.max(state.comboWhiff,state.mediumRetreatMisses);state.mediumRetreatMisses=0;}state.mediumRetreatTriggered=false;
             state.initialRangeTicks = 20;
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.forBot(bot.getName().getString()).hitSelect && RANDOM.nextFloat() < 0.45f;
@@ -728,7 +742,8 @@ public final class BotAiController {
         }
     }
 
-    private static void updateMovement(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
+    private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = BotManager.difficulty(bot.getName().getString());
         if ((difficulty.equals("medium") || difficulty.equals("hard")) && bot.getHealth() <= 8.0f
             && distance <= 3.3 && distance > 1.65 && state.baitTicks <= 0
@@ -1023,6 +1038,8 @@ public final class BotAiController {
         return materialScore * 1000 + (stack.isDamageable() ? stack.getMaxDamage() - stack.getDamage() : 0);
     }
 
+    private static boolean isSwordKitCached(ServerPlayerEntity bot,String id){long last=KIT_CHECK_TICKS.getOrDefault(id,Long.MIN_VALUE);if(!KIT_CACHE.containsKey(id)||serverTick-last>=100){KIT_CACHE.put(id,isSwordKit(bot));KIT_CHECK_TICKS.put(id,serverTick);}return KIT_CACHE.getOrDefault(id,false);}
+
     private static boolean isSwordKit(ServerPlayerEntity bot) {
         for (int slot = 0; slot < bot.getInventory().size(); slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
@@ -1046,7 +1063,7 @@ public final class BotAiController {
         return 0.50f;
     }
 
-    private static void runPanicRetreat(ServerPlayerEntity bot, PlayerEntity target) {
+    private static void runPanicRetreat(ServerPlayerEntity bot, LivingEntity target) {
         Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
         if (away.lengthSquared() < 0.0001) return;
         away = away.normalize().multiply(0.32);
@@ -1070,35 +1087,17 @@ public final class BotAiController {
             || tags.contains("jnx_reposition");
     }
 
-    private static PlayerEntity resolveTarget(ServerPlayerEntity bot, String id) {
-        UUID targetId = TARGETS.get(id);
-        if (targetId != null) {
-            PlayerEntity explicit = bot.getEntityWorld().getPlayerByUuid(targetId);
-            boolean explicitIsBot = explicit != null && BotManager.get(explicit.getName().getString()) != null;
-            if (explicit != null && explicit.isAlive() && explicit != bot
-                && (!explicitIsBot || BotConfig.forBot(bot.getName().getString()).targetBots)) return explicit;
-            TARGETS.remove(id);
-        }
-
-        if (!BotConfig.forBot(bot.getName().getString()).swordAutoTargetEnabled) return null;
-
-        PlayerEntity closest = null;
-        double closestDistance = BotConfig.forBot(bot.getName().getString()).maxTargetDistance * BotConfig.forBot(bot.getName().getString()).maxTargetDistance;
-        for (PlayerEntity candidate : bot.getEntityWorld().getPlayers()) {
-            boolean candidateIsBot = BotManager.get(candidate.getName().getString()) != null;
-            if (candidate == bot || !candidate.isAlive()
-                || (candidateIsBot && !BotConfig.forBot(bot.getName().getString()).targetBots)) continue;
-            double distance = bot.squaredDistanceTo(candidate);
-            if (distance < closestDistance) {
-                closestDistance = distance;
-                closest = candidate;
-            }
-        }
-        if (closest != null) TARGETS.put(id, closest.getUuid());
-        return closest;
+    private static LivingEntity resolveTarget(ServerPlayerEntity bot, String id) {
+        UUID explicitId=TARGETS.get(id);
+        if(explicitId!=null){Entity found=bot.getEntityWorld().getEntity(explicitId);if(found instanceof LivingEntity l&&l.isAlive()&&l!=bot)return l;TARGETS.remove(id);}
+        if(BotConfig.get().revengeEnabled){UUID revengeId=REVENGE_TARGETS.get(id);if(revengeId!=null){Entity found=bot.getEntityWorld().getEntity(revengeId);if(found instanceof LivingEntity l&&l.isAlive()&&l!=bot)return l;REVENGE_TARGETS.remove(id);}}
+        BotConfig profile=BotConfig.forBot(bot.getName().getString());if(!profile.swordAutoTargetEnabled)return null;
+        PlayerEntity weakest=null;double best=Double.MAX_VALUE,maxSq=profile.maxTargetDistance*profile.maxTargetDistance;
+        for(PlayerEntity p:bot.getEntityWorld().getPlayers()){boolean isBot=BotManager.get(p.getName().getString())!=null;if(p==bot||!p.isAlive()||(isBot&&!profile.targetBots))continue;double dsq=bot.squaredDistanceTo(p);if(dsq>maxSq)continue;double armor=0;for(int slot=0;slot<4;slot++){ItemStack st=p.getInventory().getArmorStack(slot);if(!st.isEmpty())armor+=armorScore(st);}double score=p.getHealth()*1.8+armor*0.55+Math.sqrt(dsq)*0.35;if(score<best){best=score;weakest=p;}}
+        if(weakest!=null)TARGETS.put(id,weakest.getUuid());return weakest;
     }
 
-    private static void aimAt(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
+    private static void aimAt(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
         if (state.aimDisabledTicks > 0) return;
         Vec3d from = bot.getEyePos();
         if (state.aimOffsetTicks-- <= 0) {
@@ -1136,7 +1135,7 @@ public final class BotAiController {
         bot.setPitch(approachAngle(bot.getPitch(), pitch, 11.0f));
     }
 
-    private static boolean isFacingTarget(ServerPlayerEntity bot, PlayerEntity target, float tolerance) {
+    private static boolean isFacingTarget(ServerPlayerEntity bot, LivingEntity target, float tolerance) {
         Vec3d look = bot.getRotationVec(1.0f).normalize();
         Vec3d toTarget = target.getEyePos().subtract(bot.getEyePos()).normalize();
         double dot = MathHelper.clamp(look.dotProduct(toTarget), -1.0, 1.0);
