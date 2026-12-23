@@ -20,6 +20,7 @@ public final class BotConfig {
     public boolean swordAutoAttackEnabled = true;
     public boolean targetBots = true;
     public boolean autoArmorEnabled = true;
+    public boolean revengeEnabled = true;
     public double swordAutoAttackRange = 3.0;
     public double maxTargetDistance = 32.0;
 
@@ -202,6 +203,7 @@ public final class BotConfig {
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = enabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = enabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled = enabled;
+            case "revenge" -> INSTANCE.revengeEnabled = enabled;
             case "target-bots" -> INSTANCE.targetBots = enabled;
             case "strafing" -> INSTANCE.strafing = enabled;
             case "w-tap" -> INSTANCE.wTap = enabled;
@@ -234,6 +236,7 @@ public final class BotConfig {
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = !INSTANCE.swordAutoTargetEnabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = !INSTANCE.swordAutoAttackEnabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled = !INSTANCE.autoArmorEnabled;
+            case "revenge" -> INSTANCE.revengeEnabled = !INSTANCE.revengeEnabled;
             case "target-bots" -> INSTANCE.targetBots = !INSTANCE.targetBots;
             case "strafing" -> INSTANCE.strafing = !INSTANCE.strafing;
             case "w-tap" -> INSTANCE.wTap = !INSTANCE.wTap;
@@ -267,6 +270,7 @@ public final class BotConfig {
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled;
+            case "revenge" -> INSTANCE.revengeEnabled;
             case "target-bots" -> INSTANCE.targetBots;
             case "strafing" -> INSTANCE.strafing;
             case "w-tap" -> INSTANCE.wTap;
