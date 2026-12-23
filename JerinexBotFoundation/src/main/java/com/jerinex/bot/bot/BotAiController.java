@@ -75,6 +75,12 @@ public final class BotAiController {
         boolean targetYawInitialized;
         int attackLockoutTicks;
         int aimOffsetTicks;
+        int closeAimMissTicks;
+        int closeMissCooldown;
+        float closeMissYaw;
+        float closeMissPitch;
+        int sneakhitTicks;
+        boolean sneakNextAttack;
         double aimOffsetX;
         double aimOffsetY;
         double aimOffsetZ;
@@ -125,7 +131,33 @@ public final class BotAiController {
 
             updateCombatSignals(bot, target, state);
 
+            if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
+            if (state.closeMissCooldown > 0) state.closeMissCooldown--;
+            if (state.sneakhitTicks > 0) {
+                state.sneakhitTicks--;
+                bot.setSneaking(true);
+            } else {
+                bot.setSneaking(false);
+            }
+
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
+            float cooldown = bot.getAttackCooldownProgress(0.5f);
+            if (distance <= 2.0 && cooldown >= 0.96f && state.closeMissCooldown <= 0) {
+                float missChance = switch (BotManager.difficulty(bot.getName().getString())) {
+                    case "hard" -> 0.10f;
+                    case "medium" -> 0.25f;
+                    case "normal", "easy", "default" -> 0.50f;
+                    default -> 0.50f;
+                };
+                if (RANDOM.nextFloat() < missChance) {
+                    state.closeAimMissTicks = 4;
+                    state.closeMissCooldown = 12;
+                    state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
+                        * (28.0f + RANDOM.nextFloat() * 24.0f);
+                    state.closeMissPitch = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
+                        * (10.0f + RANDOM.nextFloat() * 12.0f);
+                }
+            }
             aimAt(bot, target, state, distance);
             boolean visible = bot.canSee(target);
             boolean facing = isFacingTarget(bot, target, 9.0f);
@@ -145,8 +177,6 @@ public final class BotAiController {
                 default -> BotConfig.get().swordAutoAttackRange;
             };
             boolean pCritEnabled = BotConfig.get().pCrit;
-            float cooldown = bot.getAttackCooldownProgress(0.5f);
-
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
                 state.pCritWasAirborne = false;
                 state.pCritJumpStarted = false;
@@ -209,8 +239,10 @@ public final class BotAiController {
                     if (!bot.isOnGround() && bot.fallDistance > 0.0f && cooldown >= 0.85f) {
                         bot.setSprinting(false);
                     }
+                    if (state.sneakNextAttack) bot.setSneaking(true);
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
+                    state.sneakNextAttack = false;
                     state.critJumpPending = false;
                     state.critSprintReleaseTicks = 0;
                     state.hitSelectCounterHit = false;
@@ -251,6 +283,15 @@ public final class BotAiController {
 
         if (botHealth < state.botHealth - 0.01f) {
             state.lastCombatTick = serverTick;
+            String difficulty = BotManager.difficulty(bot.getName().getString());
+            if (bot.isSneaking() && (difficulty.equals("medium") || difficulty.equals("hard"))
+                && RANDOM.nextFloat() < 0.75f) {
+                // Being hit during a sneak window can spoil the next attack's aim.
+                state.closeAimMissTicks = 3;
+                state.closeMissCooldown = Math.max(state.closeMissCooldown, 6);
+                state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f) * 32.0f;
+                state.closeMissPitch = (RANDOM.nextBoolean() ? 1.0f : -1.0f) * 12.0f;
+            }
             state.hitsTaken.addLast(serverTick);
             while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
                 state.hitsTaken.removeFirst();
@@ -326,6 +367,12 @@ public final class BotAiController {
         if (targetHealth < state.targetHealth - 0.01f) {
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
+            String difficulty = BotManager.difficulty(bot.getName().getString());
+            if (difficulty.equals("medium") || difficulty.equals("hard")) {
+                state.sneakhitTicks = 3 + RANDOM.nextInt(3);
+                state.sneakNextAttack = RANDOM.nextFloat() < 0.50f;
+                bot.setSneaking(true);
+            }
             if (bot.isOnGround()) state.groundHitPause = 3;
 
             // Randomly apply one configured tap after a successful bot hit.
@@ -789,6 +836,10 @@ public final class BotAiController {
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
         float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        if (state.closeAimMissTicks > 0) {
+            yaw += state.closeMissYaw;
+            pitch += state.closeMissPitch;
+        }
         float turnRate = switch (BotManager.difficulty(bot.getName().getString())) {
             case "hard" -> distance < 3.0 ? 25.0f : 19.0f;
             case "medium" -> distance < 3.0 ? 21.0f : 16.0f;
