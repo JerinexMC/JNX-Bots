@@ -108,6 +108,7 @@ public final class BotAiController {
         boolean panicRetreatActive;
         int panicRetreatTicks;
         int baitTicks;
+        int baitSpinTicks;
         boolean critChainActive;
         long nextAggroRollTick;
         boolean targetSwingWasActive;
@@ -240,7 +241,8 @@ public final class BotAiController {
                 boolean specialAggro = target.getHealth() <= 8.0f || foodAvailable
                     || bot.isUsingItem() || botWebbed;
                 boolean randomAggroAllowed = state.hitsTaken.size() < 2 && !botWebbed;
-                if (specialAggro || (randomAggroAllowed && RANDOM.nextFloat() < (foodAvailable ? 0.35f : 0.18f))) {
+                if (serverTick != state.lastBotDamageTick
+                    && (specialAggro || (randomAggroAllowed && RANDOM.nextFloat() < (foodAvailable ? 0.35f : 0.18f)))) {
                     state.critChainActive = true;
                 }
             }
@@ -356,7 +358,8 @@ public final class BotAiController {
                 && distance <= attackRange && visible && facing
                 && cooldown >= (state.critJumpPending ? 0.90f : 0.96f)
                 && (!state.critJumpPending || fallingCrit)
-                && (!state.critChainActive || fallingCrit);
+                && (!state.critChainActive || fallingCrit)
+                && (state.baitTicks <= 0 || distance <= 1.65);
 
             if (mayAttack) {
                 if (state.comboWhiff > 0) {
@@ -434,6 +437,7 @@ public final class BotAiController {
                 state.repositionSequence = false;
             }
             state.critChainActive = false;
+            state.nextAggroRollTick = serverTick + 25;
             if (bot.getHealth() <= 8.0f && state.hitsTaken.size() >= 2) {
                 state.panicRetreatActive = true;
                 state.panicRetreatTicks = 100;
@@ -535,10 +539,11 @@ public final class BotAiController {
             state.mediumEverHitTarget = true;
             state.mediumSpecialMissPending = false;
             if (state.lowHealthMissActive) state.lowHealthMissActive = false;
-            if ((state.successfulHitsInCombo >= 2 && state.successfulHitsInCombo <= 3
+            if (serverTick != state.lastBotDamageTick
+                && ((state.successfulHitsInCombo >= 2 && state.successfulHitsInCombo <= 3
                     && RANDOM.nextFloat() < 0.50f)
                 || (state.lastAttackWasSprint && state.successfulHitsInCombo == 1
-                    && RANDOM.nextFloat() < 0.50f)) {
+                    && RANDOM.nextFloat() < 0.50f))) {
                 state.critChainActive = true;
             }
             BotConfig config = BotConfig.forBot(bot.getName().getString());
@@ -754,12 +759,19 @@ public final class BotAiController {
             && distance <= 3.3 && distance > 1.65 && state.baitTicks <= 0
             && RANDOM.nextFloat() < 0.60f) {
             state.baitTicks = 18 + RANDOM.nextInt(17);
+            state.baitSpinTicks = RANDOM.nextFloat() < 0.25f ? 20 : 0;
+            if (bot.isOnGround()) bot.jump();
         }
         if (state.baitTicks > 0) {
             if (distance <= 1.65) {
                 state.baitTicks = 0;
             } else {
                 state.baitTicks--;
+                if (state.baitSpinTicks > 0) {
+                    bot.setYaw(bot.getYaw() + 18.0f);
+                    bot.setHeadYaw(bot.getYaw());
+                    state.baitSpinTicks--;
+                }
                 Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
                 Vec3d side = new Vec3d(-away.z, 0.0, away.x);
                 if (away.lengthSquared() > 0.0001) {
