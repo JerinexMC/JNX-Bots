@@ -97,6 +97,8 @@ public final class BotAiController {
         boolean positioningForBackstab;
         boolean positioningForSideHit;
         int positioningTicks;
+        int hitSelectPunishDelay;
+        boolean fallingSprintTechAttack;
         boolean positioningJump;
         double aimOffsetX;
         double aimOffsetY;
@@ -155,6 +157,7 @@ public final class BotAiController {
             if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
             if (state.closeMissCooldown > 0) state.closeMissCooldown--;
             if (state.aimDisabledTicks > 0) state.aimDisabledTicks--;
+            if (state.hitSelectPunishDelay > 0) state.hitSelectPunishDelay--;
             BotConfig currentProfile = BotConfig.forBot(bot.getName().getString());
             if (state.fallingTechLandingPending && bot.isOnGround()) {
                 state.fallingTechLandingPending = false;
@@ -177,7 +180,7 @@ public final class BotAiController {
                 state.antiStrafeRolled = false;
             }
             if (state.initialRangeTicks > 0) state.initialRangeTicks--;
-            if (distance <= 2.0 && cooldown >= 0.96f && !state.closeMissRolled) {
+            if (distance <= 2.0 && cooldown >= 0.96f && state.openingDelay <= 0 && !hasExternalPriorityAction(bot) && !state.closeMissRolled) {
                 float missChance = switch (BotManager.difficulty(bot.getName().getString())) {
                     case "hard" -> 0.10f;
                     case "medium" -> 0.25f;
@@ -197,7 +200,7 @@ public final class BotAiController {
             Vec3d targetVelocity = target.getVelocity();
             Vec3d toBot = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
             if (toBot.lengthSquared() > 0.0001 && cooldown >= 0.96f && distance <= 4.0
-                && !state.antiStrafeRolled && BotConfig.forBot(bot.getName().getString()).strafingAimMiss) {
+                && state.openingDelay <= 0 && !hasExternalPriorityAction(bot) && !state.antiStrafeRolled && BotConfig.forBot(bot.getName().getString()).strafingAimMiss) {
                 Vec3d direction = toBot.normalize();
                 Vec3d lateral = new Vec3d(-direction.z, 0.0, direction.x);
                 if (Math.abs(targetVelocity.dotProduct(lateral)) > 0.075) {
@@ -253,6 +256,9 @@ public final class BotAiController {
                 state.uppercutAwaitingNextHit = true;
                 state.uppercutInterrupted = false;
                 state.uppercutReady = false;
+                state.uppercutHitsCount = 0;
+                state.uppercutHitsRequired = botConfig.uppercutMinHits
+                    + RANDOM.nextInt(Math.max(1, botConfig.uppercutMaxHits - botConfig.uppercutMinHits + 1));
             } else if (shouldStartCrit) {
                 // Keep sprint through takeoff; release it only during the falling attack window.
                 bot.jump();
@@ -264,7 +270,11 @@ public final class BotAiController {
                 && cooldown >= 0.85f && distance <= attackRange && visible && facing
                 && !priorityAction && state.openingDelay <= 0;
             if (fallingAttackWindow && bot.isSprinting()) {
-                bot.setSprinting(false);
+                if (botConfig.fallingSprintHitTech && RANDOM.nextFloat() < 0.15f) {
+                    state.fallingSprintTechAttack = true;
+                } else if (!state.fallingSprintTechAttack) {
+                    bot.setSprinting(false);
+                }
             }
             boolean fallingCrit = state.critJumpPending
                 && bot.fallDistance > 0.0f && !bot.isOnGround()
@@ -277,7 +287,7 @@ public final class BotAiController {
                 || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
             boolean hitSelectReleased = !state.hitSelect || state.hitSelectCounterHit;
             boolean mayAttack = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
-                && !priorityAction && hitSelectReleased
+                && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0 && pCritFalling
                 && distance <= attackRange && visible && facing
                 && cooldown >= (state.critJumpPending ? 0.90f : 0.96f)
@@ -290,11 +300,13 @@ public final class BotAiController {
                     // Grounded attacks keep sprint for sprint-hit knockback.
                     // Only falling attacks in the ready window release sprint for crits.
                     boolean sprintAtAttack = bot.isSprinting();
-                    if (!bot.isOnGround() && bot.fallDistance > 0.0f && cooldown >= 0.85f) {
+                    if (!bot.isOnGround() && bot.fallDistance > 0.0f && cooldown >= 0.85f && !state.fallingSprintTechAttack) {
                         bot.setSprinting(false);
                     }
                     if (state.sneakNextAttack) bot.setSneaking(true);
                     state.lastAttackWasSprint = sprintAtAttack;
+                    state.wasSprintFallingAttack = !bot.isOnGround() && bot.fallDistance > 0.0f && sprintAtAttack;
+                    state.fallingSprintTechAttack = false;
                     state.wasSprintFallingAttack = !bot.isOnGround() && bot.fallDistance > 0.0f && sprintAtAttack;
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
@@ -322,7 +334,7 @@ public final class BotAiController {
         }
         if ((!target.isOnGround() || target.getVelocity().y > 0.08)
             && RANDOM.nextFloat() < config.airborneEncounterDelayChance) delayMs += config.airborneEncounterDelayMs;
-        return Math.max(1, (int)Math.ceil(delayMs / 50.0));
+        return Math.max(1, (int)Math.round(delayMs / 50.0));
     }
 
     private static State newState(ServerPlayerEntity bot, PlayerEntity target) {
@@ -360,6 +372,7 @@ public final class BotAiController {
                 state.uppercutInterrupted = true;
                 state.uppercutAwaitingNextHit = false;
                 state.uppercutReady = false;
+                state.critJumpPending = false;
             }
             state.hitsTaken.addLast(serverTick);
             while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
@@ -431,6 +444,7 @@ public final class BotAiController {
             if (state.hitSelect) {
                 state.hitSelect = false;
                 state.hitSelectCounterHit = true;
+                state.hitSelectPunishDelay = 2;
                 state.hitSelectRangeTicks = 0;
             }
         }
