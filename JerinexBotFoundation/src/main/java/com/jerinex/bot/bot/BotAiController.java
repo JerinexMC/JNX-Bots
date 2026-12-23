@@ -379,6 +379,11 @@ public final class BotAiController {
             }
 
             state.comboTakenCount = state.hitsTaken.size();
+            state.successfulHitsInCombo = 0;
+            if (BotManager.difficulty(bot.getName().getString()).equals("medium")
+                && state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.45f) {
+                state.comboWhiff = 1;
+            }
             if (state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.65f) state.preferredStrafeSign *= -1;
 
             // A heavy trade triggers a committed diagonal retreat, not a straight-line run.
