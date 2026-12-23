@@ -216,6 +216,14 @@ public final class SwordHealingController {
     }
 
     private static void equipSword(ServerPlayerEntity bot) {
+        String offhandId = Registries.ITEM.getId(bot.getOffHandStack().getItem()).getPath();
+        if (offhandId.endsWith("_sword")) {
+            int selected = bot.getInventory().getSelectedSlot();
+            ItemStack held = bot.getInventory().getStack(selected).copy();
+            ItemStack sword = bot.getOffHandStack().copy();
+            bot.getInventory().setStack(selected, sword);
+            bot.equipStack(EquipmentSlot.OFFHAND, held);
+        }
         int bestSlot = -1, bestScore = -1;
         for (int slot = 0; slot < 36; slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
