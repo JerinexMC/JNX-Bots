@@ -122,7 +122,7 @@ public final class SwordHealingController {
         boolean universalHeal = false;
 
         if (state.gambling && opponentEating && distance <= 5.0) {
-            double swordDamage = estimateSwordDamage(bot);
+            double swordDamage = estimateSwordDamage(bot, target);
             double approachTicks = Math.max(0.0, distance - 2.8) / 0.28;
             boolean canReachBeforeFoodFinishes = approachTicks <= 32.0;
             boolean canFinishOpponent = targetHealth <= swordDamage;
@@ -247,13 +247,17 @@ public final class SwordHealingController {
         if (bestSlot >= 0) bot.getInventory().setSelectedSlot(bestSlot);
     }
 
-    private static double estimateSwordDamage(ServerPlayerEntity bot) {
-        String id = Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath();
-        if (id.startsWith("netherite_")) return 8.0;
-        if (id.startsWith("diamond_")) return 7.0;
-        if (id.startsWith("iron_")) return 6.0;
-        if (id.startsWith("stone_")) return 5.0;
-        return 4.0;
+    private static double estimateSwordDamage(ServerPlayerEntity bot, PlayerEntity target) {
+        double rawDamage = bot.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.ATTACK_DAMAGE);
+        if (rawDamage <= 0.0) {
+            String id = Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath();
+            rawDamage = id.startsWith("netherite_") ? 8.0 : id.startsWith("diamond_") ? 7.0
+                : id.startsWith("iron_") ? 6.0 : id.startsWith("stone_") ? 5.0 : 4.0;
+        }
+        double armor = target.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.ARMOR);
+        double toughness = target.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.ARMOR_TOUGHNESS);
+        double effectiveArmor = Math.min(20.0, Math.max(armor / 5.0, armor - rawDamage / (2.0 + toughness / 4.0)));
+        return rawDamage * (1.0 - effectiveArmor / 25.0);
     }
 
     public static void clear(String botName) {
