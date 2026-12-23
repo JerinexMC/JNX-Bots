@@ -89,6 +89,10 @@ public final class BotAiController {
         boolean uppercutReady;
         boolean wasSprintFallingAttack;
         boolean fallingTechLandingPending;
+        boolean positioningForBackstab;
+        boolean positioningForSideHit;
+        int positioningTicks;
+        boolean positioningJump;
         double aimOffsetX;
         double aimOffsetY;
         double aimOffsetZ;
@@ -146,6 +150,14 @@ public final class BotAiController {
             if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
             if (state.closeMissCooldown > 0) state.closeMissCooldown--;
             if (state.aimDisabledTicks > 0) state.aimDisabledTicks--;
+            BotConfig currentProfile = BotConfig.forBot(bot.getName().getString());
+            if (state.fallingTechLandingPending && bot.isOnGround()) {
+                state.fallingTechLandingPending = false;
+                if (currentProfile.fallingSprintHitTech && RANDOM.nextFloat() < 0.50f) {
+                    bot.jump();
+                    state.critJumpPending = true;
+                }
+            }
             if (state.sneakhitTicks > 0) {
                 state.sneakhitTicks--;
                 bot.setSneaking(true);
@@ -324,6 +336,17 @@ public final class BotAiController {
                 state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f) * 32.0f;
                 state.closeMissPitch = (RANDOM.nextBoolean() ? 1.0f : -1.0f) * 12.0f;
             }
+            if (state.positioningForBackstab || state.positioningForSideHit) {
+                state.positioningForBackstab = false;
+                state.positioningForSideHit = false;
+                state.positioningTicks = 0;
+                state.repositionSequence = false;
+            }
+            if (state.uppercutAwaitingNextHit) {
+                state.uppercutInterrupted = true;
+                state.uppercutAwaitingNextHit = false;
+                state.uppercutReady = false;
+            }
             state.hitsTaken.addLast(serverTick);
             while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
                 state.hitsTaken.removeFirst();
@@ -412,12 +435,21 @@ public final class BotAiController {
                 state.uppercutAwaitingNextHit = false;
                 state.uppercutReady = true;
             }
-            if (bot.isSprinting() && bot.isOnGround()) {
+            if (state.wasSprintFallingAttack) {
+                state.fallingTechLandingPending = true;
+                state.wasSprintFallingAttack = false;
+            }
+            if (state.uppercutAwaitingNextHit && !state.uppercutInterrupted) {
+                state.uppercutAwaitingNextHit = false;
+                state.uppercutReady = true;
+            }
+            if (state.wasSprintFallingAttack || bot.isSprinting()) {
                 state.uppercutHitsCount++;
-                if (state.uppercutHitsCount >= config.uppercutMinHits
-                    + RANDOM.nextInt(Math.max(1, config.uppercutMaxHits - config.uppercutMinHits + 1))) {
+                if (state.uppercutHitsCount >= state.uppercutHitsRequired) {
                     state.uppercutReady = true;
                     state.uppercutHitsCount = 0;
+                    state.uppercutHitsRequired = config.uppercutMinHits
+                        + RANDOM.nextInt(Math.max(1, config.uppercutMaxHits - config.uppercutMinHits + 1));
                 }
             }
             if (state.wasSprintFallingAttack) {
@@ -482,6 +514,24 @@ public final class BotAiController {
             boolean wasFirstEncounter = state.firstEncounter;
             state.firstEncounter = false;
             if (wasFirstEncounter) {
+                BotConfig profile = BotConfig.forBot(bot.getName().getString());
+                boolean chooseBackstab = profile.backstab && profile.sideHits
+                    ? RANDOM.nextBoolean() : profile.backstab;
+                if (chooseBackstab && distance <= 4.0) {
+                    state.positioningForBackstab = true;
+                    state.positioningForSideHit = false;
+                    state.positioningTicks = 0;
+                    state.repositionSequence = true;
+                    state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+                    state.movementTicks = 12;
+                } else if (profile.sideHits && distance <= 4.0) {
+                    state.positioningForSideHit = true;
+                    state.positioningForBackstab = false;
+                    state.positioningTicks = 0;
+                    state.repositionSequence = true;
+                    state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+                    state.movementTicks = 10;
+                }
                 if (distance > 2.9 && BotConfig.get().jukes && BotConfig.get().backawayJuke && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 1;
                     state.movementTicks = BotConfig.get().backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().backawayMaxTicks - BotConfig.get().backawayMinTicks + 1));
@@ -506,6 +556,34 @@ public final class BotAiController {
 
         if (state.encounterActive && serverTick - state.lastCombatTick > 80) {
             state.encounterActive = false;
+        }
+
+        if (state.positioningForBackstab || state.positioningForSideHit) {
+            state.positioningTicks++;
+            double yaw = Math.toRadians(target.getYaw());
+            Vec3d forward = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
+            Vec3d toBot = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+            if (toBot.lengthSquared() > 0.0001) {
+                double facingDot = toBot.normalize().dotProduct(forward);
+                boolean reached = state.positioningForBackstab ? facingDot < -0.55 : Math.abs(facingDot) < 0.42;
+                if (reached) {
+                    boolean wasBackstab = state.positioningForBackstab;
+                    state.positioningForBackstab = false;
+                    state.positioningForSideHit = false;
+                    state.positioningTicks = 0;
+                    state.repositionSequence = false;
+                    if (wasBackstab && bot.isOnGround()) {
+                        bot.jump();
+                        state.critJumpPending = true;
+                    }
+                }
+            }
+            if (state.positioningTicks > 32) {
+                state.positioningForBackstab = false;
+                state.positioningForSideHit = false;
+                state.positioningTicks = 0;
+                state.repositionSequence = false;
+            }
         }
 
         // Occasional configurable backaway juke around close range.
@@ -627,12 +705,19 @@ public final class BotAiController {
         toward = toward.normalize();
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
         Vec3d horizontal = Vec3d.ZERO;
-        if (state.repositionSequence && distance <= 4.0) {
+        if (state.repositionSequence && distance <= 4.5) {
             double targetYaw = Math.toRadians(target.getYaw());
             Vec3d targetForward = new Vec3d(-Math.sin(targetYaw), 0.0, Math.cos(targetYaw));
-            Vec3d behindTarget = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ())
-                .add(targetForward.multiply(-0.85));
-            if (behindTarget.lengthSquared() > 0.0001) toward = behindTarget.normalize();
+            Vec3d desiredPoint;
+            if (state.positioningForSideHit) {
+                Vec3d targetSide = new Vec3d(-targetForward.z, 0.0, targetForward.x);
+                desiredPoint = new Vec3d(target.getX(), 0.0, target.getZ())
+                    .add(targetSide.multiply(RANDOM.nextBoolean() ? 0.85 : -0.85));
+            } else {
+                desiredPoint = new Vec3d(target.getX(), 0.0, target.getZ()).add(targetForward.multiply(-0.85));
+            }
+            Vec3d desired = desiredPoint.subtract(new Vec3d(bot.getX(), 0.0, bot.getZ()));
+            if (desired.lengthSquared() > 0.0001) toward = desired.normalize();
         }
         boolean approaching = distance > 2.65;
         boolean diagonalRetreat = state.movementMode == 5 || state.movementMode == 6;
