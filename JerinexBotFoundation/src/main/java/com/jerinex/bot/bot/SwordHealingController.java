@@ -1,0 +1,213 @@
+package com.jerinex.bot.bot;
+
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+
+/** Sword-kit eating behavior. Vanilla item-use ticking handles food consumption. */
+public final class SwordHealingController {
+    private static final Map<String, EatState> STATES = new HashMap<>();
+    private static final Random RANDOM = new Random();
+
+    private static final class EatState {
+        boolean eating;
+        boolean gambling;
+        boolean gambleDecisionMade;
+        boolean opponentWasEating;
+        float lastBotHealth = 20.0f;
+        float lastTargetHealth = 20.0f;
+        int foodSlot = -1;
+        long lastDamageTick;
+    }
+
+    private SwordHealingController() {}
+
+    public static boolean hasFood(ServerPlayerEntity bot) {
+        for (int slot = 0; slot < 36; slot++) {
+            if (isFood(bot.getInventory().getStack(slot))) return true;
+        }
+        return isFood(bot.getOffHandStack());
+    }
+
+    public static boolean isFood(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        String id = Registries.ITEM.getId(stack.getItem()).getPath();
+        return id.equals("golden_apple") || id.equals("enchanted_golden_apple")
+            || id.equals("cooked_beef") || id.equals("cooked_porkchop")
+            || id.equals("cooked_mutton") || id.equals("cooked_chicken")
+            || id.equals("cooked_rabbit") || id.equals("bread")
+            || id.equals("baked_potato") || id.equals("golden_carrot")
+            || id.equals("apple") || id.equals("carrot") || id.equals("potato")
+            || id.equals("beetroot") || id.equals("dried_kelp")
+            || id.equals("pumpkin_pie") || id.equals("cookie")
+            || id.equals("melon_slice") || id.equals("sweet_berries")
+            || id.equals("glow_berries") || id.equals("chorus_fruit")
+            || id.equals("honey_bottle") || id.equals("cooked_cod")
+            || id.equals("cooked_salmon") || id.equals("tropical_fish")
+            || id.equals("pufferfish") || id.equals("rotten_flesh")
+            || id.equals("spider_eye") || id.equals("poisonous_potato")
+            || id.equals("raw_beef") || id.equals("raw_porkchop")
+            || id.equals("raw_mutton") || id.equals("raw_chicken")
+            || id.equals("raw_rabbit") || id.equals("raw_cod")
+            || id.equals("raw_salmon");
+    }
+
+    /** Returns true while eating or while a post-gamble counter-eat is performed. */
+    public static boolean tick(ServerPlayerEntity bot, PlayerEntity target, double distance, long tick) {
+        String key = bot.getName().getString().toLowerCase(java.util.Locale.ROOT);
+        EatState state = STATES.computeIfAbsent(key, ignored -> new EatState());
+
+        float health = bot.getHealth();
+        float targetHealth = target.getHealth();
+        if (health < state.lastBotHealth - 0.01f) state.lastDamageTick = tick;
+
+        if (state.eating) {
+            if (bot.isUsingItem()) {
+                retreatWhileEating(bot, target);
+                state.lastBotHealth = health;
+                state.lastTargetHealth = targetHealth;
+                return true;
+            }
+            state.eating = false;
+            equipSword(bot);
+            state.foodSlot = -1;
+        }
+
+        if (!state.gambleDecisionMade || Math.abs(health - state.lastBotHealth) > 0.01f
+            || Math.abs(targetHealth - state.lastTargetHealth) > 0.01f) {
+            state.gambling = targetHealth <= health + 2.0f && RANDOM.nextFloat() < 0.75f;
+            state.gambleDecisionMade = true;
+        }
+
+        boolean opponentEating = target.isUsingItem();
+        boolean opponentJustFinished = state.opponentWasEating && !opponentEating;
+        state.opponentWasEating = opponentEating;
+
+        if (opponentJustFinished && state.gambling && distance <= 3.0 && hasFood(bot)) {
+            equipSword(bot);
+            bot.setSprinting(true);
+            bot.attack(target);
+            bot.swingHand(Hand.MAIN_HAND);
+            if (bot.isOnGround()) bot.jump();
+            if (startEating(bot, state)) {
+                retreatWhileEating(bot, target);
+                state.lastBotHealth = health;
+                state.lastTargetHealth = targetHealth;
+                return true;
+            }
+        }
+
+        boolean recentlyKnockedBack = tick - state.lastDamageTick <= 8
+            && (bot.getVelocity().horizontalLengthSquared() > 0.025 || bot.getVelocity().y > 0.10);
+        boolean disengageHeal = health <= 6.0f && recentlyKnockedBack;
+        boolean universalHeal = false;
+
+        if (state.gambling && opponentEating && distance <= 5.0) {
+            double swordDamage = estimateSwordDamage(bot);
+            double approachTicks = Math.max(0.0, distance - 2.8) / 0.28;
+            boolean canReachBeforeFoodFinishes = approachTicks <= 32.0;
+            boolean canFinishOpponent = targetHealth <= swordDamage;
+            universalHeal = !(canReachBeforeFoodFinishes && canFinishOpponent);
+        }
+        if (distance >= 6.0 && health < 20.0f) universalHeal = true;
+
+        boolean shouldEat = hasFood(bot) && (disengageHeal || universalHeal) && distance > 2.7;
+        if (shouldEat && startEating(bot, state)) {
+            retreatWhileEating(bot, target);
+            state.lastBotHealth = health;
+            state.lastTargetHealth = targetHealth;
+            return true;
+        }
+
+        state.lastBotHealth = health;
+        state.lastTargetHealth = targetHealth;
+        return false;
+    }
+
+    private static boolean startEating(ServerPlayerEntity bot, EatState state) {
+        int foodSlot = bestFoodSlot(bot);
+        if (foodSlot < 0) return false;
+        ensureShieldOffhand(bot);
+        state.foodSlot = foodSlot;
+        bot.getInventory().setSelectedSlot(foodSlot);
+        bot.setCurrentHand(Hand.MAIN_HAND);
+        state.eating = true;
+        return true;
+    }
+
+    private static int bestFoodSlot(ServerPlayerEntity bot) {
+        int golden = -1, steak = -1, other = -1;
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (!isFood(stack)) continue;
+            String id = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (id.equals("golden_apple") || id.equals("enchanted_golden_apple")) {
+                golden = slot;
+                break;
+            }
+            if (id.equals("cooked_beef")) steak = slot;
+            else if (other < 0) other = slot;
+        }
+        return golden >= 0 ? golden : steak >= 0 ? steak : other;
+    }
+
+    private static void ensureShieldOffhand(ServerPlayerEntity bot) {
+        if (Registries.ITEM.getId(bot.getOffHandStack().getItem()).getPath().equals("shield")) return;
+        for (int slot = 0; slot < 36; slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (Registries.ITEM.getId(stack.getItem()).getPath().equals("shield")) {
+                ItemStack oldOffhand = bot.getOffHandStack().copy();
+                bot.equipStack(EquipmentSlot.OFFHAND, stack.copy());
+                bot.getInventory().setStack(slot, oldOffhand);
+                return;
+            }
+        }
+    }
+
+    private static void retreatWhileEating(ServerPlayerEntity bot, PlayerEntity target) {
+        Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+        if (away.lengthSquared() > 0.0001) {
+            away = away.normalize().multiply(0.25);
+            bot.setVelocity(away.x, bot.getVelocity().y, away.z);
+        }
+        bot.setSprinting(true);
+        if (bot.isOnGround()) bot.jump();
+    }
+
+    private static void equipSword(ServerPlayerEntity bot) {
+        int bestSlot = -1, bestScore = -1;
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty()) continue;
+            String id = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (!id.endsWith("_sword")) continue;
+            int material = id.startsWith("netherite_") ? 6 : id.startsWith("diamond_") ? 5
+                : id.startsWith("iron_") ? 4 : id.startsWith("stone_") ? 3
+                : id.startsWith("golden_") ? 2 : id.startsWith("wooden_") ? 1 : 0;
+            int score = material * 1000 + (stack.isDamageable() ? stack.getMaxDamage() - stack.getDamage() : 0);
+            if (score > bestScore) { bestScore = score; bestSlot = slot; }
+        }
+        if (bestSlot >= 0) bot.getInventory().setSelectedSlot(bestSlot);
+    }
+
+    private static double estimateSwordDamage(ServerPlayerEntity bot) {
+        String id = Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath();
+        if (id.startsWith("netherite_")) return 8.0;
+        if (id.startsWith("diamond_")) return 7.0;
+        if (id.startsWith("iron_")) return 6.0;
+        if (id.startsWith("stone_")) return 5.0;
+        return 4.0;
+    }
+
+    public static void clear(String botName) {
+        STATES.remove(botName.toLowerCase(java.util.Locale.ROOT));
+    }
+}
