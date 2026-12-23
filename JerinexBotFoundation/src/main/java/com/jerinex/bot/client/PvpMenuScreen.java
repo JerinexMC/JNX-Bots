@@ -16,10 +16,12 @@ public final class PvpMenuScreen extends Screen {
     protected void init() {
         int x = width / 2 - 105;
         int y = height / 2 - 20;
+        addDrawableChild(ButtonWidget.builder(Text.literal("Combat").formatted(Formatting.GOLD, Formatting.BOLD), b ->
+            client.setScreen(new CombatScreen())).dimensions(x, y - 48, 210, 38).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Movement").formatted(Formatting.GOLD, Formatting.BOLD), b ->
-            client.setScreen(new MovementScreen())).dimensions(x, y, 210, 42).build());
+            client.setScreen(new MovementScreen())).dimensions(x, y, 210, 38).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
-            .dimensions(x, y + 52, 210, 20).build());
+            .dimensions(x, y + 48, 210, 20).build());
     }
 
     @Override
@@ -33,6 +35,60 @@ public final class PvpMenuScreen extends Screen {
     }
 
     @Override public boolean shouldPause() { return false; }
+
+    private static final class CombatScreen extends Screen {
+        CombatScreen() { super(Text.literal("Combat Settings")); }
+
+        @Override
+        protected void init() {
+            int x = width / 2 - 105;
+            int y = 72;
+            addToggle(x, y, "Sword Auto-Target", "sword-auto-target");
+            addToggle(x, y + 28, "Sword Auto-Attack", "sword-auto-attack");
+            addToggle(x, y + 56, "Auto Armor", "auto-armor");
+            addDrawableChild(ButtonWidget.builder(rangeText(), b -> {
+                double next = BotConfig.get().swordAutoAttackRange >= 6.0 ? 2.0
+                    : Math.round((BotConfig.get().swordAutoAttackRange + 0.5) * 10.0) / 10.0;
+                BotConfig.setSwordAutoAttackRange(next);
+                sync("bot pvp sword-range " + next);
+                b.setMessage(rangeText());
+            }).dimensions(x, y + 84, 210, 20).build());
+            addDrawableChild(ButtonWidget.builder(distanceText(), b -> {
+                double current = BotConfig.get().maxTargetDistance;
+                double next = current >= 128.0 ? 16.0 : current >= 64.0 ? 128.0 : current >= 48.0 ? 64.0
+                    : current >= 32.0 ? 48.0 : 32.0;
+                BotConfig.setMaxTargetDistance(next);
+                sync("bot pvp target-distance " + next);
+                b.setMessage(distanceText());
+            }).dimensions(x, y + 112, 210, 20).build());
+            addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
+                client.setScreen(new PvpMenuScreen())).dimensions(x, height - 34, 100, 20).build());
+            addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
+                .dimensions(x + 110, height - 34, 100, 20).build());
+        }
+
+        private void addToggle(int x, int y, String label, String key) {
+            addDrawableChild(ButtonWidget.builder(toggleText(label, key), b -> {
+                BotConfig.toggle(key);
+                sync("bot pvp set " + key + " " + BotConfig.value(key));
+                b.setMessage(toggleText(label, key));
+            }).dimensions(x, y, 210, 20).build());
+        }
+        private Text toggleText(String label, String key) {
+            return Text.literal(label + ": " + (BotConfig.value(key) ? "ON" : "OFF"));
+        }
+        private Text rangeText() { return Text.literal("Sword Range: " + BotConfig.get().swordAutoAttackRange); }
+        private Text distanceText() { return Text.literal("Max Target Distance: " + BotConfig.get().maxTargetDistance); }
+        private void sync(String command) {
+            if (client != null && client.player != null) client.player.networkHandler.sendChatCommand(command);
+        }
+        @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
+            renderBackground(context, mouseX, mouseY, delta);
+            context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 28, 0xFFFFFF);
+            super.render(context, mouseX, mouseY, delta);
+        }
+        @Override public boolean shouldPause() { return false; }
+    }
 
     private static final class MovementScreen extends Screen {
         MovementScreen() { super(Text.literal("Movement Settings")); }
