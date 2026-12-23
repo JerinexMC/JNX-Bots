@@ -92,10 +92,15 @@ public final class SwordHealingController {
             state.foodSlot = -1;
         }
 
-        if (!state.gambleDecisionMade || Math.abs(health - state.lastBotHealth) > 0.01f
-            || Math.abs(targetHealth - state.lastTargetHealth) > 0.01f) {
-            state.gambling = targetHealth <= health + 2.0f && RANDOM.nextFloat() < 0.75f;
+        // Gambling is only considered when BOTH fighters are at four hearts or less.
+        // Roll once on entering that danger window; never mirror ordinary opponent eating.
+        if (!state.gambleDecisionMade && health <= 8.0f && targetHealth <= 8.0f) {
+            state.gambling = RANDOM.nextFloat() < 0.75f;
             state.gambleDecisionMade = true;
+        }
+        if (health > 8.0f || targetHealth > 8.0f) {
+            state.gambling = false;
+            state.gambleDecisionMade = false;
         }
 
         boolean opponentEating = target.isUsingItem();
@@ -116,10 +121,11 @@ public final class SwordHealingController {
             }
         }
 
-        boolean recentlyKnockedBack = tick - state.lastDamageTick <= 8
-            && (bot.getVelocity().horizontalLengthSquared() > 0.025 || bot.getVelocity().y > 0.10);
-        boolean disengageHeal = health <= 6.0f && recentlyKnockedBack;
-        boolean universalHeal = false;
+        // Predict imminent danger from the opponent's actual attack attribute and
+        // the bot's armor. Start healing when roughly two strong hits could finish it.
+        double incomingCritDamage = estimateIncomingCritDamage(target, bot);
+        boolean dangerHeal = health <= incomingCritDamage * 2.0;
+        boolean universalHeal = dangerHeal;
 
         if (state.gambling && opponentEating && distance <= 5.0) {
             double swordDamage = estimateSwordDamage(bot, target);
@@ -128,10 +134,10 @@ public final class SwordHealingController {
             boolean canFinishOpponent = targetHealth <= swordDamage;
             universalHeal = !(canReachBeforeFoodFinishes && canFinishOpponent);
         }
-        if (distance >= 6.0 && health < 20.0f) universalHeal = true;
-
+        // At safe distance, still heal when the incoming-damage estimate says the
+        // next two strong hits are lethal; do not eat merely because health is not full.
         boolean shouldEat = tick >= state.nextHealTick && hasFood(bot)
-            && (disengageHeal || universalHeal) && distance > 2.7;
+            && universalHeal && distance > 2.7;
         if (shouldEat && startEating(bot, state)) {
             retreatWhileEating(bot, target);
             state.lastBotHealth = health;
@@ -208,11 +214,13 @@ public final class SwordHealingController {
     private static void retreatWhileEating(ServerPlayerEntity bot, PlayerEntity target) {
         Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
         if (away.lengthSquared() > 0.0001) {
-            away = away.normalize().multiply(0.25);
+            // 0.04 blocks/tick is approximately 0.8 blocks/second, close to
+            // vanilla's 20% food-use movement scale. Do not force sprint/jump:
+            // that bypasses the food-use slowdown and caused the excessive speed.
+            away = away.normalize().multiply(0.04);
             bot.setVelocity(away.x, bot.getVelocity().y, away.z);
         }
-        bot.setSprinting(true);
-        if (bot.isOnGround()) bot.jump();
+        bot.setSprinting(false);
     }
 
     private static void equipSword(ServerPlayerEntity bot) {
@@ -245,6 +253,17 @@ public final class SwordHealingController {
             bestSlot = selected;
         }
         if (bestSlot >= 0) bot.getInventory().setSelectedSlot(bestSlot);
+    }
+
+    private static double estimateIncomingCritDamage(PlayerEntity attacker, ServerPlayerEntity defender) {
+        double rawDamage = attacker.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.ATTACK_DAMAGE);
+        if (rawDamage <= 0.0) rawDamage = 1.0;
+        double armor = defender.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.ARMOR);
+        double toughness = defender.getAttributeValue(net.minecraft.entity.attribute.EntityAttributes.ARMOR_TOUGHNESS);
+        double effectiveArmor = Math.min(20.0,
+            Math.max(armor / 5.0, armor - rawDamage / (2.0 + toughness / 4.0)));
+        double normalDamage = rawDamage * (1.0 - effectiveArmor / 25.0);
+        return Math.max(1.0, normalDamage * 1.5);
     }
 
     private static double estimateSwordDamage(ServerPlayerEntity bot, PlayerEntity target) {
