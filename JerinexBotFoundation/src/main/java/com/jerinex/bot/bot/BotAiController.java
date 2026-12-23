@@ -174,7 +174,7 @@ public final class BotAiController {
 
             String id = key(bot.getName().getString());
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
-                && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, Long.MIN_VALUE) >= 20) {
+                && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
                 equipBestArmor(bot);
                 ARMOR_CHECK_TICKS.put(id, serverTick);
             }
@@ -1105,8 +1105,9 @@ public final class BotAiController {
         Entity cachedEntity = cachedId == null ? null : bot.getEntityWorld().getEntity(cachedId);
         boolean cachedTargetValid = cachedEntity instanceof LivingEntity living
             && living.isAlive() && living != bot;
-        long lastScan = TARGET_SCAN_TICKS.getOrDefault(id, Long.MIN_VALUE);
-        if (!cachedTargetValid || serverTick - lastScan >= 20) {
+        long lastScan = TARGET_SCAN_TICKS.getOrDefault(id, serverTick - 20);
+        boolean scanDue = serverTick - lastScan >= 20;
+        if ((cachedId == null && scanDue) || (cachedId != null && (!cachedTargetValid || scanDue))) {
             LivingEntity refreshed = resolveTarget(bot, id);
             TARGET_SCAN_TICKS.put(id, serverTick);
             if (refreshed == null) TARGET_CACHE.remove(id);
