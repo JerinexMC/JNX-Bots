@@ -269,7 +269,7 @@ public final class BotAiController {
             }
             aimAt(bot, target, state, distance);
             boolean visible = bot.canSee(target);
-            boolean facing = isFacingTarget(bot, target, 9.0f);
+            boolean facing = isFacingTarget(bot, target, 16.0f);
             boolean priorityAction = hasExternalPriorityAction(bot);
 
             updateEncounter(bot, target, state, distance);
@@ -414,7 +414,7 @@ public final class BotAiController {
         if (botHealth < state.botHealth - 0.01f) {
             state.lastCombatTick = serverTick;
             state.lastBotDamageTick = serverTick;
-            if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&RANDOM.nextFloat()<0.35f){state.aimDisabledTicks=Math.max(state.aimDisabledTicks,7);state.attackDisabledTicks=Math.max(state.attackDisabledTicks,7);}
+            if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&RANDOM.nextFloat()<0.10f){state.aimDisabledTicks=Math.max(state.aimDisabledTicks,3);state.attackDisabledTicks=Math.max(state.attackDisabledTicks,3);}
             String difficulty = BotManager.difficulty(bot.getName().getString());
             // No extra forced miss is applied when the bot is hit during a sneak window.
             if (state.positioningForBackstab || state.positioningForSideHit) {
