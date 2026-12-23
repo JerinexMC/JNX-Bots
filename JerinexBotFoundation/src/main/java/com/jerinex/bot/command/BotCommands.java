@@ -275,6 +275,22 @@ public final class BotCommands {
                                     context.getSource().sendFeedback(() -> Text.literal("PvP setting " + key + " = " + enabled), false);
                                     return 1;
                                 }))))
+                    .then(literal("sword-range")
+                        .then(argument("blocks", DoubleArgumentType.doubleArg(2.0, 6.0))
+                            .executes(context -> {
+                                double value = DoubleArgumentType.getDouble(context, "blocks");
+                                BotConfig.setSwordAutoAttackRange(value);
+                                context.getSource().sendFeedback(() -> Text.literal("Sword range = " + value), false);
+                                return 1;
+                            })))
+                    .then(literal("target-distance")
+                        .then(argument("blocks", DoubleArgumentType.doubleArg(4.0, 128.0))
+                            .executes(context -> {
+                                double value = DoubleArgumentType.getDouble(context, "blocks");
+                                BotConfig.setMaxTargetDistance(value);
+                                context.getSource().sendFeedback(() -> Text.literal("Maximum target distance = " + value), false);
+                                return 1;
+                            })))
                     .then(literal("tap")
                         .then(argument("tap", StringArgumentType.word())
                             .then(argument("ticks", IntegerArgumentType.integer(1, 5))
