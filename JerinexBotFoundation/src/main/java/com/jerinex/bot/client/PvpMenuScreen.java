@@ -45,12 +45,6 @@ public final class PvpMenuScreen extends Screen {
         @Override
         protected void init() {
             int x = width / 2 - 125;
-            addDrawableChild(ButtonWidget.builder(Text.literal("Sword Kit Healing: ACTIVE").formatted(Formatting.YELLOW, Formatting.BOLD), b -> {})
-                .dimensions(x, 82, 250, 24).build());
-            addDrawableChild(ButtonWidget.builder(Text.literal("Golden apples preferred").formatted(Formatting.YELLOW), b -> {})
-                .dimensions(x, 112, 250, 20).build());
-            addDrawableChild(ButtonWidget.builder(Text.literal("Disengage Heal + Universal Heal"), b -> {})
-                .dimensions(x, 138, 250, 20).build());
             addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
                 client.setScreen(new PvpMenuScreen())).dimensions(x, height - 34, 120, 20).build());
             addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
@@ -61,6 +55,14 @@ public final class PvpMenuScreen extends Screen {
             renderBackground(context, mouseX, mouseY, delta);
             context.drawItem(new ItemStack(Items.GOLDEN_APPLE), width / 2 - 8, 48);
             context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 28, 0xFFFFFF);
+            context.drawCenteredTextWithShadow(textRenderer,
+                Text.literal("Sword kit healing is active").formatted(Formatting.YELLOW), width / 2, 94, 0xFFFF55);
+            context.drawCenteredTextWithShadow(textRenderer,
+                Text.literal("Golden apples are always preferred"), width / 2, 122, 0xFFFFFF);
+            context.drawCenteredTextWithShadow(textRenderer,
+                Text.literal("Disengage Heal  |  Universal Heal"), width / 2, 148, 0xFFFFFF);
+            context.drawCenteredTextWithShadow(textRenderer,
+                Text.literal("Eating finishes before the bot re-engages"), width / 2, 174, 0xAAAAAA);
             super.render(context, mouseX, mouseY, delta);
         }
         @Override public boolean shouldPause() { return false; }
