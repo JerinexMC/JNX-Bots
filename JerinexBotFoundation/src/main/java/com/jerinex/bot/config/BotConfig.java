@@ -116,6 +116,12 @@ public final class BotConfig {
         save();
     }
 
+    public static void setMaxTargetDistance(double value) {
+        INSTANCE.maxTargetDistance = Math.max(4.0, Math.min(128.0, value));
+        PRESETS.clear();
+        save();
+    }
+
     public static void setTapTicks(String tap, int ticks) {
         int value = Math.max(1, Math.min(5, ticks));
         switch (tap.toLowerCase(java.util.Locale.ROOT)) {
