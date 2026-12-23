@@ -1024,7 +1024,7 @@ public final class BotAiController {
             if (item.equals("cobweb") || item.equals("wind_charge")
                 || item.equals("mace") || item.contains("spear") || item.equals("trident")
                 || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")
-                || stack.getItem() instanceof net.minecraft.block.BlockItem) {
+                || stack.getItem() instanceof net.minecraft.item.BlockItem) {
                 return false;
             }
         }
