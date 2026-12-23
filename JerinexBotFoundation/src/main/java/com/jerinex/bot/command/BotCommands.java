@@ -207,7 +207,8 @@ public final class BotCommands {
                                 ServerPlayerEntity bot = BotManager.get(botName);
                                 ServerPlayerEntity target = context.getSource().getServer().getPlayerManager().getPlayer(playerName);
                                 if (bot == null || target == null || bot == target
-                                    || BotManager.get(target.getName().getString()) != null) {
+                                    || (BotManager.get(target.getName().getString()) != null
+                                        && !BotConfig.forBot(botName).targetBots)) {
                                     context.getSource().sendError(Text.literal("Bot or target player was not found."));
                                     return 0;
                                 }
