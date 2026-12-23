@@ -182,6 +182,9 @@ public final class BotConfig {
             case "jump-reset" -> INSTANCE.jumpReset = enabled;
             case "falling-sprint-hit-tech" -> INSTANCE.fallingSprintHitTech = enabled;
             case "disengaging" -> INSTANCE.disengaging = enabled;
+            case "backstab" -> INSTANCE.backstab = enabled;
+            case "sneak-hit" -> INSTANCE.sneakHit = enabled;
+            case "strafing-aim-miss" -> INSTANCE.strafingAimMiss = enabled;
             default -> { return; }
         }
         save();
@@ -209,6 +212,9 @@ public final class BotConfig {
             case "jump-reset" -> INSTANCE.jumpReset = !INSTANCE.jumpReset;
             case "falling-sprint-hit-tech" -> INSTANCE.fallingSprintHitTech = !INSTANCE.fallingSprintHitTech;
             case "disengaging" -> INSTANCE.disengaging = !INSTANCE.disengaging;
+            case "backstab" -> INSTANCE.backstab = !INSTANCE.backstab;
+            case "sneak-hit" -> INSTANCE.sneakHit = !INSTANCE.sneakHit;
+            case "strafing-aim-miss" -> INSTANCE.strafingAimMiss = !INSTANCE.strafingAimMiss;
             default -> { return false; }
         }
         save();
@@ -237,6 +243,9 @@ public final class BotConfig {
             case "jump-reset" -> INSTANCE.jumpReset;
             case "falling-sprint-hit-tech" -> INSTANCE.fallingSprintHitTech;
             case "disengaging" -> INSTANCE.disengaging;
+            case "backstab" -> INSTANCE.backstab;
+            case "sneak-hit" -> INSTANCE.sneakHit;
+            case "strafing-aim-miss" -> INSTANCE.strafingAimMiss;
             default -> false;
         };
     }
