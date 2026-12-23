@@ -112,6 +112,7 @@ public final class BotConfig {
 
     public static void setSwordAutoAttackRange(double value) {
         INSTANCE.swordAutoAttackRange = Math.max(2.0, Math.min(6.0, value));
+        PRESETS.clear();
         save();
     }
 
@@ -124,6 +125,7 @@ public final class BotConfig {
             case "d" -> INSTANCE.dTapTicks = value;
             default -> { return; }
         }
+        PRESETS.clear();
         save();
     }
 
@@ -194,6 +196,7 @@ public final class BotConfig {
             case "strafing-aim-miss" -> INSTANCE.strafingAimMiss = enabled;
             default -> { return; }
         }
+        PRESETS.clear();
         save();
     }
 
