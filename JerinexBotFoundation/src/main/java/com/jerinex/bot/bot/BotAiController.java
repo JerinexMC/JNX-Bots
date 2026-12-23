@@ -956,8 +956,9 @@ public final class BotAiController {
         UUID targetId = TARGETS.get(id);
         if (targetId != null) {
             PlayerEntity explicit = bot.getEntityWorld().getPlayerByUuid(targetId);
+            boolean explicitIsBot = explicit != null && BotManager.get(explicit.getName().getString()) != null;
             if (explicit != null && explicit.isAlive() && explicit != bot
-                && BotManager.get(explicit.getName().getString()) == null) return explicit;
+                && (!explicitIsBot || BotConfig.forBot(bot.getName().getString()).targetBots)) return explicit;
             TARGETS.remove(id);
         }
 
@@ -966,8 +967,9 @@ public final class BotAiController {
         PlayerEntity closest = null;
         double closestDistance = BotConfig.forBot(bot.getName().getString()).maxTargetDistance * BotConfig.forBot(bot.getName().getString()).maxTargetDistance;
         for (PlayerEntity candidate : bot.getEntityWorld().getPlayers()) {
+            boolean candidateIsBot = BotManager.get(candidate.getName().getString()) != null;
             if (candidate == bot || !candidate.isAlive()
-                || BotManager.get(candidate.getName().getString()) != null) continue;
+                || (candidateIsBot && !BotConfig.forBot(bot.getName().getString()).targetBots)) continue;
             double distance = bot.squaredDistanceTo(candidate);
             if (distance < closestDistance) {
                 closestDistance = distance;
