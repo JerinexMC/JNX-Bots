@@ -245,12 +245,7 @@ public final class BotAiController {
                 case "normal" -> 0.58f;
                 default -> 0.42f;
             };
-            boolean shouldStartCrit = botConfig.uppercut && safeForJumpCrit
-                && !state.critJumpPending && bot.isOnGround() && inCritSpacing
-                && cooldown >= (difficulty.equals("hard") ? 0.48f : 0.54f)
-                && cooldown <= 0.74f
-                && state.openingDelay <= 0 && !priorityAction && !state.hitSelect
-                && RANDOM.nextFloat() < critCommitChance;
+            boolean shouldStartCrit = false;
 
             if (botConfig.uppercut && state.uppercutReady && bot.isOnGround() && !state.critJumpPending) {
                 bot.jump();
@@ -467,6 +462,7 @@ public final class BotAiController {
                         + RANDOM.nextInt(Math.max(1, config.uppercutMaxHits - config.uppercutMinHits + 1));
                 }
             }
+            state.lastAttackWasSprint = false;
             if (bot.isOnGround()) state.groundHitPause = 3;
 
             // Randomly apply one configured tap after a successful bot hit.
@@ -546,13 +542,11 @@ public final class BotAiController {
                     state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
                     state.movementTicks = 10;
                 }
-                if (distance > 2.9 && BotConfig.forBot(bot.getName().getString()).jukes && BotConfig.forBot(bot.getName().getString()).backawayJuke && RANDOM.nextFloat() < 0.35f) {
+                if (!state.positioningForBackstab && !state.positioningForSideHit
+                    && distance > 2.9 && profile.jukes && profile.backawayJuke && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 1;
-                    state.movementTicks = BotConfig.forBot(bot.getName().getString()).backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.forBot(bot.getName().getString()).backawayMaxTicks - BotConfig.forBot(bot.getName().getString()).backawayMinTicks + 1));
-                } else if (BotConfig.forBot(bot.getName().getString()).sideHits && RANDOM.nextFloat() < 0.35f) {
-                    state.movementMode = 2 + RANDOM.nextInt(2);
-                    state.movementTicks = 3 + RANDOM.nextInt(4);
-                    state.repositionSequence = true;
+                    state.movementTicks = profile.backawayMinTicks
+                        + RANDOM.nextInt(Math.max(1, profile.backawayMaxTicks - profile.backawayMinTicks + 1));
                 }
             }
         }
