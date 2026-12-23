@@ -177,6 +177,9 @@ public final class BotConfig {
 
     public static void setToggle(String key, boolean enabled) {
         switch (key) {
+            case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = enabled;
+            case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = enabled;
+            case "auto-armor" -> INSTANCE.autoArmorEnabled = enabled;
             case "strafing" -> INSTANCE.strafing = enabled;
             case "w-tap" -> INSTANCE.wTap = enabled;
             case "s-tap" -> INSTANCE.sTap = enabled;
