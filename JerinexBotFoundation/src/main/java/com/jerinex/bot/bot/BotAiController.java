@@ -514,7 +514,6 @@ public final class BotAiController {
         if (targetHealth < state.targetHealth - 0.01f) {
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
-            state.mediumEverHitTarget = true;
             if (serverTick != state.lastBotDamageTick
                 && ((state.successfulHitsInCombo >= 2 && state.successfulHitsInCombo <= 3
                     && RANDOM.nextFloat() < 0.50f)
