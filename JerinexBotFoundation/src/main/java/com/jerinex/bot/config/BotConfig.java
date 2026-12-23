@@ -195,6 +195,9 @@ public final class BotConfig {
 
     public static void setToggle(String key, boolean enabled) {
         switch (key) {
+            case "show-status-messages" -> INSTANCE.showStatusMessages = enabled;
+            case "debug-logging" -> INSTANCE.debugLogging = enabled;
+            case "show-name-tags" -> INSTANCE.showNameTags = enabled;
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = enabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = enabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled = enabled;
