@@ -34,8 +34,8 @@ public final class BotManager {
     public static ServerPlayerEntity spawn(String name, ServerCommandSource source, String difficulty) throws Exception {
         String key = normalize(name);
         String normalizedDifficulty = difficulty == null ? "default" : difficulty.toLowerCase(Locale.ROOT);
-        if (!java.util.Set.of("default", "normal", "medium", "hard").contains(normalizedDifficulty)) {
-            throw new IllegalArgumentException("Difficulty must be normal, medium, or hard.");
+        if (!java.util.Set.of("default", "easy", "normal", "medium", "hard").contains(normalizedDifficulty)) {
+            throw new IllegalArgumentException("Difficulty must be easy, medium, or hard.");
         }
         if (BOTS.containsKey(key) || PENDING.containsKey(key)) {
             throw new IllegalArgumentException("A JNX bot with that name is already registered.");
