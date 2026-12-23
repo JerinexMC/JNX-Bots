@@ -104,9 +104,21 @@ public final class BotConfig {
             }
             default -> { return INSTANCE; }
         }
+        profile.showStatusMessages = true;
+        profile.debugLogging = false;
+        profile.showNameTags = true;
+        profile.swordAutoTargetEnabled = true;
+        profile.swordAutoAttackEnabled = true;
+        profile.autoArmorEnabled = true;
+        profile.maxTargetDistance = 32.0;
+        profile.jumpResetMode = "SMART";
         profile.disengageMinTicks = 5; profile.disengageMaxTicks = 8;
         profile.backawayMinTicks = 3; profile.backawayMaxTicks = 10;
         profile.wTapTicks = profile.sTapTicks = profile.aTapTicks = profile.dTapTicks = 3;
+        if (difficulty.equals("medium") || difficulty.equals("hard")) {
+            profile.wTap = profile.sTap = profile.aTap = profile.dTap = true;
+            profile.pCrit = true;
+        }
         return profile;
     }
 
