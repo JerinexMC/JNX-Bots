@@ -20,10 +20,8 @@ public final class PvpMenuScreen extends Screen {
             client.setScreen(new CombatScreen())).dimensions(x, y - 48, 210, 38).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Movement").formatted(Formatting.GOLD, Formatting.BOLD), b ->
             client.setScreen(new MovementScreen())).dimensions(x, y, 210, 38).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Healing").formatted(Formatting.YELLOW, Formatting.BOLD), b ->
-            client.setScreen(new HealingScreen())).dimensions(x, y + 48, 210, 38).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
-            .dimensions(x, y + 96, 210, 20).build());
+            .dimensions(x, y + 48, 210, 20).build());
     }
 
     @Override
@@ -32,41 +30,12 @@ public final class PvpMenuScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 28, 0xFFFFFF);
         context.drawItem(new ItemStack(Items.DIAMOND_SWORD), width / 2 - 118, height / 2 - 52);
         context.drawItem(new ItemStack(Items.DIAMOND_BOOTS), width / 2 - 118, height / 2 - 4);
-        context.drawItem(new ItemStack(Items.GOLDEN_APPLE), width / 2 - 118, height / 2 + 44);
         context.drawCenteredTextWithShadow(textRenderer,
             Text.literal("Bot-only PvP training settings"), width / 2, 48, 0xAAAAAA);
         super.render(context, mouseX, mouseY, delta);
     }
 
     @Override public boolean shouldPause() { return false; }
-
-    private static final class HealingScreen extends Screen {
-        HealingScreen() { super(Text.literal("Healing Settings")); }
-        @Override
-        protected void init() {
-            int x = width / 2 - 125;
-            addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
-                client.setScreen(new PvpMenuScreen())).dimensions(x, height - 34, 120, 20).build());
-            addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
-                .dimensions(x + 130, height - 34, 120, 20).build());
-        }
-        @Override
-        public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-            renderBackground(context, mouseX, mouseY, delta);
-            context.drawItem(new ItemStack(Items.GOLDEN_APPLE), width / 2 - 8, 48);
-            context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 28, 0xFFFFFF);
-            context.drawCenteredTextWithShadow(textRenderer,
-                Text.literal("Sword kit healing is active").formatted(Formatting.YELLOW), width / 2, 94, 0xFFFF55);
-            context.drawCenteredTextWithShadow(textRenderer,
-                Text.literal("Golden apples are always preferred"), width / 2, 122, 0xFFFFFF);
-            context.drawCenteredTextWithShadow(textRenderer,
-                Text.literal("Disengage Heal  |  Universal Heal"), width / 2, 148, 0xFFFFFF);
-            context.drawCenteredTextWithShadow(textRenderer,
-                Text.literal("Eating finishes before the bot re-engages"), width / 2, 174, 0xAAAAAA);
-            super.render(context, mouseX, mouseY, delta);
-        }
-        @Override public boolean shouldPause() { return false; }
-    }
 
     private static final class CombatScreen extends Screen {
         CombatScreen() { super(Text.literal("Combat Settings")); }
