@@ -100,6 +100,16 @@ public final class BotAiController {
         int hitSelectPunishDelay;
         boolean fallingSprintTechAttack;
         boolean positioningJump;
+        boolean mediumFirstHitReceived;
+        boolean mediumEverHitTarget;
+        boolean mediumSpecialMissPending;
+        boolean lowHealthMissActive;
+        boolean lowHealthMissLatched;
+        boolean panicRetreatActive;
+        int panicRetreatTicks;
+        int baitTicks;
+        boolean critChainActive;
+        long nextAggroRollTick;
         double aimOffsetX;
         double aimOffsetY;
         double aimOffsetZ;
@@ -137,7 +147,7 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
-            equipBestSword(bot);
+            if (!SwordHealingController.isEating(bot.getName().getString())) equipBestSword(bot);
 
             PlayerEntity target = resolveTarget(bot, id);
             if (target == null || !target.isAlive()) {
@@ -175,26 +185,55 @@ public final class BotAiController {
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             float cooldown = bot.getAttackCooldownProgress(0.5f);
-            if (cooldown < 0.90f) {
+            if (cooldown < 0.90f || state.closeMissCooldown <= 0) {
                 state.closeMissRolled = false;
                 state.antiStrafeRolled = false;
             }
             if (state.initialRangeTicks > 0) state.initialRangeTicks--;
-            if (distance <= 2.0 && cooldown >= 0.96f && state.openingDelay <= 0 && !hasExternalPriorityAction(bot) && !state.closeMissRolled) {
-                float missChance = switch (BotManager.difficulty(bot.getName().getString())) {
-                    case "hard" -> 0.10f;
-                    case "medium" -> 0.25f;
-                    case "normal", "easy", "default" -> 0.50f;
-                    default -> 0.50f;
-                };
+
+            if (state.panicRetreatActive) {
+                if (distance >= 6.0 || state.panicRetreatTicks-- <= 0) {
+                    state.panicRetreatActive = false;
+                    state.panicRetreatTicks = 0;
+                } else {
+                    runPanicRetreat(bot, target);
+                    continue;
+                }
+            }
+
+            if (SwordHealingController.tick(bot, target, distance, serverTick)) continue;
+
+            boolean botWebbed = bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB);
+            boolean foodAvailable = SwordHealingController.hasFood(bot);
+            if (bot.getHealth() > 8.0f || foodAvailable) {
+                state.lowHealthMissActive = false;
+                state.lowHealthMissLatched = false;
+            } else if (bot.getHealth() <= 8.0f && !state.lowHealthMissLatched) {
+                state.lowHealthMissActive = true;
+                state.lowHealthMissLatched = true;
+            }
+
+            if (!state.critChainActive && serverTick >= state.nextAggroRollTick) {
+                state.nextAggroRollTick = serverTick + 12 + RANDOM.nextInt(17);
+                boolean specialAggro = target.getHealth() <= 8.0f || foodAvailable
+                    || bot.isUsingItem() || botWebbed;
+                boolean randomAggroAllowed = state.hitsTaken.size() < 2 && !botWebbed;
+                if (specialAggro || (randomAggroAllowed && RANDOM.nextFloat() < (foodAvailable ? 0.35f : 0.18f))) {
+                    state.critChainActive = true;
+                }
+            }
+
+            if (distance <= 3.2 && cooldown >= 0.96f && state.openingDelay <= 0
+                && !hasExternalPriorityAction(bot) && !state.closeMissRolled) {
+                float missChance = missChance(bot, state);
                 state.closeMissRolled = true;
                 if (RANDOM.nextFloat() < missChance) {
-                    state.closeAimMissTicks = 1;
-                    state.closeMissCooldown = 0;
+                    state.closeAimMissTicks = 2;
+                    state.closeMissCooldown = 3;
                     state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
-                        * (28.0f + RANDOM.nextFloat() * 24.0f);
+                        * (38.0f + RANDOM.nextFloat() * 28.0f);
                     state.closeMissPitch = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
-                        * (10.0f + RANDOM.nextFloat() * 12.0f);
+                        * (12.0f + RANDOM.nextFloat() * 14.0f);
                 }
             }
             Vec3d targetVelocity = target.getVelocity();
@@ -248,7 +287,8 @@ public final class BotAiController {
                 case "normal" -> 0.58f;
                 default -> 0.42f;
             };
-            boolean shouldStartCrit = false;
+            boolean shouldStartCrit = state.critChainActive && safeForJumpCrit
+                && inCritSpacing && bot.isOnGround() && !state.critJumpPending;
 
             if (botConfig.uppercut && state.uppercutReady && bot.isOnGround() && !state.critJumpPending) {
                 bot.jump();
@@ -270,7 +310,9 @@ public final class BotAiController {
                 && cooldown >= 0.85f && distance <= attackRange && visible && facing
                 && !priorityAction && state.openingDelay <= 0;
             if (fallingAttackWindow && bot.isSprinting()) {
-                if (botConfig.fallingSprintHitTech && RANDOM.nextFloat() < 0.15f) {
+                if (state.critChainActive) {
+                    bot.setSprinting(false);
+                } else if (botConfig.fallingSprintHitTech && RANDOM.nextFloat() < 0.15f) {
                     state.fallingSprintTechAttack = true;
                 } else if (!state.fallingSprintTechAttack) {
                     bot.setSprinting(false);
@@ -291,7 +333,8 @@ public final class BotAiController {
                 && state.openingDelay <= 0 && pCritFalling
                 && distance <= attackRange && visible && facing
                 && cooldown >= (state.critJumpPending ? 0.90f : 0.96f)
-                && (!state.critJumpPending || fallingCrit);
+                && (!state.critJumpPending || fallingCrit)
+                && (!state.critChainActive || fallingCrit);
 
             if (mayAttack) {
                 if (state.comboWhiff > 0) {
@@ -366,6 +409,16 @@ public final class BotAiController {
                 state.positioningForSideHit = false;
                 state.positioningTicks = 0;
                 state.repositionSequence = false;
+            }
+            state.critChainActive = false;
+            if (bot.getHealth() <= 8.0f && state.hitsTaken.size() >= 2) {
+                state.panicRetreatActive = true;
+                state.panicRetreatTicks = 100;
+            }
+            if (BotManager.difficulty(bot.getName().getString()).equals("medium")
+                && !state.mediumEverHitTarget && !state.mediumFirstHitReceived) {
+                state.mediumFirstHitReceived = true;
+                state.mediumSpecialMissPending = true;
             }
             if (state.uppercutAwaitingNextHit) {
                 state.uppercutInterrupted = true;
@@ -456,6 +509,15 @@ public final class BotAiController {
         if (targetHealth < state.targetHealth - 0.01f) {
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
+            state.mediumEverHitTarget = true;
+            state.mediumSpecialMissPending = false;
+            if (state.lowHealthMissActive) state.lowHealthMissActive = false;
+            if ((state.successfulHitsInCombo >= 2 && state.successfulHitsInCombo <= 3
+                    && RANDOM.nextFloat() < 0.50f)
+                || (state.lastAttackWasSprint && state.successfulHitsInCombo == 1
+                    && RANDOM.nextFloat() < 0.50f)) {
+                state.critChainActive = true;
+            }
             BotConfig config = BotConfig.forBot(bot.getName().getString());
             if (config.sneakHit) {
                 state.sneakhitTicks = config.sneakHitMinTicks + 1
@@ -664,6 +726,31 @@ public final class BotAiController {
     }
 
     private static void updateMovement(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
+        String difficulty = BotManager.difficulty(bot.getName().getString());
+        if ((difficulty.equals("medium") || difficulty.equals("hard")) && bot.getHealth() <= 8.0f
+            && distance <= 3.4 && distance > 1.65 && state.baitTicks <= 0
+            && RANDOM.nextFloat() < 0.60f) {
+            state.baitTicks = 18 + RANDOM.nextInt(17);
+        }
+        if (state.baitTicks > 0) {
+            if (distance <= 1.65) {
+                state.baitTicks = 0;
+            } else {
+                state.baitTicks--;
+                Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+                Vec3d side = new Vec3d(-away.z, 0.0, away.x);
+                if (away.lengthSquared() > 0.0001) {
+                    away = away.normalize();
+                    double sign = RANDOM.nextBoolean() ? 1.0 : -1.0;
+                    Vec3d movement = away.multiply(0.20).add(side.normalize().multiply(sign * 0.13));
+                    bot.setVelocity(movement.x, bot.getVelocity().y, movement.z);
+                    bot.setSprinting(true);
+                    if (bot.isOnGround() && RANDOM.nextFloat() < 0.08f) bot.jump();
+                    if (RANDOM.nextFloat() < 0.12f) bot.setYaw(bot.getYaw() + (RANDOM.nextBoolean() ? 90.0f : -90.0f));
+                }
+                return;
+            }
+        }
         // At neutral range, hold a wide diagonal lane for a meaningful interval.
         if (distance >= 6.0 && distance <= 15.0 && state.neutralStrafeTicks <= 0
             && BotConfig.forBot(bot.getName().getString()).jukes && BotConfig.forBot(bot.getName().getString()).strafing) {
@@ -931,13 +1018,42 @@ public final class BotAiController {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (stack.isEmpty()) continue;
             String item = Registries.ITEM.getId(stack.getItem()).getPath();
-            if (item.equals("shield") || item.equals("cobweb") || item.equals("wind_charge")
+            if (item.equals("cobweb") || item.equals("wind_charge")
                 || item.equals("mace") || item.contains("spear") || item.equals("trident")
-                || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")) {
+                || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")
+                || stack.getItem() instanceof net.minecraft.block.BlockItem) {
                 return false;
             }
         }
         return true;
+    }
+
+
+    private static float missChance(ServerPlayerEntity bot, State state) {
+        String difficulty = BotManager.difficulty(bot.getName().getString());
+        if (state.lowHealthMissActive) return difficulty.equals("hard") ? 0.35f : 0.50f;
+        if (difficulty.equals("medium")) {
+            if (state.mediumSpecialMissPending) return 0.85f;
+            if (!state.mediumFirstHitReceived) return 0.65f;
+            return 0.30f;
+        }
+        return switch (difficulty) {
+            case "hard" -> 0.10f;
+            case "medium" -> 0.30f;
+            default -> 0.50f;
+        };
+    }
+
+    private static void runPanicRetreat(ServerPlayerEntity bot, PlayerEntity target) {
+        Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+        if (away.lengthSquared() < 0.0001) return;
+        away = away.normalize().multiply(0.32);
+        bot.setYaw((float)(Math.atan2(away.z, away.x) * 180.0 / Math.PI) - 90.0f);
+        bot.setHeadYaw(bot.getYaw());
+        bot.setPitch(0.0f);
+        bot.setSprinting(true);
+        bot.setVelocity(away.x, bot.getVelocity().y, away.z);
+        if (bot.isOnGround()) bot.jump();
     }
 
     private static boolean hasExternalPriorityAction(ServerPlayerEntity bot) {
