@@ -362,6 +362,7 @@ public final class BotAiController {
             if (mayAttack) {
                 if (state.comboWhiff > 0) {
                     state.comboWhiff--;
+                    bot.swingHand(Hand.MAIN_HAND); // deliberate visual whiff: swing without applying damage
                 } else {
                     // Grounded attacks keep sprint for sprint-hit knockback.
                     // Only falling attacks in the ready window release sprint for crits.
@@ -615,7 +616,7 @@ public final class BotAiController {
             state.hitSelectTicks = 40; // about two seconds
             // Each newly detected encounter gets one opening delay; there are no extra
             // reaction delays when the bot re-enters attack range during that encounter.
-            state.openingDelay = openingDelayTicks(bot, target);
+            state.openingDelay = Math.max(state.openingDelay, openingDelayTicks(bot, target));
             state.firstEncounter = false;
             {
                 BotConfig profile = BotConfig.forBot(bot.getName().getString());
