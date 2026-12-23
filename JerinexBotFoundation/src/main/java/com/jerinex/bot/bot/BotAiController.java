@@ -100,11 +100,7 @@ public final class BotAiController {
         int hitSelectPunishDelay;
         boolean fallingSprintTechAttack;
         boolean positioningJump;
-        boolean mediumFirstHitReceived;
-        boolean mediumEverHitTarget;
-        boolean mediumSpecialMissPending;
         boolean lowHealthMissActive;
-        boolean lowHealthMissLatched;
         boolean panicRetreatActive;
         int panicRetreatTicks;
         int baitTicks;
@@ -129,7 +125,6 @@ public final class BotAiController {
     public static void clearTarget(String botName) {
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
-        SwordHealingController.clear(botName);
         stop(BotManager.get(botName));
     }
 
@@ -140,7 +135,6 @@ public final class BotAiController {
     public static void removeState(String botName) {
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
-        SwordHealingController.clear(botName);
     }
 
     public static void tick(MinecraftServer server) {
@@ -154,14 +148,12 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
-            SwordHealingController.ensureShield(bot);
-            if (!SwordHealingController.isEating(bot.getName().getString())) equipBestSword(bot);
+            equipBestSword(bot);
 
             PlayerEntity target = resolveTarget(bot, id);
             if (target == null || !target.isAlive()) {
                 stop(bot);
                 STATES.remove(id);
-                SwordHealingController.clear(bot.getName().getString());
                 continue;
             }
 
@@ -169,7 +161,6 @@ public final class BotAiController {
             if (!target.getUuid().equals(state.target)) {
                 state = newState(bot, target);
                 STATES.put(id, state);
-                SwordHealingController.clear(bot.getName().getString());
             }
 
             updateCombatSignals(bot, target, state);
@@ -226,25 +217,15 @@ public final class BotAiController {
                 }
             }
 
-            if (SwordHealingController.tick(bot, target, distance, serverTick)) continue;
-
             boolean botWebbed = bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB);
-            boolean foodAvailable = SwordHealingController.hasFood(bot);
-            if (bot.getHealth() > 8.0f || foodAvailable) {
-                state.lowHealthMissActive = false;
-                state.lowHealthMissLatched = false;
-            } else if (bot.getHealth() <= 8.0f && !state.lowHealthMissLatched) {
-                state.lowHealthMissActive = true;
-                state.lowHealthMissLatched = true;
-            }
+            state.lowHealthMissActive = bot.getHealth() <= 8.0f;
 
             if (!state.critChainActive && serverTick >= state.nextAggroRollTick) {
                 state.nextAggroRollTick = serverTick + 12 + RANDOM.nextInt(17);
-                boolean specialAggro = target.getHealth() <= 8.0f || foodAvailable
-                    || bot.isUsingItem() || botWebbed;
+                boolean specialAggro = target.getHealth() <= 8.0f || botWebbed;
                 boolean randomAggroAllowed = state.hitsTaken.size() < 2 && !botWebbed;
                 if (serverTick != state.lastBotDamageTick
-                    && (specialAggro || (randomAggroAllowed && RANDOM.nextFloat() < (foodAvailable ? 0.35f : 0.18f)))) {
+                    && (specialAggro || (randomAggroAllowed && RANDOM.nextFloat() < 0.18f))) {
                     state.critChainActive = true;
                 }
             }
@@ -254,10 +235,6 @@ public final class BotAiController {
                 float missChance = missChance(bot, state);
                 state.closeMissRolled = true;
                 state.closeMissCooldown = 3;
-                if (BotManager.difficulty(bot.getName().getString()).equals("medium")
-                    && state.mediumSpecialMissPending) {
-                    state.mediumSpecialMissPending = false;
-                }
                 if (RANDOM.nextFloat() < missChance) {
                     state.closeAimMissTicks = 2;
                     state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
@@ -448,11 +425,6 @@ public final class BotAiController {
                 state.panicRetreatActive = true;
                 state.panicRetreatTicks = 100;
             }
-            if (BotManager.difficulty(bot.getName().getString()).equals("medium")
-                && !state.mediumEverHitTarget && !state.mediumFirstHitReceived) {
-                state.mediumFirstHitReceived = true;
-                state.mediumSpecialMissPending = true;
-            }
             if (state.uppercutAwaitingNextHit) {
                 state.uppercutInterrupted = true;
                 state.uppercutAwaitingNextHit = false;
@@ -543,8 +515,6 @@ public final class BotAiController {
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
             state.mediumEverHitTarget = true;
-            state.mediumSpecialMissPending = false;
-            if (state.lowHealthMissActive) state.lowHealthMissActive = false;
             if (serverTick != state.lastBotDamageTick
                 && ((state.successfulHitsInCombo >= 2 && state.successfulHitsInCombo <= 3
                     && RANDOM.nextFloat() < 0.50f)
@@ -1074,7 +1044,7 @@ public final class BotAiController {
         String difficulty = BotManager.difficulty(bot.getName().getString());
         if (difficulty.equals("hard")) return 0.10f;
         if (difficulty.equals("medium")) return state.lowHealthMissActive ? 0.30f : 0.25f;
-        return state.lowHealthMissActive ? 0.30f : 0.50f;
+        return 0.50f;
     }
 
     private static void runPanicRetreat(ServerPlayerEntity bot, PlayerEntity target) {
