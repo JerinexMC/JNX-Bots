@@ -92,6 +92,7 @@ public final class BotAiController {
         boolean uppercutInterrupted;
         boolean uppercutReady;
         boolean wasSprintFallingAttack;
+        boolean lastAttackWasSprint;
         boolean fallingTechLandingPending;
         boolean positioningForBackstab;
         boolean positioningForSideHit;
@@ -129,7 +130,7 @@ public final class BotAiController {
             if (bot == null || !bot.isAlive()) continue;
 
             String id = key(bot.getName().getString());
-            if (BotConfig.get().autoArmorEnabled) equipBestArmor(bot);
+            if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled) equipBestArmor(bot);
             if (!isSwordKit(bot)) {
                 stop(bot);
                 continue;
@@ -218,13 +219,16 @@ public final class BotAiController {
             if (state.groundHitPause > 0) state.groundHitPause--;
 
             String difficulty = BotManager.difficulty(bot.getName().getString());
-            double attackRange = switch (difficulty) {
-                case "hard" -> 2.78;
-                case "medium" -> 2.84;
-                case "normal" -> 2.90;
-                default -> BotConfig.get().swordAutoAttackRange;
-            };
-            boolean pCritEnabled = BotConfig.get().pCrit;
+            BotConfig botConfig = BotConfig.forBot(bot.getName().getString());
+            double attackRange = botConfig.swordAutoAttackRange;
+            if (state.initialRangeTicks > 0 && (difficulty.equals("medium") || difficulty.equals("hard"))) {
+                attackRange = 2.4;
+            } else if (!state.hitsTaken.isEmpty() && difficulty.equals("medium")) {
+                attackRange = 2.7;
+            } else if (!state.hitsTaken.isEmpty() && difficulty.equals("hard")) {
+                attackRange = 2.8;
+            }
+            boolean pCritEnabled = botConfig.pCrit;
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
                 state.pCritWasAirborne = false;
                 state.pCritJumpStarted = false;
@@ -241,7 +245,7 @@ public final class BotAiController {
                 case "normal" -> 0.58f;
                 default -> 0.42f;
             };
-            boolean shouldStartCrit = BotConfig.get().uppercut && safeForJumpCrit
+            boolean shouldStartCrit = botConfig.uppercut && safeForJumpCrit
                 && !state.critJumpPending && bot.isOnGround() && inCritSpacing
                 && cooldown >= (difficulty.equals("hard") ? 0.48f : 0.54f)
                 && cooldown <= 0.74f
@@ -277,7 +281,7 @@ public final class BotAiController {
             boolean pCritFalling = !pCritEnabled || !state.pCritGate
                 || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
             boolean hitSelectReleased = !state.hitSelect || state.hitSelectCounterHit;
-            boolean mayAttack = BotConfig.get().swordAutoAttackEnabled
+            boolean mayAttack = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
                 && !priorityAction && hitSelectReleased
                 && state.openingDelay <= 0 && pCritFalling
                 && distance <= attackRange && visible && facing
@@ -290,11 +294,13 @@ public final class BotAiController {
                 } else {
                     // Grounded attacks keep sprint for sprint-hit knockback.
                     // Only falling attacks in the ready window release sprint for crits.
+                    boolean sprintAtAttack = bot.isSprinting();
                     if (!bot.isOnGround() && bot.fallDistance > 0.0f && cooldown >= 0.85f) {
                         bot.setSprinting(false);
                     }
                     if (state.sneakNextAttack) bot.setSneaking(true);
-                    state.wasSprintFallingAttack = !bot.isOnGround() && bot.fallDistance > 0.0f && bot.isSprinting();
+                    state.lastAttackWasSprint = sprintAtAttack;
+                    state.wasSprintFallingAttack = !bot.isOnGround() && bot.fallDistance > 0.0f && sprintAtAttack;
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
                     state.sneakNextAttack = false;
@@ -369,7 +375,7 @@ public final class BotAiController {
             if (state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.65f) state.preferredStrafeSign *= -1;
 
             // A heavy trade triggers a committed diagonal retreat, not a straight-line run.
-            if (state.hitsTaken.size() >= 2 && BotConfig.get().disengaging) {
+            if (state.hitsTaken.size() >= 2 && BotConfig.forBot(bot.getName().getString()).disengaging) {
                 state.movementMode = RANDOM.nextBoolean() ? 5 : 6;
                 state.movementTicks = 8 + RANDOM.nextInt(5);
                 state.disengageUntil = serverTick + state.movementTicks + 8;
@@ -379,8 +385,8 @@ public final class BotAiController {
             state.hitsSinceJumpReset++;
             state.hitsSinceSideHit++;
             boolean resetJump = false;
-            String resetMode = BotConfig.get().jumpResetMode;
-            if (BotConfig.get().jumpReset) {
+            String resetMode = BotConfig.forBot(bot.getName().getString()).jumpResetMode;
+            if (BotConfig.forBot(bot.getName().getString()).jumpReset) {
                 if ("ALWAYS".equals(resetMode)) resetJump = true;
                 else if ("RANDOM".equals(resetMode)) resetJump = state.hitsSinceJumpReset >= state.nextRandomJumpAt;
                 else {
@@ -414,12 +420,12 @@ public final class BotAiController {
 
             // Only upward knockback received with this damage event arms P-crit.
             // Jump-reset/uppercut automation must never arm it.
-            if (BotConfig.get().pCrit && bot.getVelocity().y > 0.08) {
+            if (BotConfig.forBot(bot.getName().getString()).pCrit && bot.getVelocity().y > 0.08) {
                 state.pCritGate = true;
                 state.pCritWasAirborne = true;
             }
 
-            if (state.hitsSinceSideHit >= 2 && BotConfig.get().sideHits) {
+            if (state.hitsSinceSideHit >= 2 && BotConfig.forBot(bot.getName().getString()).sideHits) {
                 // After taking a couple of hits, make a short diagonal reset instead
                 // of backing straight away for two full seconds.
                 state.movementMode = RANDOM.nextBoolean() ? 5 : 6;
@@ -452,7 +458,7 @@ public final class BotAiController {
                 state.uppercutAwaitingNextHit = false;
                 state.uppercutReady = true;
             }
-            if (state.wasSprintFallingAttack || bot.isSprinting()) {
+            if (state.lastAttackWasSprint) {
                 state.uppercutHitsCount++;
                 if (state.uppercutHitsCount >= state.uppercutHitsRequired) {
                     state.uppercutReady = true;
@@ -461,19 +467,15 @@ public final class BotAiController {
                         + RANDOM.nextInt(Math.max(1, config.uppercutMaxHits - config.uppercutMinHits + 1));
                 }
             }
-            if (state.wasSprintFallingAttack) {
-                state.fallingTechLandingPending = true;
-                state.wasSprintFallingAttack = false;
-            }
             if (bot.isOnGround()) state.groundHitPause = 3;
 
             // Randomly apply one configured tap after a successful bot hit.
             {
                 int[] choices = new int[] {
-                    BotConfig.get().wTap ? 4 : -1,
-                    BotConfig.get().sTap ? 1 : -1,
-                    BotConfig.get().aTap ? 2 : -1,
-                    BotConfig.get().dTap ? 3 : -1
+                    BotConfig.forBot(bot.getName().getString()).wTap ? 4 : -1,
+                    BotConfig.forBot(bot.getName().getString()).sTap ? 1 : -1,
+                    BotConfig.forBot(bot.getName().getString()).aTap ? 2 : -1,
+                    BotConfig.forBot(bot.getName().getString()).dTap ? 3 : -1
                 };
                 int available = 0;
                 for (int choice : choices) if (choice >= 0) available++;
@@ -482,17 +484,17 @@ public final class BotAiController {
                     for (int choice : choices) if (choice >= 0 && selected-- == 0) {
                         state.movementMode = choice;
                         state.movementTicks = switch (choice) {
-                            case 4 -> BotConfig.get().wTapTicks;
-                            case 1 -> BotConfig.get().sTapTicks;
-                            case 2 -> BotConfig.get().aTapTicks;
-                            default -> BotConfig.get().dTapTicks;
+                            case 4 -> BotConfig.forBot(bot.getName().getString()).wTapTicks;
+                            case 1 -> BotConfig.forBot(bot.getName().getString()).sTapTicks;
+                            case 2 -> BotConfig.forBot(bot.getName().getString()).aTapTicks;
+                            default -> BotConfig.forBot(bot.getName().getString()).dTapTicks;
                         };
                         break;
                     }
                 }
             }
             // Side-hit repositioning is a bot movement choice, not a player control.
-            if (BotConfig.get().sideHits && RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
+            if (BotConfig.forBot(bot.getName().getString()).sideHits && RANDOM.nextFloat() < 0.30f && state.movementMode != 1) {
                 state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
                 state.movementTicks = 3 + RANDOM.nextInt(4);
                 state.repositionSequence = true;
@@ -516,7 +518,7 @@ public final class BotAiController {
             state.encounterTick = serverTick;
             state.initialRangeTicks = 20;
             state.lastCombatTick = serverTick;
-            state.hitSelect = BotConfig.get().hitSelect;
+            state.hitSelect = BotConfig.forBot(bot.getName().getString()).hitSelect;
             state.hitSelectTicks = 40; // about two seconds
             // Each newly detected encounter gets one opening delay; there are no extra
             // reaction delays when the bot re-enters attack range during that encounter.
@@ -544,10 +546,10 @@ public final class BotAiController {
                     state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
                     state.movementTicks = 10;
                 }
-                if (distance > 2.9 && BotConfig.get().jukes && BotConfig.get().backawayJuke && RANDOM.nextFloat() < 0.35f) {
+                if (distance > 2.9 && BotConfig.forBot(bot.getName().getString()).jukes && BotConfig.forBot(bot.getName().getString()).backawayJuke && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 1;
-                    state.movementTicks = BotConfig.get().backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().backawayMaxTicks - BotConfig.get().backawayMinTicks + 1));
-                } else if (BotConfig.get().sideHits && RANDOM.nextFloat() < 0.35f) {
+                    state.movementTicks = BotConfig.forBot(bot.getName().getString()).backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.forBot(bot.getName().getString()).backawayMaxTicks - BotConfig.forBot(bot.getName().getString()).backawayMinTicks + 1));
+                } else if (BotConfig.forBot(bot.getName().getString()).sideHits && RANDOM.nextFloat() < 0.35f) {
                     state.movementMode = 2 + RANDOM.nextInt(2);
                     state.movementTicks = 3 + RANDOM.nextInt(4);
                     state.repositionSequence = true;
@@ -607,7 +609,7 @@ public final class BotAiController {
             state.targetRetreatTicks = Math.max(0, state.targetRetreatTicks - 2);
         }
         state.previousTargetDistance = distance;
-        if (BotConfig.get().jukes && state.jukeStep == 0 && state.movementTicks <= 0
+        if (BotConfig.forBot(bot.getName().getString()).jukes && state.jukeStep == 0 && state.movementTicks <= 0
             && serverTick >= state.nextJukeTick && distance >= 3.0
             && ((state.hitsTaken.size() >= 2) || state.targetRetreatTicks >= 20
                 || (distance >= 4.0 && RANDOM.nextFloat() < 0.035f))) {
@@ -630,14 +632,14 @@ public final class BotAiController {
             state.nextJukeTick = serverTick + 60;
         }
 
-        if (BotConfig.get().jukes && BotConfig.get().backawayJuke && distance >= 2.65 && distance <= 2.95
+        if (BotConfig.forBot(bot.getName().getString()).jukes && BotConfig.forBot(bot.getName().getString()).backawayJuke && distance >= 2.65 && distance <= 2.95
             && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.12f) {
             state.movementMode = 1;
-            state.movementTicks = BotConfig.get().backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().backawayMaxTicks - BotConfig.get().backawayMinTicks + 1));
+            state.movementTicks = BotConfig.forBot(bot.getName().getString()).backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.forBot(bot.getName().getString()).backawayMaxTicks - BotConfig.forBot(bot.getName().getString()).backawayMinTicks + 1));
         }
 
         // Close-range side reposition window.
-        if (BotConfig.get().sideHits && distance <= 3.0 && !state.wasWithinBackstabRange) {
+        if (BotConfig.forBot(bot.getName().getString()).sideHits && distance <= 3.0 && !state.wasWithinBackstabRange) {
             state.wasWithinBackstabRange = true;
             if (state.movementMode != 1 && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.50f) {
                 state.movementMode = 2 + RANDOM.nextInt(2);
@@ -653,7 +655,7 @@ public final class BotAiController {
     private static void updateMovement(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
         // At neutral range, hold a wide diagonal lane for a meaningful interval.
         if (distance >= 6.0 && distance <= 15.0 && state.neutralStrafeTicks <= 0
-            && BotConfig.get().jukes && BotConfig.get().strafing) {
+            && BotConfig.forBot(bot.getName().getString()).jukes && BotConfig.forBot(bot.getName().getString()).strafing) {
             state.neutralStrafeSign = RANDOM.nextFloat() < 0.60f ? state.preferredStrafeSign : -state.preferredStrafeSign;
             state.neutralStrafeTicks = 12 + RANDOM.nextInt(5);
         }
@@ -672,7 +674,7 @@ public final class BotAiController {
             case "normal" -> 0.08;
             default -> 0.045;
         };
-        if (state.movementTicks <= 0 && state.movementMode == 0 && BotConfig.get().strafing
+        if (state.movementTicks <= 0 && state.movementMode == 0 && BotConfig.forBot(bot.getName().getString()).strafing
             && distance > 2.7 && distance < 5.5 && RANDOM.nextDouble() < strafeChance) {
             state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
             state.movementTicks = 5 + RANDOM.nextInt(4);
@@ -734,25 +736,25 @@ public final class BotAiController {
         boolean approaching = distance > 2.65;
         boolean diagonalRetreat = state.movementMode == 5 || state.movementMode == 6;
         boolean backpedaling = (state.movementMode == 1 || diagonalRetreat)
-            || (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
+            || (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
 
-        if (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0
+        if (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0
             && serverTick >= state.nextDisengageTick) {
             state.movementMode = 1;
-            state.movementTicks = BotConfig.get().disengageMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.get().disengageMaxTicks - BotConfig.get().disengageMinTicks + 1));
+            state.movementTicks = BotConfig.forBot(bot.getName().getString()).disengageMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.forBot(bot.getName().getString()).disengageMaxTicks - BotConfig.forBot(bot.getName().getString()).disengageMinTicks + 1));
             state.nextDisengageTick = serverTick + 40;
             state.disengageUntil = serverTick + 40;
             if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
             backpedaling = true;
         }
-        if (BotConfig.get().disengaging && bot.getHealth() <= 8.0f && distance > 3.0 && distance <= 6.0
+        if (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance > 3.0 && distance <= 6.0
             && state.movementTicks <= 0 && serverTick >= state.nextDisengageTick && RANDOM.nextFloat() < 0.15f) {
             state.movementMode = 1;
             state.movementTicks = 20;
             state.nextDisengageTick = serverTick + 60;
             state.disengageUntil = serverTick + 60;
         }
-        if (BotConfig.get().disengaging && serverTick < state.disengageUntil && state.movementTicks <= 0) {
+        if (BotConfig.forBot(bot.getName().getString()).disengaging && serverTick < state.disengageUntil && state.movementTicks <= 0) {
             if (distance <= 3.5) {
                 state.movementMode = 4;
                 state.movementTicks = 2;
@@ -827,7 +829,7 @@ public final class BotAiController {
         // Sprint on every grounded movement tick, including while a crit jump is pending.
         // The attack loop above is responsible for the brief falling-only release window.
         bot.setSprinting(bot.isOnGround()
-            || (BotConfig.get().fallingSprintHitTech && bot.getVelocity().y < 0.0));
+            || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
     }
 
     private static void equipBestArmor(ServerPlayerEntity bot) {
@@ -948,10 +950,10 @@ public final class BotAiController {
             TARGETS.remove(id);
         }
 
-        if (!BotConfig.get().swordAutoTargetEnabled) return null;
+        if (!BotConfig.forBot(bot.getName().getString()).swordAutoTargetEnabled) return null;
 
         PlayerEntity closest = null;
-        double closestDistance = BotConfig.get().maxTargetDistance * BotConfig.get().maxTargetDistance;
+        double closestDistance = BotConfig.forBot(bot.getName().getString()).maxTargetDistance * BotConfig.forBot(bot.getName().getString()).maxTargetDistance;
         for (PlayerEntity candidate : bot.getEntityWorld().getPlayers()) {
             if (candidate == bot || !candidate.isAlive()
                 || BotManager.get(candidate.getName().getString()) != null) continue;
