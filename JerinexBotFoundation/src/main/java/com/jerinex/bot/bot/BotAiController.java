@@ -744,7 +744,7 @@ public final class BotAiController {
             Vec3d desired = desiredPoint.subtract(new Vec3d(bot.getX(), 0.0, bot.getZ()));
             if (desired.lengthSquared() > 0.0001) toward = desired.normalize();
         }
-        boolean approaching = distance > 2.65;
+        boolean approaching = distance > 2.65 || state.repositionSequence;
         boolean diagonalRetreat = state.movementMode == 5 || state.movementMode == 6;
         boolean backpedaling = (state.movementMode == 1 || diagonalRetreat)
             || (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
