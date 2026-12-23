@@ -24,6 +24,7 @@ public final class BotCommands {
                 .then(literal("spawn")
                     .then(argument("name", StringArgumentType.word())
                         .executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "default"))
+                        .then(literal("easy").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "easy")))
                         .then(literal("normal").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "normal")))
                         .then(literal("medium").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "medium")))
                         .then(literal("hard").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "hard")))
