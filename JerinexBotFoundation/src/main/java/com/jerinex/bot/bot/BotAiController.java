@@ -110,6 +110,10 @@ public final class BotAiController {
         int baitTicks;
         boolean critChainActive;
         long nextAggroRollTick;
+        boolean targetSwingWasActive;
+        boolean targetSwingCandidate;
+        float previousTargetCooldown;
+        long lastBotDamageTick;
         double aimOffsetX;
         double aimOffsetY;
         double aimOffsetZ;
@@ -193,6 +197,21 @@ public final class BotAiController {
                 state.antiStrafeRolled = false;
             }
             if (state.initialRangeTicks > 0) state.initialRangeTicks--;
+
+            boolean targetSwinging = target.handSwinging;
+            if (targetSwinging && !state.targetSwingWasActive
+                && state.previousTargetCooldown >= 0.85f && distance <= 3.0) {
+                state.targetSwingCandidate = true;
+            }
+            if (state.targetSwingCandidate && !targetSwinging) {
+                state.targetSwingCandidate = false;
+                if (serverTick - state.lastBotDamageTick > 2 && !state.critChainActive
+                    && RANDOM.nextFloat() < 0.50f) {
+                    state.critChainActive = true;
+                }
+            }
+            state.targetSwingWasActive = targetSwinging;
+            state.previousTargetCooldown = target.getAttackCooldownProgress(0.5f);
 
             if (state.panicRetreatActive) {
                 if (distance >= 6.0 || state.panicRetreatTicks-- <= 0) {
@@ -398,6 +417,7 @@ public final class BotAiController {
 
         if (botHealth < state.botHealth - 0.01f) {
             state.lastCombatTick = serverTick;
+            state.lastBotDamageTick = serverTick;
             String difficulty = BotManager.difficulty(bot.getName().getString());
             if (bot.isSneaking() && BotConfig.forBot(bot.getName().getString()).sneakHit
                 && RANDOM.nextFloat() < BotConfig.forBot(bot.getName().getString()).sneakHitPunishMissChance) {
@@ -731,7 +751,7 @@ public final class BotAiController {
     private static void updateMovement(ServerPlayerEntity bot, PlayerEntity target, State state, double distance) {
         String difficulty = BotManager.difficulty(bot.getName().getString());
         if ((difficulty.equals("medium") || difficulty.equals("hard")) && bot.getHealth() <= 8.0f
-            && distance <= 3.4 && distance > 1.65 && state.baitTicks <= 0
+            && distance <= 3.3 && distance > 1.65 && state.baitTicks <= 0
             && RANDOM.nextFloat() < 0.60f) {
             state.baitTicks = 18 + RANDOM.nextInt(17);
         }
