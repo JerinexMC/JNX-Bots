@@ -34,6 +34,7 @@ public final class BotManager {
     public static ServerPlayerEntity spawn(String name, ServerCommandSource source, String difficulty) throws Exception {
         String key = normalize(name);
         String normalizedDifficulty = difficulty == null ? "default" : difficulty.toLowerCase(Locale.ROOT);
+        if (normalizedDifficulty.equals("normal")) normalizedDifficulty = "easy";
         if (!java.util.Set.of("default", "easy", "normal", "medium", "hard").contains(normalizedDifficulty)) {
             throw new IllegalArgumentException("Difficulty must be easy, medium, or hard.");
         }
@@ -118,6 +119,17 @@ public final class BotManager {
 
     public static String difficulty(String name) {
         return DIFFICULTIES.getOrDefault(normalize(name), "default");
+    }
+
+    public static boolean setDifficulty(String name, String difficulty) {
+        String key = normalize(name);
+        if (!BOTS.containsKey(key)) return false;
+        String value = difficulty == null ? "" : difficulty.toLowerCase(Locale.ROOT);
+        if (value.equals("normal")) value = "easy";
+        if (!java.util.Set.of("default", "easy", "medium", "hard").contains(value)) return false;
+        DIFFICULTIES.put(key, value);
+        com.jerinex.bot.bot.BotAiController.resetBotState(name);
+        return true;
     }
 
     public static Collection<ServerPlayerEntity> all() {
