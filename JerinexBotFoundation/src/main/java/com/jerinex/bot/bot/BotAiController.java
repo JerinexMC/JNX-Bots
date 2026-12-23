@@ -124,6 +124,7 @@ public final class BotAiController {
     public static void clearTarget(String botName) {
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
+        SwordHealingController.clear(botName);
         stop(BotManager.get(botName));
     }
 
@@ -134,6 +135,7 @@ public final class BotAiController {
     public static void removeState(String botName) {
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
+        SwordHealingController.clear(botName);
     }
 
     public static void tick(MinecraftServer server) {
@@ -147,6 +149,7 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
+            SwordHealingController.ensureShield(bot);
             if (!SwordHealingController.isEating(bot.getName().getString())) equipBestSword(bot);
 
             PlayerEntity target = resolveTarget(bot, id);
@@ -1031,9 +1034,9 @@ public final class BotAiController {
 
     private static float missChance(ServerPlayerEntity bot, State state) {
         String difficulty = BotManager.difficulty(bot.getName().getString());
+        if (difficulty.equals("medium") && state.mediumSpecialMissPending) return 0.85f;
         if (state.lowHealthMissActive) return difficulty.equals("hard") ? 0.35f : 0.50f;
         if (difficulty.equals("medium")) {
-            if (state.mediumSpecialMissPending) return 0.85f;
             if (!state.mediumFirstHitReceived) return 0.65f;
             return 0.30f;
         }
