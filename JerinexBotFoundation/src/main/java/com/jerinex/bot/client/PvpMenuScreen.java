@@ -46,13 +46,14 @@ public final class PvpMenuScreen extends Screen {
             addToggle(x, y, "Sword Auto-Target", "sword-auto-target");
             addToggle(x, y + 28, "Sword Auto-Attack", "sword-auto-attack");
             addToggle(x, y + 56, "Auto Armor", "auto-armor");
+            addToggle(x, y + 84, "Target Other Bots", "target-bots");
             addDrawableChild(ButtonWidget.builder(rangeText(), b -> {
                 double next = BotConfig.get().swordAutoAttackRange >= 6.0 ? 2.0
                     : Math.round((BotConfig.get().swordAutoAttackRange + 0.5) * 10.0) / 10.0;
                 BotConfig.setSwordAutoAttackRange(next);
                 sync("bot pvp sword-range " + next);
                 b.setMessage(rangeText());
-            }).dimensions(x, y + 84, 210, 20).build());
+            }).dimensions(x, y + 112, 210, 20).build());
             addDrawableChild(ButtonWidget.builder(distanceText(), b -> {
                 double current = BotConfig.get().maxTargetDistance;
                 double next = current >= 128.0 ? 16.0 : current >= 64.0 ? 128.0 : current >= 48.0 ? 64.0
@@ -60,10 +61,10 @@ public final class PvpMenuScreen extends Screen {
                 BotConfig.setMaxTargetDistance(next);
                 sync("bot pvp target-distance " + next);
                 b.setMessage(distanceText());
-            }).dimensions(x, y + 112, 210, 20).build());
-            addToggle(x, y + 140, "Status Messages", "show-status-messages");
-            addToggle(x, y + 168, "Debug Logging", "debug-logging");
-            addToggle(x, y + 196, "Show Name Tags", "show-name-tags");
+            }).dimensions(x, y + 140, 210, 20).build());
+            addToggle(x, y + 168, "Status Messages", "show-status-messages");
+            addToggle(x, y + 196, "Debug Logging", "debug-logging");
+            addToggle(x, y + 224, "Show Name Tags", "show-name-tags");
             addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
                 client.setScreen(new PvpMenuScreen())).dimensions(x, height - 34, 100, 20).build());
             addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
