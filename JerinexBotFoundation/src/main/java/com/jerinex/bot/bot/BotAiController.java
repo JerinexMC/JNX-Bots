@@ -419,10 +419,23 @@ public final class BotAiController {
         state.previousTargetDistance = distance;
         if (BotConfig.get().jukes && state.jukeStep == 0 && state.movementTicks <= 0
             && serverTick >= state.nextJukeTick && distance >= 3.0
-            && ((state.hitsTaken.size() >= 2) || state.targetRetreatTicks >= 20)) {
+            && ((state.hitsTaken.size() >= 2) || state.targetRetreatTicks >= 20
+                || (distance >= 4.0 && RANDOM.nextFloat() < 0.035f))) {
             state.jukeStep = 1;
-            state.movementMode = RANDOM.nextBoolean() ? 7 : 8;
-            state.movementTicks = 4 + RANDOM.nextInt(4);
+            // A bait can start with a short backstep, a lateral feint, or a hard stop.
+            // It is allowed to happen outside immediate attack range; it should not
+            // turn into a permanent retreat because the sequence has a clear commit phase.
+            float baitRoll = RANDOM.nextFloat();
+            if (baitRoll < 0.28f) {
+                state.movementMode = 1;
+                state.movementTicks = 3 + RANDOM.nextInt(3);
+            } else if (baitRoll < 0.62f) {
+                state.movementMode = 4;
+                state.movementTicks = 2 + RANDOM.nextInt(3);
+            } else {
+                state.movementMode = RANDOM.nextBoolean() ? 7 : 8;
+                state.movementTicks = 4 + RANDOM.nextInt(4);
+            }
             state.targetRetreatTicks = 0;
             state.nextJukeTick = serverTick + 60;
         }
@@ -554,11 +567,15 @@ public final class BotAiController {
 
         if (state.jukeStep > 0 && (state.movementMode == 7 || state.movementMode == 8)) {
             int sign = state.movementMode == 7 ? -1 : 1;
-            horizontal = toward.multiply(0.035).add(side.multiply(sign * 0.25));
+            // At longer range, sell the bait with lateral movement and no forward
+            // pressure. Once the opponent closes, allow a small diagonal re-entry.
+            double forwardBait = distance > 4.0 ? 0.0 : 0.075;
+            horizontal = toward.multiply(forwardBait).add(side.multiply(sign * 0.25));
             bot.setSprinting(false);
         } else if (state.jukeStep > 0 && state.movementMode == 9) {
-            horizontal = toward.multiply(0.29);
-            bot.setSprinting(true);
+            // Fake approach: deliberately slower than a real commit, especially at range.
+            horizontal = toward.multiply(distance > 4.0 ? 0.12 : 0.22);
+            bot.setSprinting(false);
         } else if (backpedaling) {
             horizontal = toward.multiply(diagonalRetreat ? -0.21 : -0.18);
             if (diagonalRetreat) {
