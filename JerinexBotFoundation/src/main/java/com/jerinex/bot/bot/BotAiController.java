@@ -253,9 +253,13 @@ public final class BotAiController {
                 && !hasExternalPriorityAction(bot) && !state.closeMissRolled) {
                 float missChance = missChance(bot, state);
                 state.closeMissRolled = true;
+                state.closeMissCooldown = 3;
+                if (BotManager.difficulty(bot.getName().getString()).equals("medium")
+                    && state.mediumSpecialMissPending) {
+                    state.mediumSpecialMissPending = false;
+                }
                 if (RANDOM.nextFloat() < missChance) {
                     state.closeAimMissTicks = 2;
-                    state.closeMissCooldown = 3;
                     state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
                         * (38.0f + RANDOM.nextFloat() * 28.0f);
                     state.closeMissPitch = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
