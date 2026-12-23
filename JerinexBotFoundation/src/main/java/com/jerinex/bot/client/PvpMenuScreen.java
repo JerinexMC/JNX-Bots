@@ -58,6 +58,9 @@ public final class PvpMenuScreen extends Screen {
             addBackawayDuration(right, top + 175);
             addToggle(left, top + 150, "Falling Sprint Hit Tech", "falling-sprint-hit-tech");
             addToggle(left, top + 175, "Disengaging", "disengaging");
+            addToggle(left, top + 200, "Backstab", "backstab");
+            addToggle(left, top + 225, "Sneakhit", "sneak-hit");
+            addToggle(left, top + 250, "Strafing Aim Miss", "strafing-aim-miss");
             addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
                 client.setScreen(new PvpMenuScreen())).dimensions(width / 2 - 105, height - 34, 100, 20).build());
             addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
@@ -141,7 +144,7 @@ public final class PvpMenuScreen extends Screen {
             renderBackground(context, mouseX, mouseY, delta);
             context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 22, 0xFFFFFF);
             context.drawCenteredTextWithShadow(textRenderer,
-                Text.literal("Tap duration buttons cycle from 1 to 5 ticks"), width / 2, 36, 0xAAAAAA);
+                Text.literal("Tap durations cycle from 1 to 5 ticks"), width / 2, 36, 0xAAAAAA);
             super.render(context, mouseX, mouseY, delta);
         }
         @Override public boolean shouldPause() { return false; }
