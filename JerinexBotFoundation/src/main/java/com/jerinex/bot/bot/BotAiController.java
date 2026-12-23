@@ -82,6 +82,10 @@ public final class BotAiController {
         int sneakhitTicks;
         boolean sneakNextAttack;
         int aimDisabledTicks;
+        boolean closeMissRolled;
+        boolean antiStrafeRolled;
+        int initialRangeTicks;
+        int positioningSideSign = RANDOM.nextBoolean() ? -1 : 1;
         int uppercutHitsCount;
         int uppercutHitsRequired = 3 + RANDOM.nextInt(5);
         boolean uppercutAwaitingNextHit;
@@ -150,6 +154,7 @@ public final class BotAiController {
             if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
             if (state.closeMissCooldown > 0) state.closeMissCooldown--;
             if (state.aimDisabledTicks > 0) state.aimDisabledTicks--;
+            if (cooldownResetPlaceholder()) { }
             BotConfig currentProfile = BotConfig.forBot(bot.getName().getString());
             if (state.fallingTechLandingPending && bot.isOnGround()) {
                 state.fallingTechLandingPending = false;
@@ -167,13 +172,19 @@ public final class BotAiController {
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             float cooldown = bot.getAttackCooldownProgress(0.5f);
-            if (distance <= 2.0 && cooldown >= 0.96f) {
+            if (cooldown < 0.90f) {
+                state.closeMissRolled = false;
+                state.antiStrafeRolled = false;
+            }
+            if (state.initialRangeTicks > 0) state.initialRangeTicks--;
+            if (distance <= 2.0 && cooldown >= 0.96f && !state.closeMissRolled) {
                 float missChance = switch (BotManager.difficulty(bot.getName().getString())) {
                     case "hard" -> 0.10f;
                     case "medium" -> 0.25f;
                     case "normal", "easy", "default" -> 0.50f;
                     default -> 0.50f;
                 };
+                state.closeMissRolled = true;
                 if (RANDOM.nextFloat() < missChance) {
                     state.closeAimMissTicks = 1;
                     state.closeMissCooldown = 0;
@@ -186,9 +197,12 @@ public final class BotAiController {
             Vec3d targetVelocity = target.getVelocity();
             Vec3d toBot = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
             if (toBot.lengthSquared() > 0.0001 && cooldown >= 0.96f && distance <= 4.0
-                && BotConfig.forBot(bot.getName().getString()).strafingAimMiss) {
+                && !state.antiStrafeRolled && BotConfig.forBot(bot.getName().getString()).strafingAimMiss) {
                 Vec3d direction = toBot.normalize();
                 Vec3d lateral = new Vec3d(-direction.z, 0.0, direction.x);
+                if (Math.abs(targetVelocity.dotProduct(lateral)) > 0.075) {
+                    state.antiStrafeRolled = true;
+                }
                 if (Math.abs(targetVelocity.dotProduct(lateral)) > 0.075 && RANDOM.nextFloat() < 0.25f) {
                     state.aimDisabledTicks = BotConfig.forBot(bot.getName().getString()).aimDisableDuration;
                 }
@@ -431,10 +445,6 @@ public final class BotAiController {
                 state.sneakNextAttack = RANDOM.nextFloat() < config.sneakHitFollowupChance;
                 bot.setSneaking(true);
             }
-            if (state.uppercutAwaitingNextHit && !state.uppercutInterrupted) {
-                state.uppercutAwaitingNextHit = false;
-                state.uppercutReady = true;
-            }
             if (state.wasSprintFallingAttack) {
                 state.fallingTechLandingPending = true;
                 state.wasSprintFallingAttack = false;
@@ -505,6 +515,7 @@ public final class BotAiController {
             && (state.firstEncounter || serverTick - state.lastCombatTick >= 100)) {
             state.encounterActive = true;
             state.encounterTick = serverTick;
+            state.initialRangeTicks = 20;
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.get().hitSelect;
             state.hitSelectTicks = 40; // about two seconds
@@ -522,6 +533,7 @@ public final class BotAiController {
                     state.positioningForSideHit = false;
                     state.positioningTicks = 0;
                     state.repositionSequence = true;
+                    state.positioningSideSign = RANDOM.nextBoolean() ? -1 : 1;
                     state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
                     state.movementTicks = 12;
                 } else if (profile.sideHits && distance <= 4.0) {
@@ -529,6 +541,7 @@ public final class BotAiController {
                     state.positioningForBackstab = false;
                     state.positioningTicks = 0;
                     state.repositionSequence = true;
+                    state.positioningSideSign = RANDOM.nextBoolean() ? -1 : 1;
                     state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
                     state.movementTicks = 10;
                 }
@@ -548,7 +561,7 @@ public final class BotAiController {
             else state.hitSelectRangeTicks = 0;
             // Keep the select window active as the opponent closes; a received hit
             // releases a counter immediately, otherwise this short window expires.
-            if (state.hitSelectTicks-- <= 0 || (state.hitSelectRangeTicks == 0 && state.hitSelectTicks < 38)) {
+            if (state.hitSelectTicks-- <= 0 || state.hitSelectRangeTicks >= 40) {
                 state.hitSelect = false;
                 state.hitSelectRangeTicks = 0;
             }
@@ -712,7 +725,7 @@ public final class BotAiController {
             if (state.positioningForSideHit) {
                 Vec3d targetSide = new Vec3d(-targetForward.z, 0.0, targetForward.x);
                 desiredPoint = new Vec3d(target.getX(), 0.0, target.getZ())
-                    .add(targetSide.multiply(RANDOM.nextBoolean() ? 0.85 : -0.85));
+                    .add(targetSide.multiply(state.positioningSideSign * 0.85));
             } else {
                 desiredPoint = new Vec3d(target.getX(), 0.0, target.getZ()).add(targetForward.multiply(-0.85));
             }
