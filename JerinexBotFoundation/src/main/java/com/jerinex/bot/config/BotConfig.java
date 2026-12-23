@@ -11,6 +11,7 @@ public final class BotConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("jerinexbot.json");
     private static BotConfig INSTANCE = new BotConfig();
+    private static final java.util.Map<String, BotConfig> PRESETS = new java.util.concurrent.ConcurrentHashMap<>();
 
     public boolean showStatusMessages = true;
     public boolean debugLogging = false;
@@ -70,6 +71,10 @@ public final class BotConfig {
     public static BotConfig forBot(String botName) {
         String difficulty = com.jerinex.bot.bot.BotManager.difficulty(botName);
         if (difficulty == null || difficulty.equals("default")) return INSTANCE;
+        return PRESETS.computeIfAbsent(difficulty, BotConfig::createPreset);
+    }
+
+    private static BotConfig createPreset(String difficulty) {
         BotConfig profile = GSON.fromJson(GSON.toJson(INSTANCE), BotConfig.class);
         switch (difficulty) {
             case "easy" -> {
@@ -127,12 +132,14 @@ public final class BotConfig {
         String normalized = mode.toUpperCase(java.util.Locale.ROOT);
         if (!normalized.equals("SMART") && !normalized.equals("RANDOM") && !normalized.equals("ALWAYS")) return;
         INSTANCE.jumpResetMode = normalized;
+        PRESETS.clear();
         save();
     }
 
     public static void setBackawayRange(int min, int max) {
         INSTANCE.backawayMinTicks = Math.max(1, Math.min(20, min));
         INSTANCE.backawayMaxTicks = Math.max(INSTANCE.backawayMinTicks, Math.min(30, max));
+        PRESETS.clear();
         save();
     }
 
@@ -217,6 +224,7 @@ public final class BotConfig {
             case "strafing-aim-miss" -> INSTANCE.strafingAimMiss = !INSTANCE.strafingAimMiss;
             default -> { return false; }
         }
+        PRESETS.clear();
         save();
         return true;
     }
