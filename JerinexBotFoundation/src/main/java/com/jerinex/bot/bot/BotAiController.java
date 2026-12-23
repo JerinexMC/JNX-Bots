@@ -251,11 +251,9 @@ public final class BotAiController {
                 state.closeMissRolled = true;
                 state.closeMissCooldown = 3;
                 if (RANDOM.nextFloat() < missChance) {
-                    state.closeAimMissTicks = 2;
-                    state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
-                        * (38.0f + RANDOM.nextFloat() * 28.0f);
-                    state.closeMissPitch = (RANDOM.nextBoolean() ? 1.0f : -1.0f)
-                        * (12.0f + RANDOM.nextFloat() * 14.0f);
+                    state.closeAimMissTicks = 1;
+                    state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f) * (5.0f + RANDOM.nextFloat() * 4.0f);
+                    state.closeMissPitch = (RANDOM.nextBoolean() ? 1.0f : -1.0f) * (1.0f + RANDOM.nextFloat() * 2.0f);
                 }
             }
             Vec3d targetVelocity = target.getVelocity();
@@ -267,9 +265,7 @@ public final class BotAiController {
                 if (Math.abs(targetVelocity.dotProduct(lateral)) > 0.075) {
                     state.antiStrafeRolled = true;
                 }
-                if (Math.abs(targetVelocity.dotProduct(lateral)) > 0.075 && RANDOM.nextFloat() < 0.25f) {
-                    state.aimDisabledTicks = BotConfig.forBot(bot.getName().getString()).aimDisableDuration;
-                }
+                // Removed the extra random aim-disable roll; it stacked with ordinary misses.
             }
             aimAt(bot, target, state, distance);
             boolean visible = bot.canSee(target);
@@ -349,14 +345,12 @@ public final class BotAiController {
 
             boolean pCritFalling = !pCritEnabled || !state.pCritGate
                 || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
-            boolean hitSelectReleased = !state.hitSelect || state.hitSelectCounterHit;
+            boolean hitSelectReleased = true;
             boolean mayAttack = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
-                && state.openingDelay <= 0 && pCritFalling
+                && state.openingDelay <= 0 && (pCritFalling || serverTick - state.lastBotDamageTick >= 8)
                 && distance <= attackRange && visible && facing
-                && cooldown >= (state.critJumpPending ? 0.90f : 0.96f)
-                && (!state.critJumpPending || fallingCrit)
-                && (!state.critChainActive || fallingCrit)
+                && cooldown >= 0.90f
                 && (state.baitTicks <= 0 || distance <= 1.65);
 
             if (mayAttack) {
@@ -422,14 +416,7 @@ public final class BotAiController {
             state.lastBotDamageTick = serverTick;
             if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&RANDOM.nextFloat()<0.35f){state.aimDisabledTicks=Math.max(state.aimDisabledTicks,7);state.attackDisabledTicks=Math.max(state.attackDisabledTicks,7);}
             String difficulty = BotManager.difficulty(bot.getName().getString());
-            if (bot.isSneaking() && BotConfig.forBot(bot.getName().getString()).sneakHit
-                && RANDOM.nextFloat() < BotConfig.forBot(bot.getName().getString()).sneakHitPunishMissChance) {
-                // Being hit during a sneak window can spoil the next attack's aim.
-                state.closeAimMissTicks = 3;
-                state.closeMissCooldown = Math.max(state.closeMissCooldown, 6);
-                state.closeMissYaw = (RANDOM.nextBoolean() ? 1.0f : -1.0f) * 32.0f;
-                state.closeMissPitch = (RANDOM.nextBoolean() ? 1.0f : -1.0f) * 12.0f;
-            }
+            // No extra forced miss is applied when the bot is hit during a sneak window.
             if (state.positioningForBackstab || state.positioningForSideHit) {
                 state.positioningForBackstab = false;
                 state.positioningForSideHit = false;
@@ -455,10 +442,7 @@ public final class BotAiController {
 
             state.comboTakenCount = state.hitsTaken.size();
             state.successfulHitsInCombo = 0;
-            if (BotManager.difficulty(bot.getName().getString()).equals("medium")
-                && state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.45f) {
-                state.comboWhiff = 1;
-            }
+            // Removed extra combo whiffs; the central miss roll is the only miss source.
             if (state.hitsTaken.size() >= 2 && RANDOM.nextFloat() < 0.65f) state.preferredStrafeSign *= -1;
 
             // A heavy trade triggers a committed diagonal retreat, not a straight-line run.
@@ -517,7 +501,7 @@ public final class BotAiController {
                 // of backing straight away for two full seconds.
                 state.movementMode = RANDOM.nextBoolean() ? 5 : 6;
                 state.movementTicks = 8 + RANDOM.nextInt(5);
-                state.comboWhiff = 1;
+                // No forced whiff during disengage.
                 state.hitsSinceSideHit = 0;
             }
             if (state.hitSelect) {
@@ -602,14 +586,14 @@ public final class BotAiController {
         while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
             state.hitsTaken.removeFirst();
         }
-        if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&!state.mediumRetreatTriggered&&distance>=4.0&&distance<=10.0){state.mediumRetreatTriggered=true;state.openingDelay=Math.max(state.openingDelay,10);state.mediumRetreatMisses=RANDOM.nextBoolean()?2:0;}
+        if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&!state.mediumRetreatTriggered&&distance>=4.0&&distance<=10.0){state.mediumRetreatTriggered=true;state.openingDelay=Math.max(state.openingDelay,10);state.mediumRetreatMisses=0;}
         if (!state.encounterActive
             && distance >= BotConfig.forBot(bot.getName().getString()).firstEncounterRangeMin
             && distance <= BotConfig.forBot(bot.getName().getString()).firstEncounterRangeMax
             && (state.firstEncounter || serverTick - state.lastCombatTick >= 100)) {
             state.encounterActive = true;
             state.encounterTick = serverTick;
-            if(state.mediumRetreatMisses>0){state.comboWhiff=Math.max(state.comboWhiff,state.mediumRetreatMisses);state.mediumRetreatMisses=0;}state.mediumRetreatTriggered=false;
+            state.mediumRetreatMisses=0;state.mediumRetreatTriggered=false;
             state.initialRangeTicks = 20;
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.forBot(bot.getName().getString()).hitSelect && RANDOM.nextFloat() < 0.45f;
@@ -843,7 +827,13 @@ public final class BotAiController {
         toward = toward.normalize();
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
         Vec3d horizontal = Vec3d.ZERO;
-        if (state.repositionSequence && distance <= 4.5) {
+        if (closeCommit && BotConfig.forBot(bot.getName().getString()).backstab) {
+            double targetYaw = Math.toRadians(target.getYaw());
+            Vec3d targetForward = new Vec3d(-Math.sin(targetYaw), 0.0, Math.cos(targetYaw));
+            Vec3d behind = new Vec3d(target.getX(), 0.0, target.getZ()).add(targetForward.multiply(-0.75));
+            Vec3d desired = behind.subtract(new Vec3d(bot.getX(), 0.0, bot.getZ()));
+            if (desired.lengthSquared() > 0.0001) toward = desired.normalize();
+        } else if (state.repositionSequence && distance <= 4.5) {
             double targetYaw = Math.toRadians(target.getYaw());
             Vec3d targetForward = new Vec3d(-Math.sin(targetYaw), 0.0, Math.cos(targetYaw));
             Vec3d desiredPoint;
@@ -857,7 +847,8 @@ public final class BotAiController {
             Vec3d desired = desiredPoint.subtract(new Vec3d(bot.getX(), 0.0, bot.getZ()));
             if (desired.lengthSquared() > 0.0001) toward = desired.normalize();
         }
-        boolean approaching = distance > 2.65 || state.repositionSequence;
+        boolean closeCommit = distance <= 2.0;
+        boolean approaching = distance > 1.35 || state.repositionSequence;
         boolean diagonalRetreat = state.movementMode == 5 || state.movementMode == 6;
         boolean backpedaling = (state.movementMode == 1 || diagonalRetreat)
             || (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
@@ -906,8 +897,8 @@ public final class BotAiController {
                 horizontal = horizontal.add(side.multiply(sign * 0.19));
             }
             bot.setSprinting(true);
-        } else if (approaching) {
-            horizontal = toward.multiply(bot.isOnGround() ? 0.28 : 0.25);
+        } else if (approaching || closeCommit) {
+            horizontal = toward.multiply(bot.isOnGround() ? (closeCommit ? 0.30 : 0.28) : 0.25);
             bot.setSprinting(true);
         } else {
             bot.setSprinting(false);
@@ -917,8 +908,8 @@ public final class BotAiController {
             horizontal = state.strafeNeutralTicks > 0 ? toward.multiply(0.20)
                 : toward.multiply(0.20).add(side.multiply(state.neutralStrafeSign * 0.20));
         }
-        if (state.movementMode == 4) {
-            // W-tap is an immediate stop, even during the short post-hit movement pause.
+        if (state.movementMode == 4 && !closeCommit) {
+            // W-tap stops movement except at point-blank range, where pressure continues.
             horizontal = Vec3d.ZERO;
         } else if (state.groundHitPause <= 0) {
             if (state.strafeNeutralTicks > 0) {
@@ -1059,9 +1050,9 @@ public final class BotAiController {
 
     private static float missChance(ServerPlayerEntity bot, State state) {
         String difficulty = BotManager.difficulty(bot.getName().getString());
-        if (difficulty.equals("hard")) return 0.10f;
-        if (difficulty.equals("medium")) return state.lowHealthMissActive ? 0.30f : 0.25f;
-        return 0.50f;
+        if (difficulty.equals("hard")) return 0.05f;
+        if (difficulty.equals("medium")) return 0.10f;
+        return 0.20f;
     }
 
     private static void runPanicRetreat(ServerPlayerEntity bot, LivingEntity target) {
