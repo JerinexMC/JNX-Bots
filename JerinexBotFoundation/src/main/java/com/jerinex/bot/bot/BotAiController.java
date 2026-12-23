@@ -154,7 +154,6 @@ public final class BotAiController {
             if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
             if (state.closeMissCooldown > 0) state.closeMissCooldown--;
             if (state.aimDisabledTicks > 0) state.aimDisabledTicks--;
-            if (cooldownResetPlaceholder()) { }
             BotConfig currentProfile = BotConfig.forBot(bot.getName().getString());
             if (state.fallingTechLandingPending && bot.isOnGround()) {
                 state.fallingTechLandingPending = false;
