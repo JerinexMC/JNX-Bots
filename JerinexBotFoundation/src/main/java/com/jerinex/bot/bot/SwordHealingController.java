@@ -145,6 +145,7 @@ public final class SwordHealingController {
     }
 
     private static boolean startEating(ServerPlayerEntity bot, EatState state) {
+        ensureShieldOffhand(bot);
         int foodSlot = bestFoodSlot(bot);
         if (foodSlot < 0 && isFood(bot.getOffHandStack())) {
             int selected = bot.getInventory().getSelectedSlot();
@@ -168,7 +169,7 @@ public final class SwordHealingController {
 
     private static int bestFoodSlot(ServerPlayerEntity bot) {
         int golden = -1, steak = -1, other = -1;
-        for (int slot = 0; slot < 9; slot++) {
+        for (int slot = 0; slot < 36; slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (!isFood(stack)) continue;
             String id = Registries.ITEM.getId(stack.getItem()).getPath();
@@ -179,7 +180,16 @@ public final class SwordHealingController {
             if (id.equals("cooked_beef")) steak = slot;
             else if (other < 0) other = slot;
         }
-        return golden >= 0 ? golden : steak >= 0 ? steak : other;
+        int found = golden >= 0 ? golden : steak >= 0 ? steak : other;
+        if (found >= 9) {
+            int selected = bot.getInventory().getSelectedSlot();
+            ItemStack held = bot.getInventory().getStack(selected).copy();
+            ItemStack food = bot.getInventory().getStack(found).copy();
+            bot.getInventory().setStack(selected, food);
+            bot.getInventory().setStack(found, held);
+            return selected;
+        }
+        return found;
     }
 
     private static void ensureShieldOffhand(ServerPlayerEntity bot) {
@@ -207,7 +217,7 @@ public final class SwordHealingController {
 
     private static void equipSword(ServerPlayerEntity bot) {
         int bestSlot = -1, bestScore = -1;
-        for (int slot = 0; slot < 9; slot++) {
+        for (int slot = 0; slot < 36; slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (stack.isEmpty()) continue;
             String id = Registries.ITEM.getId(stack.getItem()).getPath();
@@ -217,6 +227,14 @@ public final class SwordHealingController {
                 : id.startsWith("golden_") ? 2 : id.startsWith("wooden_") ? 1 : 0;
             int score = material * 1000 + (stack.isDamageable() ? stack.getMaxDamage() - stack.getDamage() : 0);
             if (score > bestScore) { bestScore = score; bestSlot = slot; }
+        }
+        if (bestSlot >= 9) {
+            int selected = bot.getInventory().getSelectedSlot();
+            ItemStack held = bot.getInventory().getStack(selected).copy();
+            ItemStack sword = bot.getInventory().getStack(bestSlot).copy();
+            bot.getInventory().setStack(selected, sword);
+            bot.getInventory().setStack(bestSlot, held);
+            bestSlot = selected;
         }
         if (bestSlot >= 0) bot.getInventory().setSelectedSlot(bestSlot);
     }
