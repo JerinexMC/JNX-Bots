@@ -161,6 +161,14 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             REVENGE_TARGETS.put(id, attacker.getUuid());
             TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after taking damage.
+            if (attacker instanceof PlayerEntity && BotManager.difficulty(bot.getName().getString()).equals("medium")) {
+                State state = STATES.get(id);
+                if (state != null && ++state.mediumHitsSinceAimDrop >= state.mediumAimDropAfter) {
+                    state.aimDisabledTicks = Math.max(state.aimDisabledTicks, 6);
+                    state.mediumHitsSinceAimDrop = 0;
+                    state.mediumAimDropAfter = 2 + RANDOM.nextInt(3);
+                }
+            }
         }
     }
 
@@ -535,14 +543,6 @@ public final class BotAiController {
             state.lastCombatTick = serverTick;
             state.lastBotDamageTick = serverTick;
             String difficulty = BotManager.difficulty(bot.getName().getString());
-            if (difficulty.equals("medium") && target instanceof PlayerEntity) {
-                state.mediumHitsSinceAimDrop++;
-                if (state.mediumHitsSinceAimDrop >= state.mediumAimDropAfter) {
-                    state.aimDisabledTicks = Math.max(state.aimDisabledTicks, 6);
-                    state.mediumHitsSinceAimDrop = 0;
-                    state.mediumAimDropAfter = 2 + RANDOM.nextInt(3);
-                }
-            }
             // During the opening of an encounter, an opponent's hit from 2.7-3.0
             // blocks away can make Easy/Medium deliberately whiff their next attack.
             double incomingHitDistance = Math.sqrt(bot.squaredDistanceTo(target));
