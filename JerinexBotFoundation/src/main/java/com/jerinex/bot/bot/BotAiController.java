@@ -323,7 +323,7 @@ public final class BotAiController {
             double attackRange = botConfig.swordAutoAttackRange;
             if (difficulty.equals("medium")) {
                 attackRange = state.mediumRolledRange;
-                if (state.comboTakenCount >= 2) attackRange = 2.8;
+                if (state.comboTakenCount >= 2) attackRange = 2.6;
             } else if (!state.hitsTaken.isEmpty() && difficulty.equals("hard")) {
                 attackRange = 2.8;
             } else if (state.initialRangeTicks > 0 && (difficulty.equals("medium") || difficulty.equals("hard"))) {
