@@ -160,8 +160,13 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             REVENGE_TARGETS.put(id, attacker.getUuid());
             TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after taking damage.
+            State state = STATES.get(id);
+            if (state != null && state.botShielding && hasAxeOrMace(attacker)) {
+                bot.clearActiveItem();
+                state.botShielding = false;
+                state.botShieldLockTicks = 0;
+            }
             if (attacker instanceof PlayerEntity && BotManager.difficulty(bot.getName().getString()).equals("medium")) {
-                State state = STATES.get(id);
                 if (state != null && ++state.mediumHitsSinceAimDrop >= state.mediumAimDropAfter) {
                     state.aimDisabledTicks = Math.max(state.aimDisabledTicks, 6);
                     state.mediumHitsSinceAimDrop = 0;
@@ -795,7 +800,6 @@ public final class BotAiController {
         }
 
         if (targetHealth < state.targetHealth - 0.01f) {
-            state.successfulHitsInCombo++;
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
