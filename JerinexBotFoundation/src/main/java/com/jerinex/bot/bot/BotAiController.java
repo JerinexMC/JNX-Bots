@@ -111,6 +111,8 @@ public final class BotAiController {
         int copycatObservedSwings;
         int copycatObservedMisses;
         int copycatAttackPause;
+        int copycatFlickTicks;
+        float copycatFlickDirection = 1.0f;
         boolean closeMissRolled;
         boolean antiStrafeRolled;
         int initialRangeTicks;
@@ -215,9 +217,6 @@ public final class BotAiController {
             }
 
             updateCombatSignals(bot, target, state);
-            if (BotManager.isCopycat(bot.getName().getString())) {
-                observeCopycat(bot, target, state, distance);
-            }
 
             if (state.copycatAttackPause > 0) state.copycatAttackPause--;
             if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
@@ -242,6 +241,9 @@ public final class BotAiController {
             }
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
+            if (BotManager.isCopycat(bot.getName().getString())) {
+                observeCopycat(bot, target, state, distance);
+            }
             float cooldown = bot.getAttackCooldownProgress(0.5f);
             if (cooldown < 0.90f || state.closeMissCooldown <= 0) {
                 state.closeMissRolled = false;
@@ -456,8 +458,13 @@ public final class BotAiController {
     private static void observeCopycat(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
         if (!(target instanceof PlayerEntity player)) return;
 
-        float yawDelta = Math.abs(MathHelper.wrapDegrees(player.getYaw() - state.copycatLastYaw));
+        float signedYawDelta = MathHelper.wrapDegrees(player.getYaw() - state.copycatLastYaw);
+        float yawDelta = Math.abs(signedYawDelta);
         if (state.copycatYawInitialized) {
+            if (yawDelta >= 75.0f) {
+                state.copycatFlickTicks = 2 + RANDOM.nextInt(3);
+                state.copycatFlickDirection = signedYawDelta < 0.0f ? -1.0f : 1.0f;
+            }
             float sample = MathHelper.clamp(yawDelta, 4.0f, 32.0f);
             state.copycatObservedTurnRate = state.copycatObservedTurnRate * 0.80f + sample * 0.20f;
         }
@@ -531,7 +538,7 @@ public final class BotAiController {
             if (difficulty.equals("medium") && target instanceof PlayerEntity) {
                 state.mediumHitsSinceAimDrop++;
                 if (state.mediumHitsSinceAimDrop >= state.mediumAimDropAfter) {
-                    state.aimDisabledTicks = Math.max(state.aimDisabledTicks, 5);
+                    state.aimDisabledTicks = Math.max(state.aimDisabledTicks, 6);
                     state.mediumHitsSinceAimDrop = 0;
                     state.mediumAimDropAfter = 2 + RANDOM.nextInt(3);
                 }
@@ -1080,8 +1087,13 @@ public final class BotAiController {
         // Sprint only on the bot while grounded; falling-sprint technique can preserve it in air.
         // Sprint on every grounded movement tick, including while a crit jump is pending.
         // The attack loop above is responsible for the brief falling-only release window.
-        bot.setSprinting(bot.isOnGround()
-            || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
+        if (BotManager.isCopycat(bot.getName().getString()) && target instanceof PlayerEntity player) {
+            bot.setSprinting(player.isSprinting());
+            if (state.sneakhitTicks <= 0) bot.setSneaking(player.isSneaking());
+        } else {
+            bot.setSprinting(bot.isOnGround()
+                || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
+        }
     }
 
     private static void equipBestArmor(ServerPlayerEntity bot) {
@@ -1264,6 +1276,10 @@ public final class BotAiController {
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
         float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        if (BotManager.isCopycat(bot.getName().getString()) && state.copycatFlickTicks > 0) {
+            yaw += state.copycatFlickDirection * 70.0f;
+            state.copycatFlickTicks--;
+        }
         if (state.closeAimMissTicks > 0) {
             yaw += state.closeMissYaw;
             pitch += state.closeMissPitch;
