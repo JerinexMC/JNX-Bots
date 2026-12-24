@@ -213,6 +213,10 @@ public final class BotAiController {
             }
 
             updateCombatSignals(bot, target, state);
+            while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
+                state.hitsTaken.removeFirst();
+            }
+            state.comboTakenCount = state.hitsTaken.size();
 
             if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
             if (state.closeMissCooldown > 0) state.closeMissCooldown--;
