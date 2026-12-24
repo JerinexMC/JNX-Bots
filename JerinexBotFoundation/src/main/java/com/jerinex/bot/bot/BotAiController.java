@@ -443,6 +443,17 @@ public final class BotAiController {
             state.lastBotDamageTick = serverTick;
             if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&RANDOM.nextFloat()<0.10f){state.aimDisabledTicks=Math.max(state.aimDisabledTicks,3);state.attackDisabledTicks=Math.max(state.attackDisabledTicks,3);}
             String difficulty = BotManager.difficulty(bot.getName().getString());
+            // During the opening of an encounter, an opponent's hit from 2.7-3.0
+            // blocks away can make Easy/Medium deliberately whiff their next attack.
+            double incomingHitDistance = Math.sqrt(bot.squaredDistanceTo(target));
+            boolean openingEncounter = state.encounterActive
+                && serverTick - state.encounterTick <= 80;
+            if ((difficulty.equals("easy") || difficulty.equals("medium"))
+                && openingEncounter
+                && incomingHitDistance >= 2.7 && incomingHitDistance <= 3.0
+                && RANDOM.nextFloat() < 0.85f) {
+                state.comboWhiff = Math.max(state.comboWhiff, 1);
+            }
             // No extra forced miss is applied when the bot is hit during a sneak window.
             if (state.positioningForBackstab || state.positioningForSideHit) {
                 state.positioningForBackstab = false;
