@@ -95,6 +95,22 @@ public final class BotAiController {
         int obstacleJumpCooldown;
         int mediumRetreatMisses;
         boolean mediumRetreatTriggered;
+        int mediumHitsSinceAimDrop;
+        int mediumAimDropAfter = 2 + RANDOM.nextInt(3);
+        boolean forwardReachCondition;
+        boolean forwardShortReach;
+        boolean copycatYawInitialized;
+        float copycatLastYaw;
+        float copycatObservedTurnRate = 15.0f;
+        int copycatStrafeSign;
+        boolean copycatRetreating;
+        boolean copycatLastSwing;
+        long copycatLastSwingTick;
+        long copycatPendingSwingTick = -1;
+        float copycatPendingSwingHealth;
+        int copycatObservedSwings;
+        int copycatObservedMisses;
+        int copycatAttackPause;
         boolean closeMissRolled;
         boolean antiStrafeRolled;
         int initialRangeTicks;
@@ -199,7 +215,11 @@ public final class BotAiController {
             }
 
             updateCombatSignals(bot, target, state);
+            if (BotManager.isCopycat(bot.getName().getString())) {
+                observeCopycat(bot, target, state, distance);
+            }
 
+            if (state.copycatAttackPause > 0) state.copycatAttackPause--;
             if (state.closeAimMissTicks > 0) state.closeAimMissTicks--;
             if (state.closeMissCooldown > 0) state.closeMissCooldown--;
             if (state.aimDisabledTicks > 0) state.aimDisabledTicks--;
@@ -315,6 +335,20 @@ public final class BotAiController {
             if (difficulty.equals("medium") && state.mediumShortOpening && state.successfulHitsInCombo == 0) {
                 attackRange = 2.0;
             }
+            Vec3d towardOpponent = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+            Vec3d horizontalVelocity = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
+            boolean movingForwardAtCloseRange = distance <= 3.2
+                && towardOpponent.lengthSquared() > 0.0001
+                && horizontalVelocity.dotProduct(towardOpponent.normalize()) > 0.015;
+            if (movingForwardAtCloseRange && !state.forwardReachCondition) {
+                state.forwardShortReach = RANDOM.nextFloat() < 0.50f;
+            } else if (!movingForwardAtCloseRange) {
+                state.forwardShortReach = false;
+            }
+            state.forwardReachCondition = movingForwardAtCloseRange;
+            if (state.forwardReachCondition && state.forwardShortReach) {
+                attackRange = 2.2;
+            }
             boolean pCritEnabled = botConfig.pCrit;
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
                 state.pCritWasAirborne = false;
@@ -381,9 +415,15 @@ public final class BotAiController {
                 && (state.baitTicks <= 0 || distance <= 1.65);
 
             if (mayAttack) {
-                if (state.comboWhiff > 0) {
+                if (state.copycatAttackPause > 0) {
+                    bot.swingHand(Hand.MAIN_HAND);
+                } else if (state.comboWhiff > 0) {
                     state.comboWhiff--;
                     bot.swingHand(Hand.MAIN_HAND); // deliberate visual whiff: swing without applying damage
+                } else if (BotManager.isCopycat(bot.getName().getString())
+                    && state.copycatObservedSwings >= 3
+                    && RANDOM.nextFloat() < (float)state.copycatObservedMisses / (float)state.copycatObservedSwings) {
+                    bot.swingHand(Hand.MAIN_HAND);
                 } else {
                     // Grounded attacks keep sprint for sprint-hit knockback.
                     // Only falling attacks in the ready window release sprint for crits.
@@ -411,6 +451,52 @@ public final class BotAiController {
 
             if (state.openingDelay > 0) state.openingDelay--;
         }
+    }
+
+    private static void observeCopycat(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        if (!(target instanceof PlayerEntity player)) return;
+
+        float yawDelta = Math.abs(MathHelper.wrapDegrees(player.getYaw() - state.copycatLastYaw));
+        if (state.copycatYawInitialized) {
+            float sample = MathHelper.clamp(yawDelta, 4.0f, 32.0f);
+            state.copycatObservedTurnRate = state.copycatObservedTurnRate * 0.80f + sample * 0.20f;
+        }
+        state.copycatLastYaw = player.getYaw();
+        state.copycatYawInitialized = true;
+
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        if (toward.lengthSquared() > 0.0001) {
+            Vec3d side = new Vec3d(-toward.normalize().z, 0.0, toward.normalize().x);
+            double lateral = player.getVelocity().dotProduct(side);
+            if (Math.abs(lateral) > 0.025) state.copycatStrafeSign = lateral < 0.0 ? -1 : 1;
+            state.copycatRetreating = player.getVelocity().dotProduct(toward.normalize()) > 0.035;
+        }
+
+        boolean swinging = player.handSwinging;
+        if (swinging && !state.copycatLastSwing) {
+            if (state.copycatLastSwingTick > 0) {
+                long interval = serverTick - state.copycatLastSwingTick;
+                state.copycatAttackPause = (int)MathHelper.clamp(interval / 5L, 0L, 3L);
+            }
+            state.copycatLastSwingTick = serverTick;
+            state.copycatObservedSwings++;
+            state.copycatPendingSwingTick = serverTick;
+            state.copycatPendingSwingHealth = bot.getHealth();
+            if (!player.isOnGround() && bot.isOnGround() && distance < 4.0 && RANDOM.nextFloat() < 0.65f) {
+                bot.jump();
+            }
+        }
+        state.copycatLastSwing = swinging;
+
+        if (state.copycatPendingSwingTick >= 0 && serverTick - state.copycatPendingSwingTick >= 3) {
+            if (bot.getHealth() >= state.copycatPendingSwingHealth - 0.01f) {
+                state.copycatObservedMisses++;
+            }
+            state.copycatPendingSwingTick = -1;
+        }
+
+        // Copy the opponent's observable sneak habit while leaving attack logic independent.
+        if (state.sneakhitTicks <= 0) bot.setSneaking(player.isSneaking());
     }
 
     private static int openingDelayTicks(ServerPlayerEntity bot, LivingEntity target) {
@@ -441,8 +527,15 @@ public final class BotAiController {
         if (botHealth < state.botHealth - 0.01f) {
             state.lastCombatTick = serverTick;
             state.lastBotDamageTick = serverTick;
-            if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&RANDOM.nextFloat()<0.10f){state.aimDisabledTicks=Math.max(state.aimDisabledTicks,3);state.attackDisabledTicks=Math.max(state.attackDisabledTicks,3);}
             String difficulty = BotManager.difficulty(bot.getName().getString());
+            if (difficulty.equals("medium") && target instanceof PlayerEntity) {
+                state.mediumHitsSinceAimDrop++;
+                if (state.mediumHitsSinceAimDrop >= state.mediumAimDropAfter) {
+                    state.aimDisabledTicks = Math.max(state.aimDisabledTicks, 5);
+                    state.mediumHitsSinceAimDrop = 0;
+                    state.mediumAimDropAfter = 2 + RANDOM.nextInt(3);
+                }
+            }
             // During the opening of an encounter, an opponent's hit from 2.7-3.0
             // blocks away can make Easy/Medium deliberately whiff their next attack.
             double incomingHitDistance = Math.sqrt(bot.squaredDistanceTo(target));
@@ -1081,10 +1174,9 @@ public final class BotAiController {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (stack.isEmpty()) continue;
             String item = Registries.ITEM.getId(stack.getItem()).getPath();
-            if (item.equals("cobweb") || item.equals("wind_charge")
+            if (item.equals("shield") || item.equals("cobweb") || item.equals("wind_charge")
                 || item.equals("mace") || item.contains("spear") || item.equals("trident")
-                || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")
-                || stack.getItem() instanceof net.minecraft.item.BlockItem) {
+                || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")) {
                 return false;
             }
         }
@@ -1182,6 +1274,10 @@ public final class BotAiController {
             case "normal" -> distance < 3.0 ? 17.0f : 13.0f;
             default -> distance < 3.0 ? 14.0f : 11.0f;
         };
+        if (BotManager.isCopycat(bot.getName().getString()) && target instanceof PlayerEntity) {
+            turnRate = MathHelper.clamp(state.copycatObservedTurnRate, 5.0f, 32.0f);
+            pitch += MathHelper.clamp(target.getPitch() * 0.05f, -4.0f, 4.0f);
+        }
         turnRate *= BotConfig.forBot(bot.getName().getString()).aimTurnMultiplier / 100.0f;
         bot.setYaw(approachAngle(bot.getYaw(), yaw, turnRate));
         bot.setHeadYaw(approachAngle(bot.getHeadYaw(), yaw, turnRate + 2.0f));
