@@ -68,6 +68,7 @@ public final class BotAiController {
         long nextJukeTick;
         int successfulHitsInCombo;
         boolean firstEncounter = true;
+        boolean mediumShortOpening;
         boolean encounterActive;
         boolean repositionSequence;
         boolean wasWithinBackstabRange;
@@ -309,6 +310,11 @@ public final class BotAiController {
             } else if (state.initialRangeTicks > 0 && (difficulty.equals("medium") || difficulty.equals("hard"))) {
                 attackRange = 2.4;
             }
+            // Some Medium openings deliberately use a shorter two-block reach.
+            // It lasts until the bot lands its first hit in that encounter.
+            if (difficulty.equals("medium") && state.mediumShortOpening && state.successfulHitsInCombo == 0) {
+                attackRange = 2.0;
+            }
             boolean pCritEnabled = botConfig.pCrit;
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
                 state.pCritWasAirborne = false;
@@ -534,6 +540,7 @@ public final class BotAiController {
         }
 
         if (targetHealth < state.targetHealth - 0.01f) {
+            state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
             if (serverTick != state.lastBotDamageTick
@@ -616,6 +623,11 @@ public final class BotAiController {
             state.encounterTick = serverTick;
             state.mediumRetreatMisses=0;state.mediumRetreatTriggered=false;
             state.initialRangeTicks = 20;
+            state.mediumShortOpening = BotManager.difficulty(bot.getName().getString()).equals("medium")
+                && RANDOM.nextFloat() < 0.60f;
+            if (state.mediumShortOpening) {
+                state.openingDelay = 6; // 300 ms at 20 server ticks per second.
+            }
             state.lastCombatTick = serverTick;
             state.hitSelect = BotConfig.forBot(bot.getName().getString()).hitSelect && RANDOM.nextFloat() < 0.45f;
             state.hitSelectTicks = 40; // about two seconds
