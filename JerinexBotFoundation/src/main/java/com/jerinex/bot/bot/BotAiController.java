@@ -140,6 +140,9 @@ public final class BotAiController {
         int botShieldLockTicks;
         int botShieldTicks;
         int targetShieldDisabledTicks;
+        int botShieldDisabledTicks;
+        boolean shieldRangeAdaptRolled;
+        boolean dropShieldForSpacing;
         boolean botShielding;
         boolean axeBreakReady;
         boolean firstShieldJumpStarted;
@@ -165,6 +168,7 @@ public final class BotAiController {
                 bot.clearActiveItem();
                 state.botShielding = false;
                 state.botShieldLockTicks = 0;
+                state.botShieldDisabledTicks = 100;
             }
             if (attacker instanceof PlayerEntity && BotManager.difficulty(bot.getName().getString()).equals("medium")) {
                 if (state != null && ++state.mediumHitsSinceAimDrop >= state.mediumAimDropAfter) {
@@ -229,6 +233,7 @@ public final class BotAiController {
             updateCombatSignals(bot, target, state);
             if (state.botShieldLockTicks > 0) state.botShieldLockTicks--;
             if (state.targetShieldDisabledTicks > 0) state.targetShieldDisabledTicks--;
+            if (state.botShieldDisabledTicks > 0) state.botShieldDisabledTicks--;
             while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
                 state.hitsTaken.removeFirst();
             }
@@ -441,7 +446,7 @@ public final class BotAiController {
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0 && (pCritFalling || serverTick - state.lastBotDamageTick >= 8)
                 && distance <= attackRange && visible && facing
-                && (!state.botShielding || state.axeBreakReady)
+                && !state.botShielding
                 && cooldown >= 0.90f
                 && (state.baitTicks <= 0 || distance <= 1.65);
 
@@ -572,10 +577,16 @@ public final class BotAiController {
         boolean recoveryShield = bot.getAttackCooldownProgress(0.5f) < 0.7f;
         boolean flank = Math.abs(MathHelper.wrapDegrees(target.getYaw() - bot.getYaw())) > 65.0f;
         boolean emergencyAxe = targetThreat && distance <= 3.8;
-        boolean shouldShield = shieldEquipped && !totemPreferred
+        if (state.botShielding && distance >= 3.6 && distance <= 4.2 && !state.shieldRangeAdaptRolled) {
+            state.shieldRangeAdaptRolled = true;
+            state.dropShieldForSpacing = RANDOM.nextFloat() < 0.75f;
+        }
+        if (distance < 3.6) { state.shieldRangeAdaptRolled = false; state.dropShieldForSpacing = false; }
+
+        boolean shouldShield = shieldEquipped && !totemPreferred && state.botShieldDisabledTicks <= 0
             && ((firstEncounterShield && !bot.isOnGround())
                 || (distance <= 3.8 && (enemyFalling || tookRecentHit || recoveryShield)));
-        if (distance > 4.2 || flank || (targetThreat && distance <= 4.0)) shouldShield = false;
+        if (distance > 4.2 || (state.dropShieldForSpacing && distance >= 3.6) || flank || (targetThreat && distance <= 4.0)) shouldShield = false;
 
         if (state.botShielding && state.botShieldLockTicks > 0 && !emergencyAxe && !flank) {
             shouldShield = true;
