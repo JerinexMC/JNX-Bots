@@ -24,6 +24,7 @@ public final class BotCommands {
                 .then(literal("spawn")
                     .then(argument("name", StringArgumentType.word())
                         .executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "default"))
+                        .then(literal("copycat").executes(context -> spawnCopycat(context.getSource(), StringArgumentType.getString(context, "name"))))
                         .then(literal("easy").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "easy")))
                         .then(literal("normal").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "normal")))
                         .then(literal("medium").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "medium")))
@@ -129,12 +130,12 @@ public final class BotCommands {
                                 .executes(context -> {
                                     String botName = StringArgumentType.getString(context, "bot");
                                     String kit = StringArgumentType.getString(context, "kit");
-                                    ServerPlayerEntity bot = BotManager.get(botName);
-                                    if (bot == null) {
-                                        context.getSource().sendError(Text.literal("No JNX bot named " + botName + " is registered."));
+                                    ServerPlayerEntity recipient = context.getSource().getServer().getPlayerManager().getPlayer(botName);
+                                    if (recipient == null) {
+                                        context.getSource().sendError(Text.literal("No online player named " + botName + " was found."));
                                         return 0;
                                     }
-                                    if (!BotKitManager.give(kit, bot, context.getSource().getServer())) {
+                                    if (!BotKitManager.give(kit, recipient, context.getSource().getServer())) {
                                         context.getSource().sendError(Text.literal("Unknown kit '" + kit + "'."));
                                         return 0;
                                     }
@@ -361,6 +362,25 @@ public final class BotCommands {
             return 1;
         } catch (Exception exception) {
             source.sendError(Text.literal("Could not spawn bot: " + exception.getMessage()));
+            return 0;
+        }
+    }
+
+    private static int spawnCopycat(ServerCommandSource source, String name) {
+        if (!name.matches("[A-Za-z0-9_]{1,16}")) {
+            source.sendError(Text.literal("Bot names must be 1-16 letters, numbers, or underscores."));
+            return 0;
+        }
+        try {
+            ServerPlayerEntity spawned = BotManager.spawn(name, source, "default", true);
+            if (spawned == null) {
+                source.sendFeedback(() -> Text.literal("Copycat spawn requested for " + name + ". Waiting for HeroBot registration."), false);
+            } else {
+                source.sendFeedback(() -> Text.literal("Spawned copycat bot: " + name + ". It will learn from its current opponent while active."), false);
+            }
+            return 1;
+        } catch (Exception exception) {
+            source.sendError(Text.literal("Could not spawn copycat bot: " + exception.getMessage()));
             return 0;
         }
     }
