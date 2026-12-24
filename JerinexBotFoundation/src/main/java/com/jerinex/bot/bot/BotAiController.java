@@ -534,9 +534,8 @@ public final class BotAiController {
             || state.successfulHitsInCombo >= 2;
         boolean enemyHasShield = enemyShielding && state.targetShieldDisabledTicks <= 0;
         boolean axeAvailable = hasItem(bot, "_axe");
-        boolean botHasMace = hasItem(bot, "mace");
         boolean canBreak = config.autoShieldBreak && enemyHasShield && axeAvailable
-            && bot.getHealth() > 8.0f && distance > 2.0 && distance <= 3.3
+            && bot.getHealth() > 8.0f && distance > 1.0 && distance <= 3.3
             && isFacingTarget(bot, target, 35.0f)
             && state.enemyShieldHoldTicks >= 8;
         if (canBreak && state.axeBreakDelay < 0) {
@@ -545,21 +544,23 @@ public final class BotAiController {
         if (!canBreak && state.axeBreakDelay >= 0) state.axeBreakDelay = -1;
         if (canBreak && state.axeBreakDelay > 0) state.axeBreakDelay--;
         if (canBreak && state.axeBreakDelay == 0) {
-            if (distance <= 2.0 || RANDOM.nextFloat() < (distance <= 2.15 ? 0.30f : 0.75f)) {
+            if (distance <= 2.0 ? RANDOM.nextFloat() < 0.20f
+                : RANDOM.nextFloat() < (distance <= 2.15 ? 0.30f : 0.75f)) {
                 state.axeBreakReady = true;
             } else {
                 state.axeBreakDelay = 5;
             }
         }
 
-        boolean firstEncounter = state.firstEncounter && !state.firstShieldJumpDone;
+        boolean firstEncounter = state.encounterActive && serverTick - state.encounterTick <= 20 && !state.firstShieldJumpDone;
         boolean firstEncounterShield = config.firstEncounterShielding && firstEncounter
             && shieldEquipped && distance <= 3.6 && distance >= 2.8;
         if (firstEncounterShield && bot.isOnGround() && !state.firstShieldJumpStarted) {
             bot.jump();
             state.firstShieldJumpStarted = true;
-            state.firstShieldJumpDone = true;
         }
+
+        if (firstEncounterShield && state.firstShieldJumpStarted && !bot.isOnGround()) state.firstShieldJumpDone = true;
 
         boolean enemyFalling = !target.isOnGround() && target.getVelocity().y < -0.05;
         boolean tookRecentHit = serverTick - state.lastBotDamageTick <= 3;
@@ -886,6 +887,8 @@ public final class BotAiController {
             state.encounterTick = serverTick;
             state.mediumRetreatMisses=0;state.mediumRetreatTriggered=false;
             state.initialRangeTicks = 20;
+            state.firstShieldJumpStarted = false;
+            state.firstShieldJumpDone = false;
             state.mediumShortOpening = BotManager.difficulty(bot.getName().getString()).equals("medium")
                 && RANDOM.nextFloat() < 0.60f;
             if (state.mediumShortOpening) {
