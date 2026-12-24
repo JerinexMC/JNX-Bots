@@ -135,6 +135,16 @@ public final class BotAiController {
         double aimOffsetY;
         double aimOffsetZ;
         final Deque<Long> hitsTaken = new ArrayDeque<>();
+        int enemyShieldHoldTicks;
+        int axeBreakDelay = -1;
+        int botShieldLockTicks;
+        int botShieldTicks;
+        int targetShieldDisabledTicks;
+        boolean botShielding;
+        boolean axeBreakReady;
+        boolean firstShieldJumpStarted;
+        boolean firstShieldJumpDone;
+        boolean targetWasEating;
     }
 
     public static void setTarget(String botName, PlayerEntity target) {
@@ -198,8 +208,6 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
-            equipBestSword(bot);
-
             LivingEntity target = getCachedTarget(bot, id);
             if (target == null || !target.isAlive()) {
                 stop(bot);
@@ -214,6 +222,8 @@ public final class BotAiController {
             }
 
             updateCombatSignals(bot, target, state);
+            if (state.botShieldLockTicks > 0) state.botShieldLockTicks--;
+            if (state.targetShieldDisabledTicks > 0) state.targetShieldDisabledTicks--;
             while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
                 state.hitsTaken.removeFirst();
             }
@@ -333,6 +343,8 @@ public final class BotAiController {
 
             updateEncounter(bot, target, state, distance);
             updateMovement(bot, target, state, distance);
+            updateShielding(bot, target, state, distance, botConfig);
+            equipCombatWeapon(bot, target, state);
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
@@ -424,6 +436,7 @@ public final class BotAiController {
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0 && (pCritFalling || serverTick - state.lastBotDamageTick >= 8)
                 && distance <= attackRange && visible && facing
+                && (!state.botShielding || state.axeBreakReady)
                 && cooldown >= 0.90f
                 && (state.baitTicks <= 0 || distance <= 1.65);
 
@@ -444,6 +457,14 @@ public final class BotAiController {
                     state.fallingSprintTechAttack = false;
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
+                    if (state.axeBreakReady) {
+                        state.axeBreakReady = false;
+                        state.axeBreakDelay = -1;
+                        state.enemyShieldHoldTicks = 0;
+                        state.targetShieldDisabledTicks = 100;
+                        state.successfulHitsInCombo = 0;
+                        equipBestSword(bot);
+                    }
                     state.sneakNextAttack = false;
                     state.critJumpPending = false;
                     state.critSprintReleaseTicks = 0;
@@ -458,6 +479,182 @@ public final class BotAiController {
 
             if (state.openingDelay > 0) state.openingDelay--;
         }
+    }
+
+    private static void updateShielding(ServerPlayerEntity bot, LivingEntity target, State state, double distance, BotConfig config) {
+        if (!config.shieldingEnabled) {
+            if (state.botShielding) bot.clearActiveItem();
+            state.botShielding = false;
+            return;
+        }
+
+        var inventory = bot.getInventory();
+        ItemStack offhand = bot.getOffHandStack();
+        boolean hasShield = hasItem(bot, "shield");
+        boolean hasTotem = hasItem(bot, "totem_of_undying");
+        boolean nearbyWeaponThreat = false;
+        for (Entity entity : bot.getEntityWorld().getOtherEntities(bot, bot.getBoundingBox().expand(5.0))) {
+            if (entity instanceof LivingEntity living && living.isAlive() && hasAxeOrMace(living)) {
+                nearbyWeaponThreat = true;
+                break;
+            }
+        }
+        boolean targetThreat = hasAxeOrMace(target);
+        boolean totemPreferred = hasTotem && (nearbyWeaponThreat || targetThreat
+            || bot.getHealth() <= 4.0f
+            || (bot.getHealth() <= 6.0f && targetThreat));
+        String offhandId = offhand.isEmpty() ? "" : Registries.ITEM.getId(offhand.getItem()).getPath();
+        if (totemPreferred) {
+            if (!offhandId.equals("totem_of_undying")) equipOffhandFromInventory(bot, "totem_of_undying");
+        } else if (hasShield) {
+            if (!offhandId.equals("shield")) equipOffhandFromInventory(bot, "shield");
+        } else if (hasTotem && !offhandId.equals("totem_of_undying")) {
+            equipOffhandFromInventory(bot, "totem_of_undying");
+        }
+
+        offhand = bot.getOffHandStack();
+        boolean shieldEquipped = !offhand.isEmpty()
+            && Registries.ITEM.getId(offhand.getItem()).getPath().equals("shield");
+        boolean enemyShielding = target.isUsingItem()
+            && !target.getActiveItem().isEmpty()
+            && Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("shield");
+        boolean enemyEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
+            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        boolean justFinishedEating = state.targetWasEating && !enemyEating;
+        state.targetWasEating = enemyEating;
+
+        if (enemyShielding) state.enemyShieldHoldTicks++;
+        else {
+            state.enemyShieldHoldTicks = 0;
+            state.axeBreakDelay = -1;
+            state.axeBreakReady = false;
+        }
+
+        boolean confident = justFinishedEating || state.comboTakenCount >= 2
+            || state.successfulHitsInCombo >= 2;
+        boolean enemyHasShield = enemyShielding && state.targetShieldDisabledTicks <= 0;
+        boolean axeAvailable = hasItem(bot, "_axe");
+        boolean botHasMace = hasItem(bot, "mace");
+        boolean canBreak = config.autoShieldBreak && enemyHasShield && axeAvailable
+            && bot.getHealth() > 8.0f && distance > 2.0 && distance <= 3.3
+            && isFacingTarget(bot, target, 35.0f)
+            && state.enemyShieldHoldTicks >= 8;
+        if (canBreak && state.axeBreakDelay < 0) {
+            state.axeBreakDelay = confident ? 3 : 10;
+        }
+        if (!canBreak && state.axeBreakDelay >= 0) state.axeBreakDelay = -1;
+        if (canBreak && state.axeBreakDelay > 0) state.axeBreakDelay--;
+        if (canBreak && state.axeBreakDelay == 0) {
+            if (distance <= 2.0 || RANDOM.nextFloat() < (distance <= 2.15 ? 0.30f : 0.75f)) {
+                state.axeBreakReady = true;
+            } else {
+                state.axeBreakDelay = 5;
+            }
+        }
+
+        boolean firstEncounter = state.firstEncounter && !state.firstShieldJumpDone;
+        boolean firstEncounterShield = config.firstEncounterShielding && firstEncounter
+            && shieldEquipped && distance <= 3.6 && distance >= 2.8;
+        if (firstEncounterShield && bot.isOnGround() && !state.firstShieldJumpStarted) {
+            bot.jump();
+            state.firstShieldJumpStarted = true;
+            state.firstShieldJumpDone = true;
+        }
+
+        boolean enemyFalling = !target.isOnGround() && target.getVelocity().y < -0.05;
+        boolean tookRecentHit = serverTick - state.lastBotDamageTick <= 3;
+        boolean recoveryShield = bot.getAttackCooldownProgress(0.5f) < 0.7f;
+        boolean flank = Math.abs(MathHelper.wrapDegrees(target.getYaw() - bot.getYaw())) > 65.0f;
+        boolean emergencyAxe = targetThreat && distance <= 3.8;
+        boolean shouldShield = shieldEquipped && !totemPreferred
+            && ((firstEncounterShield && !bot.isOnGround())
+                || (distance <= 3.8 && (enemyFalling || tookRecentHit || recoveryShield)));
+        if (distance > 4.2 || flank || (targetThreat && distance <= 4.0)) shouldShield = false;
+
+        if (state.botShielding && state.botShieldLockTicks > 0 && !emergencyAxe && !flank) {
+            shouldShield = true;
+        }
+        if (state.axeBreakReady && (state.botShieldLockTicks <= 0 || emergencyAxe || flank)) {
+            shouldShield = false;
+        }
+
+        if (shouldShield && !state.botShielding) {
+            bot.setCurrentHand(Hand.OFF_HAND);
+            state.botShielding = true;
+            state.botShieldTicks = 0;
+            state.botShieldLockTicks = 6 + RANDOM.nextInt(5);
+        } else if (!shouldShield && state.botShielding) {
+            bot.clearActiveItem();
+            state.botShielding = false;
+            state.botShieldTicks = 0;
+        }
+        if (state.botShielding) state.botShieldTicks++;
+    }
+
+    private static boolean hasItem(ServerPlayerEntity bot, String path) {
+        for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty()) continue;
+            String id = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (path.equals("_axe") ? id.endsWith("_axe") : id.equals(path)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasAxeOrMace(LivingEntity entity) {
+        for (ItemStack stack : new ItemStack[]{entity.getMainHandStack(), entity.getOffHandStack()}) {
+            if (stack.isEmpty()) continue;
+            String id = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (id.endsWith("_axe") || id.equals("mace")) return true;
+        }
+        return false;
+    }
+
+    private static void equipOffhandFromInventory(ServerPlayerEntity bot, String wanted) {
+        var inventory = bot.getInventory();
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            ItemStack candidate = inventory.getStack(slot);
+            if (candidate.isEmpty() || !Registries.ITEM.getId(candidate.getItem()).getPath().equals(wanted)) continue;
+            ItemStack previous = bot.getOffHandStack().copy();
+            inventory.setStack(slot, previous);
+            bot.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND, candidate.copy());
+            return;
+        }
+    }
+
+    private static void equipCombatWeapon(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (state.axeBreakReady) {
+            equipBestAxe(bot);
+        } else {
+            equipBestSword(bot);
+        }
+    }
+
+    private static void equipBestAxe(ServerPlayerEntity bot) {
+        var inventory = bot.getInventory();
+        int bestSlot = -1;
+        int bestScore = -1;
+        for (int slot = 0; slot < 9; slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (stack.isEmpty()) continue;
+            String id = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (!id.endsWith("_axe")) continue;
+            int score = (id.startsWith("netherite_") ? 6 : id.startsWith("diamond_") ? 5
+                : id.startsWith("iron_") ? 4 : id.startsWith("stone_") ? 3
+                : id.startsWith("golden_") ? 2 : id.startsWith("wooden_") ? 1 : 0) * 1000
+                + (stack.isDamageable() ? stack.getMaxDamage() - stack.getDamage() : 0);
+            if (score > bestScore) { bestScore = score; bestSlot = slot; }
+        }
+        if (bestSlot >= 0) inventory.setSelectedSlot(bestSlot);
+    }
+
+    private static boolean isFoodItem(String id) {
+        return id.contains("apple") || id.contains("bread") || id.contains("beef")
+            || id.contains("porkchop") || id.contains("chicken") || id.contains("mutton")
+            || id.contains("rabbit") || id.contains("cod") || id.contains("salmon")
+            || id.contains("potato") || id.contains("carrot") || id.contains("stew")
+            || id.contains("cookie") || id.contains("melon") || id.contains("chorus_fruit")
+            || id.contains("rotten_flesh");
     }
 
     private static int openingDelayTicks(ServerPlayerEntity bot, LivingEntity target) {
@@ -597,6 +794,7 @@ public final class BotAiController {
         }
 
         if (targetHealth < state.targetHealth - 0.01f) {
+            state.successfulHitsInCombo++;
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
