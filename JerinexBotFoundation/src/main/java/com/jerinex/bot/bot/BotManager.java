@@ -15,7 +15,6 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BotManager {
     private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
     private static final Map<String, String> DIFFICULTIES = new ConcurrentHashMap<>();
-    private static final java.util.Set<String> COPYCATS = ConcurrentHashMap.newKeySet();
     private record PendingSpawn(String name, int ticksRemaining) {}
     private static final Map<String, PendingSpawn> PENDING = new ConcurrentHashMap<>();
     private static final int SPAWN_REGISTRATION_TIMEOUT_TICKS = 200;
@@ -33,10 +32,6 @@ public final class BotManager {
     }
 
     public static ServerPlayerEntity spawn(String name, ServerCommandSource source, String difficulty) throws Exception {
-        return spawn(name, source, difficulty, false);
-    }
-
-    public static ServerPlayerEntity spawn(String name, ServerCommandSource source, String difficulty, boolean copycat) throws Exception {
         String key = normalize(name);
         String normalizedDifficulty = difficulty == null ? "default" : difficulty.toLowerCase(Locale.ROOT);
         if (normalizedDifficulty.equals("normal")) normalizedDifficulty = "easy";
@@ -76,7 +71,6 @@ public final class BotManager {
         if (bot != null && bot.isAlive()) {
             BOTS.put(key, bot);
             DIFFICULTIES.put(key, normalizedDifficulty);
-            if (copycat) COPYCATS.add(key);
             return bot;
         }
 
@@ -84,7 +78,6 @@ public final class BotManager {
         // Keep the spawn pending and let the server tick register it once online.
         PENDING.put(key, new PendingSpawn(name, SPAWN_REGISTRATION_TIMEOUT_TICKS));
         DIFFICULTIES.put(key, normalizedDifficulty);
-        if (copycat) COPYCATS.add(key);
         return null;
     }
 
@@ -92,7 +85,6 @@ public final class BotManager {
         String key = normalize(name);
         PENDING.remove(key);
         DIFFICULTIES.remove(key);
-        COPYCATS.remove(key);
         com.jerinex.bot.bot.BotAiController.removeState(name);
         ServerPlayerEntity bot = BOTS.remove(normalize(name));
         if (bot == null) return null;
@@ -127,10 +119,6 @@ public final class BotManager {
 
     public static String difficulty(String name) {
         return DIFFICULTIES.getOrDefault(normalize(name), "default");
-    }
-
-    public static boolean isCopycat(String name) {
-        return COPYCATS.contains(normalize(name));
     }
 
     public static boolean setDifficulty(String name, String difficulty) {
