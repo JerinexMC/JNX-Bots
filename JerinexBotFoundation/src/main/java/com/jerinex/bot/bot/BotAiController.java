@@ -325,11 +325,6 @@ public final class BotAiController {
             } else if (state.initialRangeTicks > 0 && (difficulty.equals("medium") || difficulty.equals("hard"))) {
                 attackRange = 2.4;
             }
-            // Some Medium openings deliberately use a shorter two-block reach.
-            // It lasts until the bot lands its first hit in that encounter.
-            if (difficulty.equals("medium") && state.mediumShortOpening && state.successfulHitsInCombo == 0) {
-                attackRange = 2.0;
-            }
             Vec3d towardOpponent = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
             Vec3d horizontalVelocity = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
             boolean movingForwardAtCloseRange = distance <= 3.2
