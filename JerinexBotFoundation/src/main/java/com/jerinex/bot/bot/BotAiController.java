@@ -100,6 +100,7 @@ public final class BotAiController {
         int mediumSuccessfulHits;
         double mediumRolledRange = 2.6;
         boolean forwardReachCondition;
+        boolean fakeRangeSwingAttempted;
         boolean forwardShortReach;
         boolean closeMissRolled;
         boolean antiStrafeRolled;
@@ -240,6 +241,24 @@ public final class BotAiController {
             }
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
+            // Easy and Medium sometimes make a visual-only swing at roughly 3.2 blocks.
+            // The swing is deliberately outside their real attack reach, so it cannot deal damage.
+            boolean fakeSwingDistance = distance >= 3.15 && distance <= 3.25;
+            if (!fakeSwingDistance) {
+                State existingState = STATES.get(id);
+                if (existingState != null) existingState.fakeRangeSwingAttempted = false;
+            } else if (BotManager.difficulty(bot.getName().getString()).equals("medium")
+                || BotManager.difficulty(bot.getName().getString()).equals("easy")) {
+                State existingState = STATES.get(id);
+                if (existingState != null && !existingState.fakeRangeSwingAttempted
+                    && !hasExternalPriorityAction(bot)) {
+                    existingState.fakeRangeSwingAttempted = true;
+                    float chance = BotManager.difficulty(bot.getName().getString()).equals("medium") ? 0.45f : 0.75f;
+                    if (RANDOM.nextFloat() < chance) {
+                        bot.swingHand(Hand.MAIN_HAND); // visual-only miss; no attack/damage call
+                    }
+                }
+            }
             float cooldown = bot.getAttackCooldownProgress(0.5f);
             if (cooldown < 0.90f || state.closeMissCooldown <= 0) {
                 state.closeMissRolled = false;
