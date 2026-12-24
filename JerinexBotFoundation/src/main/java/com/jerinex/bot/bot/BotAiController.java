@@ -418,7 +418,7 @@ public final class BotAiController {
 
             if (mayAttack) {
                 if (state.copycatAttackPause > 0) {
-                    bot.swingHand(Hand.MAIN_HAND);
+                    // Hold the attack for the opponent's observed reaction interval.
                 } else if (state.comboWhiff > 0) {
                     state.comboWhiff--;
                     bot.swingHand(Hand.MAIN_HAND); // deliberate visual whiff: swing without applying damage
@@ -483,7 +483,7 @@ public final class BotAiController {
         if (swinging && !state.copycatLastSwing) {
             if (state.copycatLastSwingTick > 0) {
                 long interval = serverTick - state.copycatLastSwingTick;
-                state.copycatAttackPause = (int)MathHelper.clamp(interval / 5L, 0L, 3L);
+                state.copycatAttackPause = (int)Math.min(3L, Math.max(0L, interval / 5L));
             }
             state.copycatLastSwingTick = serverTick;
             state.copycatObservedSwings++;
