@@ -21,6 +21,9 @@ public final class BotConfig {
     public boolean targetBots = true;
     public boolean autoArmorEnabled = true;
     public boolean revengeEnabled = true;
+    public boolean shieldingEnabled = true;
+    public boolean firstEncounterShielding = true;
+    public boolean autoShieldBreak = true;
     public double swordAutoAttackRange = 3.0;
     public double maxTargetDistance = 32.0;
 
@@ -204,6 +207,9 @@ public final class BotConfig {
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = enabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled = enabled;
             case "revenge" -> INSTANCE.revengeEnabled = enabled;
+            case "shielding" -> INSTANCE.shieldingEnabled = enabled;
+            case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding = enabled;
+            case "auto-shield-break" -> INSTANCE.autoShieldBreak = enabled;
             case "target-bots" -> INSTANCE.targetBots = enabled;
             case "strafing" -> INSTANCE.strafing = enabled;
             case "w-tap" -> INSTANCE.wTap = enabled;
@@ -237,6 +243,9 @@ public final class BotConfig {
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = !INSTANCE.swordAutoAttackEnabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled = !INSTANCE.autoArmorEnabled;
             case "revenge" -> INSTANCE.revengeEnabled = !INSTANCE.revengeEnabled;
+            case "shielding" -> INSTANCE.shieldingEnabled = !INSTANCE.shieldingEnabled;
+            case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding = !INSTANCE.firstEncounterShielding;
+            case "auto-shield-break" -> INSTANCE.autoShieldBreak = !INSTANCE.autoShieldBreak;
             case "target-bots" -> INSTANCE.targetBots = !INSTANCE.targetBots;
             case "strafing" -> INSTANCE.strafing = !INSTANCE.strafing;
             case "w-tap" -> INSTANCE.wTap = !INSTANCE.wTap;
@@ -271,6 +280,9 @@ public final class BotConfig {
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled;
             case "revenge" -> INSTANCE.revengeEnabled;
+            case "shielding" -> INSTANCE.shieldingEnabled;
+            case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding;
+            case "auto-shield-break" -> INSTANCE.autoShieldBreak;
             case "target-bots" -> INSTANCE.targetBots;
             case "strafing" -> INSTANCE.strafing;
             case "w-tap" -> INSTANCE.wTap;
