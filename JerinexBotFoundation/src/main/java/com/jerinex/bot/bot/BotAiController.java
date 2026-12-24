@@ -353,7 +353,7 @@ public final class BotAiController {
 
             updateEncounter(bot, target, state, distance);
             updateMovement(bot, target, state, distance);
-            updateShielding(bot, target, state, distance, botConfig);
+            updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             equipCombatWeapon(bot, target, state);
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
