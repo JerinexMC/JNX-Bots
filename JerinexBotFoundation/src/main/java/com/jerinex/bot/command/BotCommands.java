@@ -24,7 +24,6 @@ public final class BotCommands {
                 .then(literal("spawn")
                     .then(argument("name", StringArgumentType.word())
                         .executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "default"))
-                        .then(literal("copycat").executes(context -> spawnCopycat(context.getSource(), StringArgumentType.getString(context, "name"))))
                         .then(literal("easy").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "easy")))
                         .then(literal("normal").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "normal")))
                         .then(literal("medium").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "medium")))
@@ -362,25 +361,6 @@ public final class BotCommands {
             return 1;
         } catch (Exception exception) {
             source.sendError(Text.literal("Could not spawn bot: " + exception.getMessage()));
-            return 0;
-        }
-    }
-
-    private static int spawnCopycat(ServerCommandSource source, String name) {
-        if (!name.matches("[A-Za-z0-9_]{1,16}")) {
-            source.sendError(Text.literal("Bot names must be 1-16 letters, numbers, or underscores."));
-            return 0;
-        }
-        try {
-            ServerPlayerEntity spawned = BotManager.spawn(name, source, "default", true);
-            if (spawned == null) {
-                source.sendFeedback(() -> Text.literal("Copycat spawn requested for " + name + ". Waiting for HeroBot registration."), false);
-            } else {
-                source.sendFeedback(() -> Text.literal("Spawned copycat bot: " + name + ". It will learn from its current opponent while active."), false);
-            }
-            return 1;
-        } catch (Exception exception) {
-            source.sendError(Text.literal("Could not spawn copycat bot: " + exception.getMessage()));
             return 0;
         }
     }
