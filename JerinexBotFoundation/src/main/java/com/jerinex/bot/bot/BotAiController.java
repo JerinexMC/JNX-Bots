@@ -322,7 +322,7 @@ public final class BotAiController {
                 state.sixBlockJumpCooldownTicks = 100;
             }
             if (state.sixBlockJumpPending && !bot.isOnGround() && bot.fallDistance > 0.0f) {
-                state.sixBlockJumpPending = false; state.critChainActive = true;
+                state.sixBlockJumpPending = false;
             }
             // Easy and Medium sometimes make a visual-only swing at roughly 3.2 blocks;
             // The swing is deliberately outside their real attack reach, so it cannot deal damage.
@@ -359,7 +359,7 @@ public final class BotAiController {
                 state.shieldCounterReshieldTicks = 0;
                 state.shieldCounterCooldownTicks = 12 + RANDOM.nextInt(13);
                 if (bot.isOnGround()) {
-                    bot.jump(); state.critChainActive = true; state.critJumpPending = true;
+                    bot.jump(); state.critJumpPending = true;
                     state.shieldCounterJumped = true;
                 } else if (bot.fallDistance > 0.0f) {
                     bot.clearActiveItem();
@@ -539,7 +539,8 @@ public final class BotAiController {
             boolean normalAttackAllowed = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0 && (pCritFalling || serverTick - state.lastBotDamageTick >= 8)
-                && cooldown >= 0.90f && state.shieldStunDelay <= 0;
+                && cooldown >= 0.90f && state.shieldStunDelay <= 0
+                && (!state.shieldCounterJumped || state.shieldCounterReady);
             boolean urgentFacing = urgentShieldFollowup && isFacingTarget(bot, target, 35.0f);
             boolean mayAttack = (normalAttackAllowed || urgentShieldFollowup)
                 && !priorityAction && distance <= (urgentShieldFollowup ? 3.0 : attackRange)
@@ -570,8 +571,10 @@ public final class BotAiController {
                         && BotManager.difficulty(bot.getName().getString()).equals("hard")) {
                         state.shieldPressureHits++;
                     }
+                    float targetHealthBeforeAttack = target.getHealth();
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
+                    if (fallingCrit && target.getHealth() < targetHealthBeforeAttack) state.critChainActive = true;
                     state.postAttackShieldTicks = 3;
                     if (state.shieldCounterReady) {
                         state.shieldCounterReady = false;
@@ -1863,7 +1866,7 @@ public final class BotAiController {
                 : item.startsWith("iron_") ? 4 : item.startsWith("chainmail_") ? 3
                 : item.startsWith("golden_") ? 2 : item.startsWith("leather_") ? 1 : 0;
             double durability = armor.isDamageable() ? 1.0 - (double)armor.getDamage() / Math.max(1, armor.getMaxDamage()) : 0.0;
-            score += tier * 2.0 + durability;
+            score += tier * 2.0 + durability * 4.0;
         }
         return score;
     }
