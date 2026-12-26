@@ -174,6 +174,8 @@ public final class BotAiController {
         int postAttackShieldTicks;
         int sixBlockJumpCooldownTicks;
         boolean sixBlockJumpPending;
+        int pressureTrapStrafeTicks;
+        int pressureTrapStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
         long goldenAppleAggroUntil;
     }
 
@@ -319,6 +321,18 @@ public final class BotAiController {
             }
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
+            boolean targetEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+            if (targetEatingFood && distance <= 4.0) {
+                state.critChainActive = true;
+                state.goldenAppleAggroUntil = Math.max(state.goldenAppleAggroUntil, serverTick + 20);
+            }
+            if (BotConfig.forBot(bot.getName().getString()).bunnyhopEnabled
+                && bot.isOnGround() && !isCobwebbed(bot) && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
+                && (distance >= 4.5 || (distance <= 3.5 && (target.getHealth() <= 8.0f || (targetEatingFood && distance <= 4.0))))) {
+                bot.jump();
+                state.critJumpPending = true;
+            }
             if (distance >= 5.8 && distance <= 6.2 && state.sixBlockJumpCooldownTicks <= 0
                 && bot.isOnGround() && !isCobwebbed(bot) && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
                 && RANDOM.nextFloat() < 0.40f) {
@@ -449,6 +463,8 @@ public final class BotAiController {
             }
             updateMovement(bot, target, state, distance);
             dodgeNearbyCobweb(bot, state);
+            if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
+            else state.pressureTrapStrafeTicks = 0;
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             updateAutoEat(bot, state, target, distance);
@@ -1896,6 +1912,54 @@ public final class BotAiController {
             score += tier * 2.0 + durability * 4.0;
         }
         return score;
+    }
+
+    private static boolean isPressurePlateWebbed(LivingEntity target) {
+        if (target == null || !target.isAlive()) return false;
+        var world = target.getEntityWorld();
+        BlockPos feet = target.getBlockPos();
+        boolean headWeb = world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(target.getEyePos())).isOf(Blocks.COBWEB);
+        boolean plateAtFeet = isPressurePlate(world.getBlockState(feet))
+            || isPressurePlate(world.getBlockState(feet.down()));
+        return headWeb || plateAtFeet;
+    }
+
+    private static boolean isPressurePlate(net.minecraft.block.BlockState state) {
+        return Registries.BLOCK.getId(state.getBlock()).getPath().endsWith("pressure_plate");
+    }
+
+    private static void applyPressureTrapStance(ServerPlayerEntity bot, LivingEntity target, State state) {
+        bot.setSneaking(true);
+        Vec3d from = bot.getEyePos();
+        Vec3d to = Vec3d.ofCenter(target.getBlockPos());
+        double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        bot.setYaw(MathHelper.wrapDegrees(yaw));
+        bot.setHeadYaw(bot.getYaw());
+        bot.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+        if (!bot.canSee(target)) {
+            if (state.pressureTrapStrafeTicks <= 0) {
+                state.pressureTrapStrafeTicks = 8 + RANDOM.nextInt(8);
+                if (RANDOM.nextFloat() < 0.35f) state.pressureTrapStrafeSign *= -1;
+            }
+            state.pressureTrapStrafeTicks--;
+            Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+            if (toward.lengthSquared() > 0.0001) {
+                toward = toward.normalize();
+                Vec3d side = new Vec3d(-toward.z, 0.0, toward.x).multiply(state.pressureTrapStrafeSign * 0.18);
+                bot.setVelocity(side.x, bot.getVelocity().y, side.z);
+            }
+            bot.setSprinting(false);
+        } else {
+            state.pressureTrapStrafeTicks = 0;
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+            bot.setSprinting(false);
+        }
     }
 
     private static void aimAt(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
