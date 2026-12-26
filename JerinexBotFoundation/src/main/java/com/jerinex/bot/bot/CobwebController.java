@@ -395,7 +395,9 @@ public final class CobwebController {
         boolean shieldInHand = player.getMainHandStack().isOf(Items.SHIELD)
             || player.getOffHandStack().isOf(Items.SHIELD);
         if (!shieldInHand) return false;
-        return !player.getItemCooldownManager().isCoolingDown(Items.SHIELD);
+        ItemStack shieldStack = player.getOffHandStack().isOf(Items.SHIELD)
+            ? player.getOffHandStack() : player.getMainHandStack();
+        return !player.getItemCooldownManager().isCoolingDown(shieldStack);
     }
 
     private static int countCobwebs(ServerPlayerEntity bot) {
