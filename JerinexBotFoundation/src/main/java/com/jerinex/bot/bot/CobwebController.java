@@ -86,7 +86,7 @@ public final class CobwebController {
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
         if (distance > 3.5) return false;
 
-        CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
+        CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);\n        int webCount = countCobwebs(bot);\n        boolean reducedWebReserve = (difficulty.equals("medium") || difficulty.equals("hard")) && webCount <= 20;
         boolean targetEating = target.isUsingItem() && isFood(target.getActiveItem());
         if (targetEating) brain.lastTargetEatTick = tick;
 
@@ -126,7 +126,7 @@ public final class CobwebController {
             && tryQueue(bot, head, tick, brain)) return true;
 
         // Predict a short landing/side-step position; hard bots do this less often.
-        if (profile.predictWeb && tick - brain.lastPredictTick >= 120
+        if (!reducedWebReserve && profile.predictWeb && tick - brain.lastPredictTick >= 120
             && target.getVelocity().horizontalLengthSquared() > 0.025
             && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.035f : difficulty.equals("medium") ? 0.09f : 0.06f)) {
             Vec3d predicted = target.getPos().add(target.getVelocity().multiply(5.0));
@@ -138,7 +138,7 @@ public final class CobwebController {
         }
 
         // Web bubble: a rare emergency escape when the bot is near defeat.
-        if (profile.webBubble && tick - brain.lastBubbleTick >= 100
+        if (!reducedWebReserve && profile.webBubble && tick - brain.lastBubbleTick >= 100
             && bot.getHealth() <= 4.0f && target.getHealth() >= bot.getHealth() + 4.0f
             && RANDOM.nextFloat() < 0.25f && tryQueue(bot, bot.getBlockPos(), tick, brain)) {
             brain.lastBubbleTick = tick;
@@ -146,7 +146,7 @@ public final class CobwebController {
         }
 
         // Counterweb: if the bot is webbed, occasionally answer a nearby webbed target.
-        if (profile.counterweb && bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB)
+        if (!reducedWebReserve && profile.counterweb && bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB)
             && bot.getEntityWorld().getBlockState(targetFeet).isOf(Blocks.COBWEB)
             && RANDOM.nextFloat() < 0.20f && tryQueue(bot, behind, tick, brain)) return true;
 
@@ -169,6 +169,15 @@ public final class CobwebController {
         aimAt(bot, pos);
         brain.pending = new Pending(pos.toImmutable(), webSlot, previous, tick + 1);
         return true;
+    }
+
+    private static int countCobwebs(ServerPlayerEntity bot) {
+        int count = 0;
+        for (int i = 0; i < bot.getInventory().size(); i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().equals("cobweb")) count += stack.getCount();
+        }
+        return count;
     }
 
     private static int findCobweb(ServerPlayerEntity bot) {
