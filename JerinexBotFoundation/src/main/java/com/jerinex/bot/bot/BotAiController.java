@@ -1777,9 +1777,12 @@ public final class BotAiController {
         Entity cachedEntity = cachedId == null ? null : bot.getEntityWorld().getEntity(cachedId);
         boolean cachedTargetValid = cachedEntity instanceof LivingEntity living
             && living.isAlive() && living != bot;
+        boolean cachedAttacker = cachedId != null && RECENT_ATTACKERS.getOrDefault(id, Map.of()).containsKey(cachedId);
+        boolean releasePressureTarget = cachedAttacker && cachedEntity instanceof PlayerEntity attacker
+            && (bot.squaredDistanceTo(attacker) > 9.0 || isCobwebbed(attacker));
         long lastScan = TARGET_SCAN_TICKS.getOrDefault(id, serverTick - 20);
         boolean scanDue = serverTick - lastScan >= 20;
-        if ((cachedId == null && scanDue) || (cachedId != null && (!cachedTargetValid || scanDue))) {
+        if ((cachedId == null && scanDue) || (cachedId != null && (!cachedTargetValid || scanDue || releasePressureTarget))) {
             LivingEntity refreshed = resolveTarget(bot, id);
             TARGET_SCAN_TICKS.put(id, serverTick);
             if (refreshed == null) TARGET_CACHE.remove(id);
