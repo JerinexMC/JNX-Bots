@@ -167,6 +167,11 @@ public final class BotAiController {
         boolean autoEating;
         int axeBreakReadyTicks;
         int shieldBreakPlan = -1; // Hard: 0 axe, 1 wait, 2 flank, 3 pressure.
+        long lastObservedTargetSwingTick = -1;
+        int observedTargetSwingInterval = 10;
+        int observedTargetSwingSamples;
+        double learnedTargetAttackDistance = 2.8;
+        int adaptiveShieldTicks;
         int shieldCounterCooldownTicks;
         int shieldCounterReshieldTicks;
         boolean shieldCounterJumped;
@@ -392,10 +397,34 @@ public final class BotAiController {
                 state.botShieldLockTicks = 0;
                 state.shieldCounterReady = true;
             }
-            if (targetSwinging && !state.targetSwingWasActive
-                && state.previousTargetCooldown >= 0.85f && distance <= 3.0) {
-                state.targetSwingCandidate = true;
+            if (targetSwinging && !state.targetSwingWasActive) {
+                if (state.lastObservedTargetSwingTick >= 0) {
+                    int interval = (int)Math.max(1, Math.min(40, serverTick - state.lastObservedTargetSwingTick));
+                    state.observedTargetSwingInterval = state.observedTargetSwingSamples == 0
+                        ? interval : (state.observedTargetSwingInterval * 3 + interval) / 4;
+                    state.observedTargetSwingSamples = Math.min(20, state.observedTargetSwingSamples + 1);
+                    double sampleDistance = Math.max(1.0, Math.min(4.0, distance));
+                    double learningRate = shieldCounterDifficulty.equals("hard") ? 0.40 : 0.18;
+                    if (Math.abs(sampleDistance - state.learnedTargetAttackDistance) > 0.45
+                        && shieldCounterDifficulty.equals("hard")) learningRate = 0.65;
+                    state.learnedTargetAttackDistance += (sampleDistance - state.learnedTargetAttackDistance) * learningRate;
+                }
+                state.lastObservedTargetSwingTick = serverTick;
+                if (state.previousTargetCooldown >= 0.85f && distance <= 3.0) state.targetSwingCandidate = true;
             }
+            int expectedSwingInterval = Math.max(2, state.observedTargetSwingInterval);
+            long ticksSinceObservedSwing = state.lastObservedTargetSwingTick < 0 ? Long.MAX_VALUE
+                : serverTick - state.lastObservedTargetSwingTick;
+            boolean nearLearnedAttackDistance = Math.abs(distance - state.learnedTargetAttackDistance)
+                <= (shieldCounterDifficulty.equals("hard") ? 0.65 : 0.45);
+            boolean learnedAttackWindow = state.observedTargetSwingSamples >= 2 && nearLearnedAttackDistance
+                && ticksSinceObservedSwing >= expectedSwingInterval - 1
+                && ticksSinceObservedSwing <= expectedSwingInterval + 1;
+            if (learnedAttackWindow && !targetEatingFood && !isCobwebbed(bot)
+                && state.adaptiveShieldTicks <= 0 && distance <= 4.0) {
+                state.adaptiveShieldTicks = shieldCounterDifficulty.equals("hard") ? 8 : 14;
+            }
+            if (state.adaptiveShieldTicks > 0) state.adaptiveShieldTicks--;
             if (state.targetSwingCandidate && !targetSwinging) {
                 state.targetSwingCandidate = false;
                 if (serverTick - state.lastBotDamageTick > 2 && !state.critChainActive
@@ -725,20 +754,27 @@ public final class BotAiController {
             if (difficulty.equals("hard")) {
                 if (state.shieldBreakPlan < 0) {
                     float roll = RANDOM.nextFloat();
-                    if (roll < 0.30f) state.shieldBreakPlan = 0;       // quick axe attempt
-                    else if (roll < 0.58f) state.shieldBreakPlan = 1;  // wait for unshield
-                    else if (roll < 0.80f) state.shieldBreakPlan = 2;  // flank / backstab
-                    else state.shieldBreakPlan = 3;                    // pressure without breaking
+                    boolean skipBreak = distance <= 2.4 ? roll < 0.20f : roll < 0.10f;
+                    if (skipBreak) {
+                        state.shieldBreakPlan = 3;
+                    } else {
+                        float planRoll = RANDOM.nextFloat();
+                        boolean lowHealthClose = target.getHealth() <= 6.0f && distance <= 2.0;
+                        float waitChance = lowHealthClose ? 0.35f : 0.20f;
+                        if (planRoll < waitChance) state.shieldBreakPlan = 1;
+                        else if (planRoll < waitChance + 0.18f) state.shieldBreakPlan = 2;
+                        else state.shieldBreakPlan = 0;
+                    }
                 }
                 if (state.shieldBreakPlan == 0) {
-                    if (state.axeBreakDelay < 0) state.axeBreakDelay = difficulty.equals("medium") ? 6 + RANDOM.nextInt(7) : 3;
+                    if (state.axeBreakDelay < 0) state.axeBreakDelay = 2 + RANDOM.nextInt(5);
                     if (--state.axeBreakDelay <= 0) {
                         state.axeBreakReady = true;
                         state.axeBreakReadyTicks = 12;
                         state.axeBreakDelay = -1;
                     }
                 } else if (state.shieldBreakPlan == 1) {
-                    state.shieldBreakWaitTicks = 60;
+                    state.shieldBreakWaitTicks = 20;
                     // Keep shielding during the wait; movement continues through updateMovement.
                 } else if (state.shieldBreakPlan == 2) {
                     state.positioningForBackstab = true;
@@ -759,9 +795,9 @@ public final class BotAiController {
                     if (difficulty.equals("easy")) {
                         state.axeBreakDelay = 20; // exactly 1 second
                     } else if (difficulty.equals("medium")) {
-                        state.axeBreakDelay = distance <= 2.0
-                            ? 16 + RANDOM.nextInt(45) // 0.8 to 3 seconds at 2 blocks or closer
-                            : 4 + RANDOM.nextInt(7); // 4 to 10 ticks from 2 to 3 blocks
+                        boolean botHasComboLead = state.successfulHitsInCombo >= 2
+                            && serverTick - state.lastBotDamageTick > 20;
+                        state.axeBreakDelay = botHasComboLead ? 2 : 10 + RANDOM.nextInt(9);
                     } else {
                         state.axeBreakDelay = 20;
                     }
@@ -797,6 +833,7 @@ public final class BotAiController {
             && state.shieldPressureHits >= state.nextShieldTrapHit;
         boolean hardRandomShield = hard && distance <= 4.0 && !enemyEating && !targetInCobweb
             && !comboPressure && RANDOM.nextFloat() < 0.025f;
+        boolean adaptiveShield = state.adaptiveShieldTicks > 0 && distance <= 4.0;
         boolean shieldDurationExpired = state.botShielding && state.botShieldTicks >= state.botShieldMaxTicks;
         if (shieldDurationExpired) state.botShieldCooldownTicks = 8 + RANDOM.nextInt(13);
         boolean fallingCritRelease = !bot.isOnGround() && bot.fallDistance > 0.0f;
@@ -805,12 +842,14 @@ public final class BotAiController {
             && !state.autoEating && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && !shieldDurationExpired && !enemyEating && !targetInCobweb && !comboPressure
             && !fallingCritRelease && distance <= 4.0;
+        if (!hard && adaptiveShield && shieldEquipped && !enemyEating && !targetInCobweb
+            && !comboPressure && !state.autoEating && state.botShieldCooldownTicks <= 0) shouldShield = true;
         if (hard) {
             shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon
                 && !state.autoEating && state.botShieldDisabledTicks <= 0
                 && state.botShieldCooldownTicks <= 0 && !shieldDurationExpired
                 && !enemyEating && !targetInCobweb && !comboPressure && !fallingCritRelease && distance <= 4.0
-                && (postAttackShield || hardWait || hardShieldTrap || hardRandomShield || state.botShielding);
+                && (postAttackShield || hardWait || hardShieldTrap || hardRandomShield || adaptiveShield || state.botShielding);
         }
 
         if (hard && !enemyEating && !targetInCobweb && !comboPressure && !state.botShielding
