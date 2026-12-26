@@ -43,7 +43,7 @@ public final class CobwebController {
         boolean targetWasBlocking;
         int targetShieldDropTicks = -1;
         Pending pending;
-        int waterReactionTicks;
+        int waterReactionTicks = -1;
         BlockPos waterPos;
         int waterReturnTicks;
         long waterPlacedTick = -1;
@@ -94,11 +94,13 @@ public final class CobwebController {
             return true;
         }
 
-        if (isWebbedHead(bot) || !bot.canSee(target)) return false;
+        if (isWebbedHead(bot)) return false;
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
         if (distance > 3.5) return false;
 
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
+        if (profile.pressurePlateWebbing && handlePressurePlateWebbing(target, tick, brain)) return true;
+        if (!bot.canSee(target)) return false;
         int webCount = countCobwebs(bot);
         boolean reducedWebReserve = (difficulty.equals("medium") || difficulty.equals("hard")) && webCount <= 20;
         boolean targetEating = target.isUsingItem() && isFood(target.getActiveItem());
@@ -112,8 +114,6 @@ public final class CobwebController {
         BlockPos targetFeet = target.getBlockPos();
         BlockPos behind = behindTarget(target);
         BlockPos head = targetFeet.up();
-
-        if (profile.pressurePlateWebbing && handlePressurePlateWebbing(target, tick, brain)) return true;
 
         // Hitweb is paced by successful hits: choose 6, 8, or 10 each cycle.
         // If the configured chance fails, skip this cycle rather than retrying every tick.
@@ -219,14 +219,13 @@ public final class CobwebController {
         boolean inWeb = world.getBlockState(feet).isOf(Blocks.COBWEB)
             || world.getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
         if (!inWeb) {
-            brain.waterReactionTicks = 10;
+            brain.waterReactionTicks = -1;
             return;
         }
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
         if ("medium".equals(difficulty) && (distance < 3.0 || distance > 6.0)) return;
-        if (brain.waterReactionTicks <= 0) brain.waterReactionTicks = 10;
-        brain.waterReactionTicks--;
-        if (brain.waterReactionTicks > 0) return;
+        if (brain.waterReactionTicks < 0) brain.waterReactionTicks = 10;
+        if (--brain.waterReactionTicks > 0) return;
 
         int slot = -1;
         for (int i = 0; i < inventory.size(); i++) {
@@ -236,7 +235,7 @@ public final class CobwebController {
             }
         }
         if (slot < 0) {
-            brain.waterReactionTicks = 10;
+            brain.waterReactionTicks = -1;
             return;
         }
         int previous = inventory.getSelectedSlot();
@@ -254,7 +253,7 @@ public final class CobwebController {
             brain.waterPreviousSlot = previous;
         } else {
             inventory.setSelectedSlot(previous);
-            brain.waterReactionTicks = 10;
+            brain.waterReactionTicks = -1;
         }
     }
 
