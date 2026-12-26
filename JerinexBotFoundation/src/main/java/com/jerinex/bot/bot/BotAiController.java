@@ -243,6 +243,7 @@ public final class BotAiController {
             if (bot == null || !bot.isAlive()) continue;
 
             String id = key(bot.getName().getString());
+            recordNearbyAttackers(bot, id);
             CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()), serverTick);
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
@@ -1859,6 +1860,17 @@ public final class BotAiController {
         }
         if (weakest != null) BASE_TARGETS.put(id, weakest.getUuid());
         return weakest;
+    }
+
+    private static void recordNearbyAttackers(ServerPlayerEntity bot, String id) {
+        Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
+        for (PlayerEntity player : bot.getEntityWorld().getPlayers()) {
+            if (player == bot || !player.isAlive() || !player.handSwinging) continue;
+            if (bot.squaredDistanceTo(player) > 16.0) continue;
+            Vec3d towardBot = bot.getEyePos().subtract(player.getEyePos()).normalize();
+            if (player.getRotationVec(1.0f).normalize().dotProduct(towardBot) < 0.45) continue;
+            attackers.put(player.getUuid(), serverTick);
+        }
     }
 
     private static boolean isCobwebbed(LivingEntity entity) {
