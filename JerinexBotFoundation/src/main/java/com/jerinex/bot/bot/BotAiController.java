@@ -141,6 +141,8 @@ public final class BotAiController {
         double aimOffsetZ;
         final Deque<Long> hitsTaken = new ArrayDeque<>();
         int enemyShieldHoldTicks;
+        int shieldPressureHits;
+        int nextShieldTrapHit = 2 + RANDOM.nextInt(4);
         int axeBreakDelay = -1;
         int shieldBreakWaitTicks = -1;
         int shieldBreakCooldownTicks;
@@ -545,6 +547,10 @@ public final class BotAiController {
                     state.lastAttackWasSprint = sprintAtAttack;
                     state.wasSprintFallingAttack = !bot.isOnGround() && bot.fallDistance > 0.0f && sprintAtAttack;
                     state.fallingSprintTechAttack = false;
+                    if (target.isBlocking() && distance <= 3.0
+                        && BotManager.difficulty(bot.getName().getString()).equals("hard")) {
+                        state.shieldPressureHits++;
+                    }
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
                     if (state.shieldCounterReady) {
@@ -673,7 +679,7 @@ public final class BotAiController {
                 state.axeBreakDelay = -1;
             }
         } else if (canBreak && !state.axeBreakReady) {
-            if (difficulty.equals("hard") || difficulty.equals("medium")) {
+            if (difficulty.equals("hard")) {
                 if (state.shieldBreakPlan < 0) {
                     float roll = RANDOM.nextFloat();
                     if (roll < 0.30f) state.shieldBreakPlan = 0;       // quick axe attempt
@@ -744,16 +750,23 @@ public final class BotAiController {
         boolean comboPressure = state.successfulHitsInCombo >= 2;
         boolean hard = difficulty.equals("hard");
         boolean hardWait = hard && state.shieldBreakWaitTicks >= 0 && enemyShielding;
-        boolean hardShieldTrap = hard && enemyShielding && distance <= 3.8
-            && state.shieldBreakPlan == 1;
-        boolean hardRandomShield = (hard || difficulty.equals("medium")) && distance <= 3.8 && !enemyEating && !targetInCobweb
-            && !comboPressure && RANDOM.nextFloat() < (hard ? 0.22f : 0.12f);
+        boolean hardShieldTrap = hard && distance <= 3.8
+            && state.shieldPressureHits >= state.nextShieldTrapHit;
+        boolean hardRandomShield = hard && distance <= 3.8 && !enemyEating && !targetInCobweb
+            && !comboPressure && RANDOM.nextFloat() < 0.025f;
         boolean shieldDurationExpired = state.botShielding && state.botShieldTicks >= state.botShieldMaxTicks;
         if (shieldDurationExpired) state.botShieldCooldownTicks = 8 + RANDOM.nextInt(13);
         boolean shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon && !totemPreferred
             && !state.autoEating && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && !shieldDurationExpired && !enemyEating && !targetInCobweb && !comboPressure
             && distance <= 3.8;
+        if (hard) {
+            shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon
+                && !state.autoEating && state.botShieldDisabledTicks <= 0
+                && state.botShieldCooldownTicks <= 0 && !shieldDurationExpired
+                && !enemyEating && !targetInCobweb && !comboPressure && distance <= 3.8
+                && (hardWait || hardShieldTrap || hardRandomShield || state.botShielding);
+        }
 
         if (hard && !enemyEating && !targetInCobweb && !comboPressure && !state.botShielding
             && distance <= 3.8 && !enemyShielding && state.shieldCounterCooldownTicks <= 0
@@ -777,6 +790,10 @@ public final class BotAiController {
         if (shouldShield && !state.botShielding) {
             bot.setCurrentHand(Hand.OFF_HAND);
             state.botShielding = true;
+            if (hard && state.shieldPressureHits >= state.nextShieldTrapHit) {
+                state.shieldPressureHits = 0;
+                state.nextShieldTrapHit = 2 + RANDOM.nextInt(4);
+            }
             state.botShieldTicks = 0;
             state.botShieldMaxTicks = 20 + RANDOM.nextInt(41); // 1 to 3 seconds maximum per raise
             state.botShieldLockTicks = 6 + RANDOM.nextInt(5);
