@@ -244,6 +244,7 @@ public final class CobwebController {
             slot = previous;
         }
         inventory.setSelectedSlot(slot);
+        aimAt(bot, feet);
         if (world.getBlockState(feet).isOf(Blocks.COBWEB)) {
             world.setBlockState(feet, Blocks.WATER.getDefaultState());
             inventory.setStack(slot, Items.BUCKET.getDefaultStack());
