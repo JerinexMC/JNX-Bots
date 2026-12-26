@@ -450,7 +450,7 @@ public final class BotAiController {
             boolean pCritFalling = !pCritEnabled || !state.pCritGate
                 || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
             boolean hitSelectReleased = true;
-            boolean urgentShieldFollowup = state.unshieldPunishReady || state.shieldStunReady;
+            boolean urgentShieldFollowup = state.axeBreakReady || state.unshieldPunishReady || state.shieldStunReady;
             boolean normalAttackAllowed = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0 && (pCritFalling || serverTick - state.lastBotDamageTick >= 8)
@@ -462,7 +462,7 @@ public final class BotAiController {
                 && (state.axeBreakReady || urgentShieldFollowup || state.baitTicks <= 0 || distance <= 1.65);
 
             if (mayAttack) {
-                if (state.comboWhiff > 0) {
+                if (state.comboWhiff > 0 && !urgentShieldFollowup) {
                     state.comboWhiff--;
                     bot.swingHand(Hand.MAIN_HAND); // deliberate visual whiff: swing without applying damage
                 } else {
