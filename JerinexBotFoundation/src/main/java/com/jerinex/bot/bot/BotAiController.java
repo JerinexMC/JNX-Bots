@@ -34,6 +34,7 @@ public final class BotAiController {
     private static final Map<String, Long> KIT_CHECK_TICKS = new HashMap<>();
     private static final Map<String, Long> ARMOR_CHECK_TICKS = new HashMap<>();
     private static final Map<String, UUID> TARGET_CACHE = new HashMap<>();
+    private static final Map<String, UUID> BASE_TARGETS = new HashMap<>();
     private static final Map<String, Long> TARGET_SCAN_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
     private static final Random RANDOM = new Random();
@@ -179,6 +180,7 @@ public final class BotAiController {
     public static void setTarget(String botName, PlayerEntity target) {
         String id = key(botName);
         TARGETS.put(id, target.getUuid());
+        BASE_TARGETS.put(id, target.getUuid());
         TARGET_CACHE.put(id, target.getUuid());
         TARGET_SCAN_TICKS.put(id, serverTick);
         STATES.remove(id);
@@ -219,6 +221,7 @@ public final class BotAiController {
         KIT_CHECK_TICKS.remove(id);
         ARMOR_CHECK_TICKS.remove(id);
         TARGET_CACHE.remove(id);
+        BASE_TARGETS.remove(id);
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
         RECENT_ATTACKERS.remove(id);
@@ -1832,6 +1835,15 @@ public final class BotAiController {
             Entity found = bot.getEntityWorld().getEntity(explicitId);
             if (found instanceof LivingEntity living && living.isAlive() && living != bot) return living;
             TARGETS.remove(id);
+            BASE_TARGETS.remove(id);
+        }
+        UUID baseId = BASE_TARGETS.get(id);
+        if (baseId != null) {
+            Entity baseEntity = bot.getEntityWorld().getEntity(baseId);
+            if (baseEntity instanceof PlayerEntity basePlayer && basePlayer.isAlive() && basePlayer != bot
+                && bot.squaredDistanceTo(basePlayer) <= BotConfig.forBot(bot.getName().getString()).maxTargetDistance
+                    * BotConfig.forBot(bot.getName().getString()).maxTargetDistance) return basePlayer;
+            BASE_TARGETS.remove(id);
         }
         BotConfig profile=BotConfig.forBot(bot.getName().getString());if(!profile.swordAutoTargetEnabled)return null;
         PlayerEntity weakest = null;
@@ -1845,6 +1857,7 @@ public final class BotAiController {
             double score = weaknessScore(player) + Math.sqrt(distanceSq) * 0.35;
             if (score < best) { best = score; weakest = player; }
         }
+        if (weakest != null) BASE_TARGETS.put(id, weakest.getUuid());
         return weakest;
     }
 
