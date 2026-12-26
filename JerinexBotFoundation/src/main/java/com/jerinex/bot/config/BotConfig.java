@@ -24,6 +24,7 @@ public final class BotConfig {
     public boolean shieldingEnabled = true;
     public boolean firstEncounterShielding = true;
     public boolean autoShieldBreak = true;
+    public boolean stunEnabled = true;
     public double swordAutoAttackRange = 3.0;
     public double maxTargetDistance = 32.0;
 
@@ -109,6 +110,8 @@ public final class BotConfig {
             }
             default -> { return INSTANCE; }
         }
+        profile.stunEnabled = INSTANCE.stunEnabled;
+        if (difficulty.equals("easy")) profile.stunEnabled = false;
         profile.showStatusMessages = true;
         profile.debugLogging = false;
         profile.showNameTags = true;
@@ -210,6 +213,7 @@ public final class BotConfig {
             case "shielding" -> INSTANCE.shieldingEnabled = enabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding = enabled;
             case "auto-shield-break" -> INSTANCE.autoShieldBreak = enabled;
+            case "stun" -> INSTANCE.stunEnabled = enabled;
             case "target-bots" -> INSTANCE.targetBots = enabled;
             case "strafing" -> INSTANCE.strafing = enabled;
             case "w-tap" -> INSTANCE.wTap = enabled;
@@ -246,6 +250,7 @@ public final class BotConfig {
             case "shielding" -> INSTANCE.shieldingEnabled = !INSTANCE.shieldingEnabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding = !INSTANCE.firstEncounterShielding;
             case "auto-shield-break" -> INSTANCE.autoShieldBreak = !INSTANCE.autoShieldBreak;
+            case "stun" -> INSTANCE.stunEnabled = !INSTANCE.stunEnabled;
             case "target-bots" -> INSTANCE.targetBots = !INSTANCE.targetBots;
             case "strafing" -> INSTANCE.strafing = !INSTANCE.strafing;
             case "w-tap" -> INSTANCE.wTap = !INSTANCE.wTap;
@@ -283,6 +288,7 @@ public final class BotConfig {
             case "shielding" -> INSTANCE.shieldingEnabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding;
             case "auto-shield-break" -> INSTANCE.autoShieldBreak;
+            case "stun" -> INSTANCE.stunEnabled;
             case "target-bots" -> INSTANCE.targetBots;
             case "strafing" -> INSTANCE.strafing;
             case "w-tap" -> INSTANCE.wTap;
