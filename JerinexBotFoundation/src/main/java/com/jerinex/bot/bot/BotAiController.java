@@ -326,10 +326,10 @@ public final class BotAiController {
             if (state.initialRangeTicks > 0) state.initialRangeTicks--;
 
             boolean targetSwinging = target instanceof PlayerEntity p && p.handSwinging;
-            if (BotManager.difficulty(bot.getName().getString()).equals("hard")
+            if ((BotManager.difficulty(bot.getName().getString()).equals("hard") || BotManager.difficulty(bot.getName().getString()).equals("medium"))
                 && state.botShielding && targetSwinging && !state.targetSwingWasActive
                 && distance <= 3.8 && state.shieldCounterCooldownTicks <= 0
-                && RANDOM.nextFloat() < 0.78f) {
+                && RANDOM.nextFloat() < (BotManager.difficulty(bot.getName().getString()).equals("medium") ? 0.58f : 0.78f)) {
                 state.shieldCounterJumped = false;
                 state.shieldCounterReady = false;
                 state.shieldCounterReshieldTicks = 0;
@@ -422,7 +422,7 @@ public final class BotAiController {
             updateMovement(bot, target, state, distance);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             equipCombatWeapon(bot, target, state);
-            updateAutoEat(bot, state);
+            updateAutoEat(bot, state, target, distance);
             if (CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
@@ -616,11 +616,16 @@ public final class BotAiController {
         offhand = bot.getOffHandStack();
         boolean shieldEquipped = !offhand.isEmpty()
             && Registries.ITEM.getId(offhand.getItem()).getPath().equals("shield");
+        String mainHandId = bot.getMainHandStack().isEmpty() ? "" : Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath();
+        boolean holdingCombatWeapon = mainHandId.endsWith("_sword") || mainHandId.endsWith("_axe")
+            || mainHandId.equals("mace") || mainHandId.equals("trident") || mainHandId.contains("spear");
         boolean enemyShielding = target.isBlocking() || (target.isUsingItem()
             && !target.getActiveItem().isEmpty()
             && Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("shield"));
-        boolean enemyEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
-            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        boolean enemyEating = (target.isUsingItem() && !target.getActiveItem().isEmpty()
+            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
+            || isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
+            || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath());
         boolean targetInCobweb = target.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
         boolean justFinishedEating = state.targetWasEating && !enemyEating;
         state.targetWasEating = enemyEating;
@@ -737,16 +742,16 @@ public final class BotAiController {
         boolean hardShieldTrap = hard && enemyShielding && distance <= 3.8
             && state.shieldBreakPlan == 1;
         boolean hardRandomShield = hard && distance <= 3.8 && !enemyEating && !targetInCobweb
-            && !comboPressure && RANDOM.nextFloat() < 0.055f;
+            && !comboPressure && RANDOM.nextFloat() < 0.22f;
         boolean shieldDurationExpired = state.botShielding && state.botShieldTicks >= state.botShieldMaxTicks;
         if (shieldDurationExpired) state.botShieldCooldownTicks = 8 + RANDOM.nextInt(13);
-        boolean shouldShield = config.shieldingEnabled && shieldEquipped && !totemPreferred
+        boolean shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon && !totemPreferred
             && !state.autoEating && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && !shieldDurationExpired && !enemyEating && !targetInCobweb && !comboPressure
-            && (hardWait || hardShieldTrap || hardRandomShield
+            && distance <= 3.8 && (hardWait || hardShieldTrap || hardRandomShield
                 || state.shieldCounterReshieldTicks > 0
                 || (firstEncounterShield && !bot.isOnGround())
-                || (distance <= 3.8 && (enemyFalling || tookRecentHit || recoveryShield)));
+                || enemyFalling || tookRecentHit || recoveryShield || enemyShielding);
 
         if (hard && !enemyEating && !targetInCobweb && !comboPressure && !state.botShielding
             && distance <= 3.8 && !enemyShielding && state.shieldCounterCooldownTicks <= 0
@@ -1476,7 +1481,7 @@ public final class BotAiController {
             || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
     }
 
-    private static void updateAutoEat(ServerPlayerEntity bot, State state) {
+    private static void updateAutoEat(ServerPlayerEntity bot, State state, LivingEntity target, double distance) {
         ItemStack active = bot.getActiveItem();
         if (bot.isUsingItem() && state.botShielding) {
             bot.clearActiveItem();
@@ -1489,7 +1494,13 @@ public final class BotAiController {
             return;
         }
         if (state.autoEating) state.autoEating = false;
-        if (bot.getHealth() > 8.0f || bot.isUsingItem()) return;
+        boolean opponentEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
+            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        boolean eatAtDistance = distance >= 6.0;
+        boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
+        boolean emergencyEat = bot.getHealth() <= 8.0f;
+        if ((!eatAtDistance && !eatWithLowerHealth && !emergencyEat)
+            || bot.getHungerManager().getFoodLevel() >= 20 || bot.isUsingItem()) return;
 
         var inventory = bot.getInventory();
         int foodSlot = -1;
