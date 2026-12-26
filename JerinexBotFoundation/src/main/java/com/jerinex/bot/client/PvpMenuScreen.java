@@ -22,7 +22,10 @@ public final class PvpMenuScreen extends Screen {
             client.setScreen(new MovementScreen())).dimensions(x, y, 210, 38).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Shielding").formatted(Formatting.GOLD, Formatting.BOLD), b ->
             client.setScreen(new ShieldingScreen())).dimensions(x, y + 48, 210, 38).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Cobweb System").formatted(Formatting.WHITE, Formatting.BOLD), b ->\n            client.setScreen(new CobwebSettingsScreen())).dimensions(x, y + 96, 210, 38).build());\n        addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())\n            .dimensions(x, y + 144, 210, 20).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Cobweb System").formatted(Formatting.WHITE, Formatting.BOLD), b ->
+            client.setScreen(new CobwebSettingsScreen())).dimensions(x, y + 96, 210, 38).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
+            .dimensions(x, y + 144, 210, 20).build());
     }
 
     @Override
@@ -31,7 +34,8 @@ public final class PvpMenuScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, title, width / 2, 28, 0xFFFFFF);
         context.drawItem(new ItemStack(Items.DIAMOND_SWORD), width / 2 - 118, height / 2 - 52);
         context.drawItem(new ItemStack(Items.DIAMOND_BOOTS), width / 2 - 118, height / 2 - 4);
-        context.drawItem(new ItemStack(Items.SHIELD), width / 2 - 118, height / 2 + 44);\n        context.drawItem(new ItemStack(Items.COBWEB), width / 2 - 118, height / 2 + 92);
+        context.drawItem(new ItemStack(Items.SHIELD), width / 2 - 118, height / 2 + 44);
+        context.drawItem(new ItemStack(Items.COBWEB), width / 2 - 118, height / 2 + 92);
         context.drawCenteredTextWithShadow(textRenderer,
             Text.literal("Bot-only PvP training settings"), width / 2, 48, 0xAAAAAA);
         super.render(context, mouseX, mouseY, delta);
