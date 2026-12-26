@@ -808,7 +808,7 @@ public final class BotAiController {
             if (bot.getHealth() <= 8.0f && state.hitsTaken.size() >= 2
                 && isSwordKitCached(bot, key(bot.getName().getString())) && !hasFoodInInventory(bot)) {
                 state.panicRetreatActive = true;
-                state.panicRetreatTicks = 100;
+                state.panicRetreatTicks = 10;
             }
             if (state.uppercutAwaitingNextHit) {
                 state.uppercutInterrupted = true;
@@ -1256,7 +1256,7 @@ public final class BotAiController {
             Vec3d desired = desiredPoint.subtract(new Vec3d(bot.getX(), 0.0, bot.getZ()));
             if (desired.lengthSquared() > 0.0001) toward = desired.normalize();
         }
-        boolean approaching = distance > 1.5 || state.repositionSequence || allowClosePressure;
+        boolean approaching = distance > 1.5 || allowClosePressure;
         boolean diagonalRetreat = state.movementMode == 5 || state.movementMode == 6;
         boolean backpedaling = (state.movementMode == 1 || diagonalRetreat)
             || (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
@@ -1333,7 +1333,9 @@ public final class BotAiController {
         boolean targetWebbed = bot.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
         if (targetWebbed && distance <= 3.0) {
             if (distance < 2.7) {
-                horizontal = toward.multiply(-0.18);
+                Vec3d awayFromWebbedTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+                if (awayFromWebbedTarget.lengthSquared() > 0.0001) awayFromWebbedTarget = awayFromWebbedTarget.normalize();
+                horizontal = awayFromWebbedTarget.multiply(0.18);
                 bot.setSprinting(true);
             } else {
                 horizontal = Vec3d.ZERO;
@@ -1505,17 +1507,19 @@ public final class BotAiController {
     private static boolean isSwordKitCached(ServerPlayerEntity bot,String id){long last=KIT_CHECK_TICKS.getOrDefault(id,Long.MIN_VALUE);if(!KIT_CACHE.containsKey(id)||serverTick-last>=100){KIT_CACHE.put(id,isSwordKit(bot));KIT_CHECK_TICKS.put(id,serverTick);}return KIT_CACHE.getOrDefault(id,false);}
 
     private static boolean isSwordKit(ServerPlayerEntity bot) {
+        boolean swordFound = false;
         for (int slot = 0; slot < bot.getInventory().size(); slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (stack.isEmpty()) continue;
             String item = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (item.endsWith("_sword")) swordFound = true;
             if (item.equals("cobweb") || item.equals("wind_charge")
                 || item.equals("mace") || item.contains("spear") || item.equals("trident")
                 || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")) {
                 return false;
             }
         }
-        return true;
+        return swordFound;
     }
 
 
