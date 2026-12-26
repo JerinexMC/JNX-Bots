@@ -158,6 +158,7 @@ public final class BotAiController {
         boolean targetWasEating;
         boolean autoEating;
         int axeBreakReadyTicks;
+        long goldenAppleAggroUntil;
     }
 
     public static void setTarget(String botName, PlayerEntity target) {
@@ -239,6 +240,15 @@ public final class BotAiController {
             }
 
             updateCombatSignals(bot, target, state);
+            boolean targetEatingGoldenApple = target.isUsingItem() && !target.getActiveItem().isEmpty()
+                && (Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("golden_apple")
+                    || Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("enchanted_golden_apple"));
+            double targetDistance = Math.sqrt(bot.squaredDistanceTo(target));
+            if (targetEatingGoldenApple && targetDistance <= 5.0) {
+                state.goldenAppleAggroUntil = serverTick + 60;
+                state.critChainActive = true;
+            }
+            if (serverTick <= state.goldenAppleAggroUntil && targetDistance <= 5.0) state.critChainActive = true;
             if (state.botShieldLockTicks > 0) state.botShieldLockTicks--;
             if (state.targetShieldDisabledTicks > 0) state.targetShieldDisabledTicks--;
             if (state.botShieldDisabledTicks > 0) state.botShieldDisabledTicks--;
@@ -564,9 +574,9 @@ public final class BotAiController {
         offhand = bot.getOffHandStack();
         boolean shieldEquipped = !offhand.isEmpty()
             && Registries.ITEM.getId(offhand.getItem()).getPath().equals("shield");
-        boolean enemyShielding = target.isUsingItem()
+        boolean enemyShielding = target.isBlocking() || (target.isUsingItem()
             && !target.getActiveItem().isEmpty()
-            && Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("shield");
+            && Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("shield"));
         boolean enemyEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
         boolean justFinishedEating = state.targetWasEating && !enemyEating;
@@ -597,7 +607,7 @@ public final class BotAiController {
         boolean canBreak = config.autoShieldBreak && enemyHasShield && axeAvailable
             && !state.botShielding && !bot.isUsingItem() && state.shieldBreakCooldownTicks <= 0
             && distance > 0.0 && distance <= 3.0
-            && isFacingTarget(bot, target, 45.0f) && comboReady;
+            && isFacingTarget(bot, target, 60.0f) && comboReady;
 
         if (state.shieldBreakWaitTicks >= 0) {
             if (!enemyShielding) {
