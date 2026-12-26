@@ -86,7 +86,9 @@ public final class CobwebController {
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
         if (distance > 3.5) return false;
 
-        CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);\n        int webCount = countCobwebs(bot);\n        boolean reducedWebReserve = (difficulty.equals("medium") || difficulty.equals("hard")) && webCount <= 20;
+        CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
+        int webCount = countCobwebs(bot);
+        boolean reducedWebReserve = (difficulty.equals("medium") || difficulty.equals("hard")) && webCount <= 20;
         boolean targetEating = target.isUsingItem() && isFood(target.getActiveItem());
         if (targetEating) brain.lastTargetEatTick = tick;
 
