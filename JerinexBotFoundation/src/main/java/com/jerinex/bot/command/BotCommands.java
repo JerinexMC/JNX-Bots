@@ -132,7 +132,10 @@ public final class BotCommands {
                                 .executes(context -> {
                                     String botName = StringArgumentType.getString(context, "bot");
                                     String kit = StringArgumentType.getString(context, "kit");
-                                    ServerPlayerEntity recipient = context.getSource().getServer().getPlayerManager().getPlayer(botName);
+                                    ServerPlayerEntity recipient = BotManager.get(botName);
+                                    if (recipient == null) {
+                                        recipient = context.getSource().getServer().getPlayerManager().getPlayer(botName);
+                                    }
                                     if (recipient == null) {
                                         context.getSource().sendError(Text.literal("No online player named " + botName + " was found."));
                                         return 0;
