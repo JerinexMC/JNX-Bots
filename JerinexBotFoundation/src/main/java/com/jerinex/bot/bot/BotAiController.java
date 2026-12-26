@@ -13,6 +13,7 @@ import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
@@ -155,6 +156,8 @@ public final class BotAiController {
         boolean firstShieldJumpStarted;
         boolean firstShieldJumpDone;
         boolean targetWasEating;
+        boolean autoEating;
+        int axeBreakReadyTicks;
     }
 
     public static void setTarget(String botName, PlayerEntity target) {
@@ -240,6 +243,11 @@ public final class BotAiController {
             if (state.targetShieldDisabledTicks > 0) state.targetShieldDisabledTicks--;
             if (state.botShieldDisabledTicks > 0) state.botShieldDisabledTicks--;
             if (state.shieldBreakCooldownTicks > 0) state.shieldBreakCooldownTicks--;
+            if (state.axeBreakReady && state.axeBreakReadyTicks > 0 && --state.axeBreakReadyTicks == 0) {
+                state.axeBreakReady = false;
+                state.shieldBreakCooldownTicks = Math.max(state.shieldBreakCooldownTicks, 10);
+                equipBestSword(bot);
+            }
             if (state.shieldStunDelay > 0 && --state.shieldStunDelay == 0) state.shieldStunReady = true;
             while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
                 state.hitsTaken.removeFirst();
@@ -359,6 +367,11 @@ public final class BotAiController {
             boolean priorityAction = hasExternalPriorityAction(bot);
 
             updateEncounter(bot, target, state, distance);
+            updateAutoEat(bot, state);
+            if (state.panicRetreatActive && (!isSwordKitCached(bot, id) || hasFoodInInventory(bot))) {
+                state.panicRetreatActive = false;
+                state.panicRetreatTicks = 0;
+            }
             updateMovement(bot, target, state, distance);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             equipCombatWeapon(bot, target, state);
@@ -481,6 +494,7 @@ public final class BotAiController {
                     bot.swingHand(Hand.MAIN_HAND);
                     if (state.axeBreakReady) {
                         state.axeBreakReady = false;
+                        state.axeBreakReadyTicks = 0;
                         state.axeBreakDelay = -1;
                         state.shieldBreakWaitTicks = -1;
                         state.shieldBreakCooldownTicks = 60;
@@ -592,6 +606,7 @@ public final class BotAiController {
             } else if (--state.shieldBreakWaitTicks <= 0) {
                 state.shieldBreakWaitTicks = -1;
                 state.axeBreakReady = true;
+                state.axeBreakReadyTicks = 12;
             }
         } else if (canBreak && !state.axeBreakReady) {
             if (state.axeBreakDelay < 0) {
@@ -612,6 +627,7 @@ public final class BotAiController {
                     state.axeBreakDelay = -1;
                 } else {
                     state.axeBreakReady = true;
+                state.axeBreakReadyTicks = 12;
                     state.axeBreakDelay = -1;
                 }
             }
@@ -737,7 +753,7 @@ public final class BotAiController {
             || id.contains("rabbit") || id.contains("cod") || id.contains("salmon")
             || id.contains("potato") || id.contains("carrot") || id.contains("stew")
             || id.contains("cookie") || id.contains("melon") || id.contains("chorus_fruit")
-            || id.contains("rotten_flesh");
+            || id.contains("rotten_flesh") || id.contains("golden_carrot") || id.contains("honey_bottle");
     }
 
     private static int openingDelayTicks(ServerPlayerEntity bot, LivingEntity target) {
@@ -789,7 +805,8 @@ public final class BotAiController {
             }
             state.critChainActive = false;
             state.nextAggroRollTick = serverTick + 25;
-            if (bot.getHealth() <= 8.0f && state.hitsTaken.size() >= 2) {
+            if (bot.getHealth() <= 8.0f && state.hitsTaken.size() >= 2
+                && isSwordKitCached(bot, key(bot.getName().getString())) && !hasFoodInInventory(bot)) {
                 state.panicRetreatActive = true;
                 state.panicRetreatTicks = 100;
             }
@@ -1207,7 +1224,17 @@ public final class BotAiController {
 
         toward = toward.normalize();
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
-        boolean closeCommit = distance <= 2.0;
+        if (state.autoEating && bot.isUsingItem()) {
+            Vec3d retreat = toward.multiply(-0.18);
+            bot.setSprinting(true);
+            bot.setVelocity(retreat.x, bot.getVelocity().y, retreat.z);
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            return;
+        }
+        boolean allowClosePressure = state.hitSelect || state.critChainActive || state.critJumpPending
+            || !bot.isOnGround() || !target.isOnGround() || target.getHealth() <= 8.0f;
+        boolean closeCommit = distance <= 2.0 && (distance > 1.5 || allowClosePressure);
         Vec3d horizontal = Vec3d.ZERO;
         if (closeCommit && BotConfig.forBot(bot.getName().getString()).backstab) {
             double targetYaw = Math.toRadians(target.getYaw());
@@ -1229,7 +1256,7 @@ public final class BotAiController {
             Vec3d desired = desiredPoint.subtract(new Vec3d(bot.getX(), 0.0, bot.getZ()));
             if (desired.lengthSquared() > 0.0001) toward = desired.normalize();
         }
-        boolean approaching = distance > 1.35 || state.repositionSequence;
+        boolean approaching = distance > 1.5 || state.repositionSequence || allowClosePressure;
         boolean diagonalRetreat = state.movementMode == 5 || state.movementMode == 6;
         boolean backpedaling = (state.movementMode == 1 || diagonalRetreat)
             || (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
@@ -1302,6 +1329,18 @@ public final class BotAiController {
             }
         }
 
+        // A webbed opponent gets a wider safety gap: never walk into them inside 2.7 blocks.
+        boolean targetWebbed = bot.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
+        if (targetWebbed && distance <= 3.0) {
+            if (distance < 2.7) {
+                horizontal = toward.multiply(-0.18);
+                bot.setSprinting(true);
+            } else {
+                horizontal = Vec3d.ZERO;
+                bot.setSprinting(false);
+            }
+        }
+
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
         double maxHorizontal = backpedaling ? 0.28 : 0.31;
@@ -1326,6 +1365,46 @@ public final class BotAiController {
         // The attack loop above is responsible for the brief falling-only release window.
         bot.setSprinting(bot.isOnGround()
             || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
+    }
+
+    private static void updateAutoEat(ServerPlayerEntity bot, State state) {
+        ItemStack active = bot.getActiveItem();
+        if (bot.isUsingItem() && !active.isEmpty() && isFoodItem(Registries.ITEM.getId(active.getItem()).getPath())) {
+            state.autoEating = true;
+            bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
+            return;
+        }
+        if (state.autoEating) state.autoEating = false;
+        if (bot.getHealth() > 8.0f || bot.isUsingItem()) return;
+
+        var inventory = bot.getInventory();
+        int foodSlot = -1;
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
+                foodSlot = slot;
+                break;
+            }
+        }
+        if (foodSlot < 0) return;
+        if (foodSlot >= 9) {
+            inventory.swapSlotWithHotbar(foodSlot);
+            foodSlot = inventory.getSelectedSlot();
+        }
+        inventory.setSelectedSlot(foodSlot);
+        bot.setCurrentHand(Hand.MAIN_HAND);
+        if (bot.isUsingItem()) {
+            state.autoEating = true;
+            bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
+        }
+    }
+
+    private static boolean hasFoodInInventory(ServerPlayerEntity bot) {
+        for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) return true;
+        }
+        return false;
     }
 
     private static void equipBestArmor(ServerPlayerEntity bot) {
@@ -1364,8 +1443,8 @@ public final class BotAiController {
         var inventory = bot.getInventory();
         int bestSlot = -1;
         int bestScore = -1;
-        // Sword-kit weapon selection is restricted to the spawned bot's own hotbar.
-        for (int slot = 0; slot < 9; slot++) {
+        // Search the full inventory so a stored sword replaces the axe after shield breaking.
+        for (int slot = 0; slot < inventory.size(); slot++) {
             ItemStack stack = inventory.getStack(slot);
             if (stack.isEmpty()) continue;
             String id = Registries.ITEM.getId(stack.getItem()).getPath();
@@ -1381,6 +1460,10 @@ public final class BotAiController {
                 bestScore = score;
                 bestSlot = slot;
             }
+        }
+        if (bestSlot >= 9) {
+            inventory.swapSlotWithHotbar(bestSlot);
+            bestSlot = inventory.getSelectedSlot();
         }
         if (bestSlot >= 0) inventory.setSelectedSlot(bestSlot);
     }
