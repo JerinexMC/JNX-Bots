@@ -367,7 +367,6 @@ public final class BotAiController {
             boolean priorityAction = hasExternalPriorityAction(bot);
 
             updateEncounter(bot, target, state, distance);
-            updateAutoEat(bot, state);
             if (state.panicRetreatActive && (!isSwordKitCached(bot, id) || hasFoodInInventory(bot))) {
                 state.panicRetreatActive = false;
                 state.panicRetreatTicks = 0;
@@ -375,6 +374,7 @@ public final class BotAiController {
             updateMovement(bot, target, state, distance);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             equipCombatWeapon(bot, target, state);
+            updateAutoEat(bot, state);
             if (CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
@@ -656,7 +656,7 @@ public final class BotAiController {
         }
         if (distance < 3.6) { state.shieldRangeAdaptRolled = false; state.dropShieldForSpacing = false; }
 
-        boolean shouldShield = config.shieldingEnabled && shieldEquipped && !totemPreferred && state.botShieldDisabledTicks <= 0
+        boolean shouldShield = config.shieldingEnabled && shieldEquipped && !totemPreferred && !state.autoEating && state.botShieldDisabledTicks <= 0
             && ((firstEncounterShield && !bot.isOnGround())
                 || (distance <= 3.8 && (enemyFalling || tookRecentHit || recoveryShield)));
         if (distance > 4.2 || (state.dropShieldForSpacing && distance >= 3.6) || flank || (targetThreat && distance <= 4.0)) shouldShield = false;
@@ -716,6 +716,7 @@ public final class BotAiController {
     }
 
     private static void equipCombatWeapon(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (state.autoEating && bot.isUsingItem()) return;
         if (state.axeBreakReady) {
             equipBestAxe(bot);
         } else {
@@ -1379,6 +1380,11 @@ public final class BotAiController {
 
     private static void updateAutoEat(ServerPlayerEntity bot, State state) {
         ItemStack active = bot.getActiveItem();
+        if (bot.isUsingItem() && state.botShielding) {
+            bot.clearActiveItem();
+            state.botShielding = false;
+            state.botShieldLockTicks = 0;
+        }
         if (bot.isUsingItem() && !active.isEmpty() && isFoodItem(Registries.ITEM.getId(active.getItem()).getPath())) {
             state.autoEating = true;
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
