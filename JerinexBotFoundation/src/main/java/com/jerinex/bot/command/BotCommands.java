@@ -113,7 +113,10 @@ public final class BotCommands {
                                     context.getSource().sendError(Text.literal("That name is reserved for a built-in kit."));
                                     return 0;
                                 }
-                                BotKitManager.create(kit, player, context.getSource().getServer());
+                                if (!BotKitManager.create(kit, player, context.getSource().getServer())) {
+                                    context.getSource().sendError(Text.literal("Could not save kit '" + kit + "'. Check the server log for the serialization error."));
+                                    return 0;
+                                }
                                 context.getSource().sendFeedback(() -> Text.literal("Saved your complete inventory as kit '" + kit + "'."), false);
                                 return 1;
                             })
