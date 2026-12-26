@@ -96,7 +96,6 @@ public final class CobwebController {
         }
 
         PlayerInventory inventory = bot.getInventory();
-        handleWateringAway(bot, target, difficulty, tick, brain);
         if (brain.pending != null) {
             Pending pending = brain.pending;
             if (tick < pending.placeAtTick()) {
@@ -230,6 +229,13 @@ public final class CobwebController {
         return true;
     }
 
+    /** Run emergency water escape independently of cobweb placement and kit checks. */
+    public static void tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick) {
+        if (bot == null || !bot.isAlive()) return;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        handleWateringAway(bot, null, difficulty, tick, brain);
+    }
+
     private static void handleWateringAway(ServerPlayerEntity bot, LivingEntity target, String difficulty,
                                              long tick, Brain brain) {
         if (!CobwebConfig.forDifficulty(difficulty).wateringAway) return;
@@ -268,8 +274,10 @@ public final class CobwebController {
             brain.waterHitThreshold = 3 + RANDOM.nextInt(3);
             return;
         }
-        double distance = Math.sqrt(bot.squaredDistanceTo(target));
-        if ("medium".equals(difficulty) && (distance < 3.0 || distance > 6.0)) return;
+        if (target != null && "medium".equals(difficulty)) {
+            double distance = Math.sqrt(bot.squaredDistanceTo(target));
+            if (distance < 3.0 || distance > 6.0) return;
+        }
         if (brain.waterReactionTicks < 0) return;
         if (brain.waterReactionTicks > 0 && --brain.waterReactionTicks > 0) return;
 
