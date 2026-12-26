@@ -73,10 +73,10 @@ public final class CobwebController {
             || world.getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
         if (!webbed) return;
         brain.hitsWhileWebbed++;
-        if (bot.getHealth() <= 4.0f) {
-            brain.waterReactionTicks = RANDOM.nextInt(3);
+        if (bot.getHealth() <= 8.0f) {
+            brain.waterReactionTicks = 6;
         } else if (brain.hitsWhileWebbed >= brain.waterHitThreshold) {
-            brain.waterReactionTicks = 1 + RANDOM.nextInt(5);
+            brain.waterReactionTicks = 6;
         }
     }
 
@@ -173,7 +173,7 @@ public final class CobwebController {
         // Stunweb follows a shield break and a follow-up hit, with a random 2-6 tick wait.
         if (profile.stunWeb && brain.targetShieldDropTicks >= 0
             && brain.targetShieldDropTicks <= 16 && target.getHealth() < brain.lastTargetHealth
-            && tick - brain.lastStunWebTick >= 30 && chance(profile.stunWebChance)
+            && tick - brain.lastStunWebTick >= 30
             && tryQueue(bot, targetFeet, tick, brain)) {
             brain.lastStunWebTick = tick;
             brain.targetShieldDropTicks = -1;
@@ -246,7 +246,7 @@ public final class CobwebController {
         PlayerInventory inventory = bot.getInventory();
 
         if (brain.waterPos != null) {
-            if (tick - brain.waterPlacedTick >= 10) {
+            if (tick - brain.waterPlacedTick >= Math.max(1, brain.waterReturnTicks)) {
                 if (world.getBlockState(brain.waterPos).isOf(Blocks.WATER)) {
                     world.setBlockState(brain.waterPos, Blocks.AIR.getDefaultState());
                     world.playSound(null, brain.waterPos, SoundEvents.ITEM_BUCKET_FILL,
@@ -302,21 +302,39 @@ public final class CobwebController {
         }
         inventory.setSelectedSlot(slot);
         aimAt(bot, webPos);
-        // Replace the actual cobweb block with a source-water block; do not
-        // place water in adjacent air or leave the cobweb underneath it.
-        if (world.getBlockState(webPos).isOf(Blocks.COBWEB)) {
-            world.setBlockState(webPos, Blocks.WATER.getDefaultState());
-            world.playSound(null, webPos, SoundEvents.ITEM_BUCKET_EMPTY,
+        BlockPos waterPlacePos = findWaterAir(world, webPos);
+        if (waterPlacePos != null && world.getBlockState(waterPlacePos).isAir()) {
+            world.setBlockState(waterPlacePos, Blocks.WATER.getDefaultState());
+            world.playSound(null, waterPlacePos, SoundEvents.ITEM_BUCKET_EMPTY,
                 SoundCategory.BLOCKS, 1.0f, 1.0f);
             inventory.setStack(slot, Items.BUCKET.getDefaultStack());
-            brain.waterPos = webPos.toImmutable();
+            brain.waterPos = waterPlacePos.toImmutable();
             brain.waterPlacedTick = tick;
+            brain.waterReturnTicks = countNearbyCobwebBlocks(world, bot.getBlockPos()) >= 3 ? 12 : 6;
             brain.waterSlot = slot;
             brain.waterPreviousSlot = previous;
         } else {
             inventory.setSelectedSlot(previous);
             brain.waterReactionTicks = -1;
         }
+    }
+
+    private static BlockPos findWaterAir(World world, BlockPos webPos) {
+        BlockPos above = webPos.up();
+        if (world.getBlockState(above).isAir()) return above;
+        for (BlockPos candidate : new BlockPos[]{webPos.north(), webPos.south(), webPos.east(), webPos.west(), webPos.up(2)}) {
+            if (world.getBlockState(candidate).isAir()) return candidate;
+        }
+        return null;
+    }
+
+    private static int countNearbyCobwebBlocks(World world, BlockPos center) {
+        int count = 0;
+        for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) for (int z = -2; z <= 2; z++) {
+            if (x * x + y * y + z * z > 4) continue;
+            if (world.getBlockState(center.add(x, y, z)).isOf(Blocks.COBWEB)) count++;
+        }
+        return count;
     }
 
     private static boolean handlePressurePlateWebbing(LivingEntity target, long tick, Brain brain) {
