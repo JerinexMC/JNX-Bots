@@ -24,6 +24,7 @@ public final class BotConfig {
     public boolean shieldingEnabled = true;
     public boolean firstEncounterShielding = true;
     public boolean autoShieldBreak = true;
+    public boolean bunnyhopEnabled = true;
     public boolean stunEnabled = true;
     public double swordAutoAttackRange = 3.0;
     public double maxTargetDistance = 32.0;
@@ -213,6 +214,7 @@ public final class BotConfig {
             case "shielding" -> INSTANCE.shieldingEnabled = enabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding = enabled;
             case "auto-shield-break" -> INSTANCE.autoShieldBreak = enabled;
+            case "bunnyhop" -> INSTANCE.bunnyhopEnabled = enabled;
             case "stun" -> INSTANCE.stunEnabled = enabled;
             case "target-bots" -> INSTANCE.targetBots = enabled;
             case "strafing" -> INSTANCE.strafing = enabled;
@@ -250,6 +252,7 @@ public final class BotConfig {
             case "shielding" -> INSTANCE.shieldingEnabled = !INSTANCE.shieldingEnabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding = !INSTANCE.firstEncounterShielding;
             case "auto-shield-break" -> INSTANCE.autoShieldBreak = !INSTANCE.autoShieldBreak;
+            case "bunnyhop" -> INSTANCE.bunnyhopEnabled = !INSTANCE.bunnyhopEnabled;
             case "stun" -> INSTANCE.stunEnabled = !INSTANCE.stunEnabled;
             case "target-bots" -> INSTANCE.targetBots = !INSTANCE.targetBots;
             case "strafing" -> INSTANCE.strafing = !INSTANCE.strafing;
@@ -288,6 +291,7 @@ public final class BotConfig {
             case "shielding" -> INSTANCE.shieldingEnabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding;
             case "auto-shield-break" -> INSTANCE.autoShieldBreak;
+            case "bunnyhop" -> INSTANCE.bunnyhopEnabled;
             case "stun" -> INSTANCE.stunEnabled;
             case "target-bots" -> INSTANCE.targetBots;
             case "strafing" -> INSTANCE.strafing;
