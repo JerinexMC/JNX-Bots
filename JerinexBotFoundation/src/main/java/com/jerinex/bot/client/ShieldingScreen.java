@@ -18,7 +18,8 @@ public final class ShieldingScreen extends Screen {
         int y = 78;
         addToggle(x, y, "Shielding", "shielding");
         addToggle(x, y + 32, "First Encounter Shielding", "first-encounter-shielding");
-        addToggle(x, y + 64, "Auto Shield Break", "auto-shield-break");
+        addToggle(x, y + 64, "Shield Break", "auto-shield-break");
+        addToggle(x, y + 96, "Stun", "stun");
         addDrawableChild(ButtonWidget.builder(Text.literal("Back"), b ->
             client.setScreen(new PvpMenuScreen())).dimensions(x, height - 34, 104, 20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Close"), b -> close())
