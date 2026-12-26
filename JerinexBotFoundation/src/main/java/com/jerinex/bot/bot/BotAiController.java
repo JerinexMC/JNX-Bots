@@ -316,7 +316,7 @@ public final class BotAiController {
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             if (distance >= 5.8 && distance <= 6.2 && state.sixBlockJumpCooldownTicks <= 0
-                && bot.isOnGround() && !botWebbed && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
+                && bot.isOnGround() && !isCobwebbed(bot) && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
                 && RANDOM.nextFloat() < 0.40f) {
                 bot.jump(); state.sixBlockJumpPending = true; state.critJumpPending = true;
                 state.sixBlockJumpCooldownTicks = 100;
