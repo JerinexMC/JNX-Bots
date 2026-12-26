@@ -213,7 +213,7 @@ public final class BotAiController {
                 equipBestArmor(bot);
                 ARMOR_CHECK_TICKS.put(id, serverTick);
             }
-            if (!isSwordKitCached(bot, id)) {
+            if (!isSwordKitCached(bot, id) && !hasCobwebItem(bot)) {
                 stop(bot);
                 continue;
             }
@@ -355,6 +355,7 @@ public final class BotAiController {
             updateMovement(bot, target, state, distance);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             equipCombatWeapon(bot, target, state);
+            if (CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
@@ -1342,6 +1343,14 @@ public final class BotAiController {
         else if (id.startsWith("leather_")) materialScore = 1;
         else materialScore = 0;
         return materialScore * 1000 + (stack.isDamageable() ? stack.getMaxDamage() - stack.getDamage() : 0);
+    }
+
+    private static boolean hasCobwebItem(ServerPlayerEntity bot) {
+        for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().equals("cobweb")) return true;
+        }
+        return false;
     }
 
     private static boolean isSwordKitCached(ServerPlayerEntity bot,String id){long last=KIT_CHECK_TICKS.getOrDefault(id,Long.MIN_VALUE);if(!KIT_CACHE.containsKey(id)||serverTick-last>=100){KIT_CACHE.put(id,isSwordKit(bot));KIT_CHECK_TICKS.put(id,serverTick);}return KIT_CACHE.getOrDefault(id,false);}
