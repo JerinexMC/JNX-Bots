@@ -50,7 +50,6 @@ public final class BotKitManager {
             inventory.markDirty();
             recipient.currentScreenHandler.sendContentUpdates();
             recipient.playerScreenHandler.sendContentUpdates();
-            recipient.getWorld().getServer().getPlayerManager().sendPlayerStatus(recipient);
             return true;
         } catch (Exception exception) {
             System.err.println("[JerinexBot] Could not give kit '" + kitName + "' to " + recipient.getName().getString() + ":");
@@ -94,10 +93,16 @@ public final class BotKitManager {
         } else {
             if (diamond) put(a,3,"ender_pearl",16,null); else put(a,3,"ender_pearl",16,null);
             put(a,4,"golden_apple",64,null);
-            if (diamond) put(a,5,"water_bucket",1,null);
-            put(a,6,"cobweb",64,null);
-            put(a,7,"wind_charge",64,null);
-            put(a,8,"totem_of_undying",1,null);
+            if (diamond) {
+                put(a,5,"water_bucket",1,null);
+                put(a,6,"cobweb",64,null);
+                put(a,7,"wind_charge",64,null);
+                put(a,8,"totem_of_undying",1,null);
+            } else {
+                put(a,5,"cobweb",64,null);
+                put(a,6,"wind_charge",64,null);
+                put(a,7,"totem_of_undying",1,null);
+            }
             int s=9;
             for(int i=0;i<3;i++) put(a,s++,"splash_potion",1,potion("long_fire_resistance"));
             for(int i=0;i<2;i++) put(a,s++,"splash_potion",1,potion("strong_swiftness"));
