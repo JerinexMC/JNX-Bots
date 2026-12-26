@@ -38,9 +38,12 @@ public final class BotKitManager {
                 ItemStack stack = inventory.getStack(slot);
                 encoded.add(ItemStack.CODEC.encodeStart(ops, stack.copy()).getOrThrow());
             }
-            ensureLoaded(); CUSTOM_KITS.put(key, encoded); save(); return true;
+            ensureLoaded(); CUSTOM_KITS.put(key, encoded);
+            if (!save()) return false;
+            return true;
         } catch (Exception exception) {
-            System.err.println("[JerinexBot] Could not create kit '" + name + "': " + exception.getMessage());
+            System.err.println("[JerinexBot] Could not create kit '" + name + "':");
+            exception.printStackTrace(System.err);
             return false;
         }
     }
@@ -104,14 +107,17 @@ public final class BotKitManager {
         }
     }
 
-    private static void save() {
+    private static boolean save() {
         try {
             Files.createDirectories(FILE.getParent());
             JsonObject root = new JsonObject();
             CUSTOM_KITS.forEach(root::add);
             Files.writeString(FILE, GSON.toJson(root));
+            return true;
         } catch (Exception exception) {
-            System.err.println("[JerinexBot] Could not save kits: " + exception.getMessage());
+            System.err.println("[JerinexBot] Could not save kits to " + FILE + ":");
+            exception.printStackTrace(System.err);
+            return false;
         }
     }
 }
