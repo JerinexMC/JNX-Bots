@@ -3,7 +3,7 @@ package com.jerinex.bot;
 import com.jerinex.bot.bot.BotManager;
 import com.jerinex.bot.bot.BotAiController;
 import com.jerinex.bot.command.BotCommands;
-import com.jerinex.bot.config.BotConfig;
+import com.jerinex.bot.config.BotConfig;\nimport com.jerinex.bot.config.CobwebConfig;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -20,7 +20,7 @@ public final class JerinexBot implements ModInitializer {
 
     @Override
     public void onInitialize() {
-        BotConfig.load();
+        BotConfig.load();\n        CobwebConfig.load();
 
         CommandRegistrationCallback.EVENT.register(
             (dispatcher, registryAccess, environment) ->
