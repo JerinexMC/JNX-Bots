@@ -187,18 +187,6 @@ public final class CobwebController {
             && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.22f : 0.12f)
             && tryQueue(bot, head, tick, brain)) return true;
 
-        // Predict a short landing/side-step position; hard bots do this less often.
-        if (!reducedWebReserve && profile.predictWeb && tick - brain.lastPredictTick >= 120
-            && target.getVelocity().horizontalLengthSquared() > 0.025
-            && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.035f : difficulty.equals("medium") ? 0.09f : 0.06f)) {
-            Vec3d predicted = new Vec3d(target.getX(), target.getY(), target.getZ()).add(target.getVelocity().multiply(5.0));
-            BlockPos prediction = BlockPos.ofFloored(predicted.x, target.getY(), predicted.z);
-            if (tryQueue(bot, prediction, tick, brain)) {
-                brain.lastPredictTick = tick;
-                return true;
-            }
-        }
-
         // Web bubble: a rare emergency escape when the bot is near defeat.
         if (!reducedWebReserve && profile.webBubble && tick - brain.lastBubbleTick >= 100
             && bot.getHealth() <= 4.0f && target.getHealth() >= bot.getHealth() + 4.0f
