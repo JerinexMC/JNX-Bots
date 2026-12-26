@@ -131,7 +131,7 @@ public final class CobwebController {
         if (!reducedWebReserve && profile.predictWeb && tick - brain.lastPredictTick >= 120
             && target.getVelocity().horizontalLengthSquared() > 0.025
             && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.035f : difficulty.equals("medium") ? 0.09f : 0.06f)) {
-            Vec3d predicted = target.getPos().add(target.getVelocity().multiply(5.0));
+            Vec3d predicted = new Vec3d(target.getX(), target.getY(), target.getZ()).add(target.getVelocity().multiply(5.0));
             BlockPos prediction = BlockPos.ofFloored(predicted.x, target.getY(), predicted.z);
             if (tryQueue(bot, prediction, tick, brain)) {
                 brain.lastPredictTick = tick;
@@ -162,7 +162,7 @@ public final class CobwebController {
         int webSlot = findCobweb(bot);
         if (webSlot < 0) return false;
         PlayerInventory inventory = bot.getInventory();
-        int previous = inventory.selectedSlot;
+        int previous = inventory.getSelectedSlot();
         if (webSlot >= 9) {
             inventory.swapSlotWithHotbar(webSlot);
             webSlot = previous;
