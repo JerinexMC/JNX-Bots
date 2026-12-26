@@ -27,18 +27,22 @@ public final class BotKitManager {
 
     private BotKitManager() {}
 
-    public static synchronized void create(String name, ServerPlayerEntity source, MinecraftServer server) {
-        String key = normalize(name);
-        RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
-        JsonArray encoded = new JsonArray();
-        var inventory = source.getInventory();
-        for (int slot = 0; slot < inventory.size(); slot++) {
-            ItemStack stack = inventory.getStack(slot);
-            encoded.add(ItemStack.CODEC.encodeStart(ops, stack.copy()).getOrThrow());
+    public static synchronized boolean create(String name, ServerPlayerEntity source, MinecraftServer server) {
+        if (name == null || name.isBlank() || source == null || server == null) return false;
+        try {
+            String key = normalize(name);
+            RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
+            JsonArray encoded = new JsonArray();
+            var inventory = source.getInventory();
+            for (int slot = 0; slot < inventory.size(); slot++) {
+                ItemStack stack = inventory.getStack(slot);
+                encoded.add(ItemStack.CODEC.encodeStart(ops, stack.copy()).getOrThrow());
+            }
+            ensureLoaded(); CUSTOM_KITS.put(key, encoded); save(); return true;
+        } catch (Exception exception) {
+            System.err.println("[JerinexBot] Could not create kit '" + name + "': " + exception.getMessage());
+            return false;
         }
-        ensureLoaded();
-        CUSTOM_KITS.put(key, encoded);
-        save();
     }
 
     /** Applies a saved kit to any online player, including real players and registered bots. */
@@ -48,17 +52,19 @@ public final class BotKitManager {
         JsonArray encoded = CUSTOM_KITS.get(key);
         if (encoded == null || recipient == null) return false;
 
-        RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
-        var inventory = recipient.getInventory();
-        for (int slot = 0; slot < inventory.size(); slot++) inventory.setStack(slot, ItemStack.EMPTY);
-        int count = Math.min(inventory.size(), encoded.size());
-        for (int slot = 0; slot < count; slot++) {
-            ItemStack stack = ItemStack.CODEC.parse(ops, encoded.get(slot)).getOrThrow();
-            inventory.setStack(slot, stack.copy());
+        try {
+            RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
+            var inventory = recipient.getInventory();
+            java.util.List<ItemStack> decoded = new java.util.ArrayList<>();
+            int count = Math.min(inventory.size(), encoded.size());
+            for (int slot = 0; slot < count; slot++) decoded.add(ItemStack.CODEC.parse(ops, encoded.get(slot)).getOrThrow().copy());
+            for (int slot = 0; slot < inventory.size(); slot++) inventory.setStack(slot, ItemStack.EMPTY);
+            for (int slot = 0; slot < decoded.size(); slot++) inventory.setStack(slot, decoded.get(slot));
+            inventory.markDirty(); recipient.playerScreenHandler.sendContentUpdates(); return true;
+        } catch (Exception exception) {
+            System.err.println("[JerinexBot] Could not give kit '" + kitName + "': " + exception.getMessage());
+            return false;
         }
-        inventory.markDirty();
-        recipient.playerScreenHandler.sendContentUpdates();
-        return true;
     }
 
     public static synchronized boolean delete(String name) {
