@@ -51,6 +51,7 @@ public final class CobwebController {
         long waterPlacedTick = -1;
         int waterSlot = -1;
         int waterPreviousSlot = -1;
+        long waterCooldownUntil;
         int pressurePlateReactionTicks = -1;
         int successfulHitsSinceHitweb;
         int nextHitWebAt = nextHitWebThreshold();
@@ -283,6 +284,7 @@ public final class CobwebController {
         }
         if (brain.waterReactionTicks < 0) return;
         if (brain.waterReactionTicks > 0 && --brain.waterReactionTicks > 0) return;
+        if (tick < brain.waterCooldownUntil) return;
 
         int slot = -1;
         for (int i = 0; i < inventory.size(); i++) {
@@ -311,6 +313,7 @@ public final class CobwebController {
             brain.waterPos = waterPlacePos.toImmutable();
             brain.waterPlacedTick = tick;
             brain.waterReturnTicks = countNearbyCobwebBlocks(world, bot.getBlockPos()) >= 3 ? 12 : 6;
+            brain.waterCooldownUntil = tick + 100;
             brain.waterSlot = slot;
             brain.waterPreviousSlot = previous;
         } else {
