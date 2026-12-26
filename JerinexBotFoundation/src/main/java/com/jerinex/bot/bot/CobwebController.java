@@ -4,13 +4,16 @@ import com.jerinex.bot.config.CobwebConfig;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
+import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -43,6 +46,10 @@ public final class CobwebController {
         int waterReactionTicks;
         BlockPos waterPos;
         int waterReturnTicks;
+        long waterPlacedTick = -1;
+        int waterSlot = -1;
+        int waterPreviousSlot = -1;
+        int pressurePlateReactionTicks = -1;
         int successfulHitsSinceHitweb;
         int nextHitWebAt = nextHitWebThreshold();
     }
@@ -67,6 +74,7 @@ public final class CobwebController {
         }
 
         PlayerInventory inventory = bot.getInventory();
+        handleWateringAway(bot, target, difficulty, tick, brain);
         if (brain.pending != null) {
             Pending pending = brain.pending;
             if (tick < pending.placeAtTick()) {
@@ -104,6 +112,8 @@ public final class CobwebController {
         BlockPos targetFeet = target.getBlockPos();
         BlockPos behind = behindTarget(target);
         BlockPos head = targetFeet.up();
+
+        if (profile.pressurePlateWebbing && handlePressurePlateWebbing(target, tick, brain)) return true;
 
         // Hitweb is paced by successful hits: choose 6, 8, or 10 each cycle.
         // If the configured chance fails, skip this cycle rather than retrying every tick.
@@ -179,6 +189,125 @@ public final class CobwebController {
         inventory.setSelectedSlot(webSlot);
         aimAt(bot, pos);
         brain.pending = new Pending(pos.toImmutable(), webSlot, previous, tick + 1);
+        return true;
+    }
+
+    private static void handleWateringAway(ServerPlayerEntity bot, LivingEntity target, String difficulty,
+                                             long tick, Brain brain) {
+        if (!CobwebConfig.forDifficulty(difficulty).wateringAway) return;
+        World world = bot.getEntityWorld();
+        PlayerInventory inventory = bot.getInventory();
+
+        if (brain.waterPos != null) {
+            if (tick - brain.waterPlacedTick >= 10) {
+                if (world.getBlockState(brain.waterPos).isOf(Blocks.WATER)) {
+                    world.setBlockState(brain.waterPos, Blocks.AIR.getDefaultState());
+                }
+                if (brain.waterSlot >= 0 && brain.waterSlot < inventory.size()) {
+                    inventory.setStack(brain.waterSlot, Items.WATER_BUCKET.getDefaultStack());
+                }
+                if (brain.waterPreviousSlot >= 0) inventory.setSelectedSlot(brain.waterPreviousSlot);
+                brain.waterPos = null;
+                brain.waterPlacedTick = -1;
+                brain.waterSlot = -1;
+                brain.waterPreviousSlot = -1;
+            }
+            return;
+        }
+
+        BlockPos feet = bot.getBlockPos();
+        boolean inWeb = world.getBlockState(feet).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
+        if (!inWeb) {
+            brain.waterReactionTicks = 10;
+            return;
+        }
+        double distance = Math.sqrt(bot.squaredDistanceTo(target));
+        if ("medium".equals(difficulty) && (distance < 3.0 || distance > 6.0)) return;
+        if (brain.waterReactionTicks <= 0) brain.waterReactionTicks = 10;
+        brain.waterReactionTicks--;
+        if (brain.waterReactionTicks > 0) return;
+
+        int slot = -1;
+        for (int i = 0; i < inventory.size(); i++) {
+            if (!inventory.getStack(i).isEmpty() && inventory.getStack(i).isOf(Items.WATER_BUCKET)) {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0) {
+            brain.waterReactionTicks = 10;
+            return;
+        }
+        int previous = inventory.getSelectedSlot();
+        if (slot >= 9) {
+            inventory.swapSlotWithHotbar(slot);
+            slot = previous;
+        }
+        inventory.setSelectedSlot(slot);
+        if (world.getBlockState(feet).isOf(Blocks.COBWEB)) {
+            world.setBlockState(feet, Blocks.WATER.getDefaultState());
+            inventory.setStack(slot, Items.BUCKET.getDefaultStack());
+            brain.waterPos = feet.toImmutable();
+            brain.waterPlacedTick = tick;
+            brain.waterSlot = slot;
+            brain.waterPreviousSlot = previous;
+        } else {
+            inventory.setSelectedSlot(previous);
+            brain.waterReactionTicks = 10;
+        }
+    }
+
+    private static boolean handlePressurePlateWebbing(LivingEntity target, long tick, Brain brain) {
+        if (!(target instanceof PlayerEntity player)) return false;
+        World world = target.getEntityWorld();
+        BlockPos feet = target.getBlockPos();
+        boolean headWebbed = world.getBlockState(feet.up()).isOf(Blocks.COBWEB);
+        if (!headWebbed) {
+            brain.pressurePlateReactionTicks = -1;
+            return false;
+        }
+        if (brain.pressurePlateReactionTicks < 0) {
+            brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
+            return false;
+        }
+        if (--brain.pressurePlateReactionTicks > 0) return false;
+
+        int slot = -1;
+        String itemId = null;
+        for (int i = 0; i < player.getInventory().size(); i++) {
+            ItemStack stack = player.getInventory().getStack(i);
+            if (stack.isEmpty()) continue;
+            String id = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (id.endsWith("pressure_plate")) {
+                slot = i;
+                itemId = id;
+                break;
+            }
+        }
+        if (slot < 0 || itemId == null) {
+            brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
+            return false;
+        }
+
+        BlockState existing = world.getBlockState(feet);
+        if (existing.isOf(Blocks.COBWEB)) {
+            world.setBlockState(feet, Blocks.AIR.getDefaultState());
+            existing = world.getBlockState(feet);
+        }
+        if (!existing.isAir()) {
+            brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
+            return false;
+        }
+        var plate = Registries.BLOCK.get(Identifier.of("minecraft", itemId));
+        BlockState plateState = plate.getDefaultState();
+        if (plate == Blocks.AIR || !plateState.canPlaceAt(world, feet)) {
+            brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
+            return false;
+        }
+        world.setBlockState(feet, plateState);
+        player.getInventory().getStack(slot).decrement(1);
+        brain.pressurePlateReactionTicks = -1;
         return true;
     }
 
