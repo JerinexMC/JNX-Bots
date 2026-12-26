@@ -202,6 +202,8 @@ public final class CobwebController {
             if (tick - brain.waterPlacedTick >= 10) {
                 if (world.getBlockState(brain.waterPos).isOf(Blocks.WATER)) {
                     world.setBlockState(brain.waterPos, Blocks.AIR.getDefaultState());
+                    world.playSound(null, brain.waterPos, SoundEvents.ITEM_BUCKET_FILL,
+                        SoundCategory.BLOCKS, 1.0f, 1.0f);
                 }
                 if (brain.waterSlot >= 0 && brain.waterSlot < inventory.size()) {
                     inventory.setStack(brain.waterSlot, Items.WATER_BUCKET.getDefaultStack());
@@ -216,9 +218,10 @@ public final class CobwebController {
         }
 
         BlockPos feet = bot.getBlockPos();
-        boolean inWeb = world.getBlockState(feet).isOf(Blocks.COBWEB)
-            || world.getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
-        if (!inWeb) {
+        BlockPos eyeBlock = BlockPos.ofFloored(bot.getEyePos());
+        BlockPos webPos = world.getBlockState(feet).isOf(Blocks.COBWEB) ? feet
+            : world.getBlockState(eyeBlock).isOf(Blocks.COBWEB) ? eyeBlock : null;
+        if (webPos == null) {
             brain.waterReactionTicks = -1;
             return;
         }
@@ -244,11 +247,15 @@ public final class CobwebController {
             slot = previous;
         }
         inventory.setSelectedSlot(slot);
-        aimAt(bot, feet);
-        if (world.getBlockState(feet).isOf(Blocks.COBWEB)) {
-            world.setBlockState(feet, Blocks.WATER.getDefaultState());
+        aimAt(bot, webPos);
+        // Replace the actual cobweb block with a source-water block; do not
+        // place water in adjacent air or leave the cobweb underneath it.
+        if (world.getBlockState(webPos).isOf(Blocks.COBWEB)) {
+            world.setBlockState(webPos, Blocks.WATER.getDefaultState());
+            world.playSound(null, webPos, SoundEvents.ITEM_BUCKET_EMPTY,
+                SoundCategory.BLOCKS, 1.0f, 1.0f);
             inventory.setStack(slot, Items.BUCKET.getDefaultStack());
-            brain.waterPos = feet.toImmutable();
+            brain.waterPos = webPos.toImmutable();
             brain.waterPlacedTick = tick;
             brain.waterSlot = slot;
             brain.waterPreviousSlot = previous;
