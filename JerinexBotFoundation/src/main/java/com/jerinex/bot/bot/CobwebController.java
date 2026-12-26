@@ -41,6 +41,8 @@ public final class CobwebController {
         long lastHitWebTick = -1000;
         float lastTargetHealth;
         boolean targetWasBlocking;
+        boolean targetWasEating;
+        long targetFinishedEatingTick = -1;
         int targetShieldDropTicks = -1;
         Pending pending;
         int waterReactionTicks = -1;
@@ -105,6 +107,20 @@ public final class CobwebController {
         boolean reducedWebReserve = (difficulty.equals("medium") || difficulty.equals("hard")) && webCount <= 20;
         boolean targetEating = target.isUsingItem() && isFood(target.getActiveItem());
         if (targetEating) brain.lastTargetEatTick = tick;
+        if (brain.targetWasEating && !targetEating) brain.targetFinishedEatingTick = tick;
+        brain.targetWasEating = targetEating;
+
+        // Queue a feet web shortly after the opponent finishes eating, then resume normal combat.
+        if (!targetEating && brain.targetFinishedEatingTick >= 0
+            && tick - brain.targetFinishedEatingTick <= 8
+            && tryQueue(bot, targetFeet, tick, brain)) {
+            brain.targetFinishedEatingTick = -1;
+            brain.lastTargetEatTick = -1000;
+            return true;
+        }
+        if (brain.targetFinishedEatingTick >= 0 && tick - brain.targetFinishedEatingTick > 8) {
+            brain.targetFinishedEatingTick = -1;
+        }
 
         boolean targetBlocking = target.isBlocking();
         if (brain.targetWasBlocking && !targetBlocking) brain.targetShieldDropTicks = 0;
