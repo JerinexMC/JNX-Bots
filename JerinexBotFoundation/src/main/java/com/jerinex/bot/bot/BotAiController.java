@@ -645,8 +645,8 @@ public final class BotAiController {
         if (state.botShielding && state.botShieldLockTicks > 0 && !emergencyAxe && !flank) {
             shouldShield = true;
         }
-        if (state.axeBreakReady) shouldShield = false;
-        if (state.botShielding && state.axeBreakReady) {
+        if (state.axeBreakReady || state.unshieldPunishReady) shouldShield = false;
+        if (state.botShielding && (state.axeBreakReady || state.unshieldPunishReady)) {
             bot.clearActiveItem();
             state.botShielding = false;
             state.botShieldLockTicks = 0;
