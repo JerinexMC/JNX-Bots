@@ -170,6 +170,9 @@ public final class BotAiController {
         int shieldCounterReshieldTicks;
         boolean shieldCounterJumped;
         boolean shieldCounterReady;
+        int postAttackShieldTicks;
+        int sixBlockJumpCooldownTicks;
+        boolean sixBlockJumpPending;
         long goldenAppleAggroUntil;
     }
 
@@ -276,6 +279,8 @@ public final class BotAiController {
             if (state.shieldBreakCooldownTicks > 0) state.shieldBreakCooldownTicks--;
             if (state.shieldCounterCooldownTicks > 0) state.shieldCounterCooldownTicks--;
             if (state.shieldCounterReshieldTicks > 0) state.shieldCounterReshieldTicks--;
+            if (state.postAttackShieldTicks > 0) state.postAttackShieldTicks--;
+            if (state.sixBlockJumpCooldownTicks > 0) state.sixBlockJumpCooldownTicks--;
             if (state.botShieldCooldownTicks > 0) state.botShieldCooldownTicks--;
             if (state.axeBreakReady && state.axeBreakReadyTicks > 0 && --state.axeBreakReadyTicks == 0) {
                 state.axeBreakReady = false;
@@ -310,7 +315,16 @@ public final class BotAiController {
             }
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
-            // Easy and Medium sometimes make a visual-only swing at roughly 3.2 blocks.
+            if (distance >= 5.8 && distance <= 6.2 && state.sixBlockJumpCooldownTicks <= 0
+                && bot.isOnGround() && !botWebbed && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
+                && RANDOM.nextFloat() < 0.40f) {
+                bot.jump(); state.sixBlockJumpPending = true; state.critJumpPending = true;
+                state.sixBlockJumpCooldownTicks = 100;
+            }
+            if (state.sixBlockJumpPending && !bot.isOnGround() && bot.fallDistance > 0.0f) {
+                state.sixBlockJumpPending = false; state.critChainActive = true;
+            }
+            // Easy and Medium sometimes make a visual-only swing at roughly 3.2 blocks;
             // The swing is deliberately outside their real attack reach, so it cannot deal damage.
             boolean fakeSwingDistance = distance >= 3.15 && distance <= 3.25;
             if (!fakeSwingDistance) {
@@ -336,16 +350,16 @@ public final class BotAiController {
             if (state.initialRangeTicks > 0) state.initialRangeTicks--;
 
             boolean targetSwinging = target instanceof PlayerEntity p && p.handSwinging;
-            if ((BotManager.difficulty(bot.getName().getString()).equals("hard") || BotManager.difficulty(bot.getName().getString()).equals("medium"))
-                && state.botShielding && targetSwinging && !state.targetSwingWasActive
-                && distance <= 3.8 && state.shieldCounterCooldownTicks <= 0
-                && RANDOM.nextFloat() < (BotManager.difficulty(bot.getName().getString()).equals("medium") ? 0.58f : 0.78f)) {
+            String shieldCounterDifficulty = BotManager.difficulty(bot.getName().getString());
+            float shieldCounterChance = shieldCounterDifficulty.equals("hard") ? 0.78f : shieldCounterDifficulty.equals("medium") ? 0.58f : 0.40f;
+            if (state.botShielding && targetSwinging && !state.targetSwingWasActive && distance <= 4.0
+                && state.shieldCounterCooldownTicks <= 0 && RANDOM.nextFloat() < shieldCounterChance) {
                 state.shieldCounterJumped = false;
                 state.shieldCounterReady = false;
                 state.shieldCounterReshieldTicks = 0;
                 state.shieldCounterCooldownTicks = 12 + RANDOM.nextInt(13);
                 if (bot.isOnGround()) {
-                    bot.jump();
+                    bot.jump(); state.critChainActive = true; state.critJumpPending = true;
                     state.shieldCounterJumped = true;
                 } else if (bot.fallDistance > 0.0f) {
                     bot.clearActiveItem();
@@ -397,7 +411,7 @@ public final class BotAiController {
                 }
             }
 
-            if (distance <= 3.2 && cooldown >= 0.96f && state.openingDelay <= 0
+            if (distance <= 3.2 && distance > 1.5 && cooldown >= 0.96f && state.openingDelay <= 0
                 && !hasExternalPriorityAction(bot) && !state.closeMissRolled) {
                 float missChance = missChance(bot, state);
                 state.closeMissRolled = true;
@@ -534,7 +548,11 @@ public final class BotAiController {
                 && (urgentShieldFollowup || state.baitTicks <= 0 || distance <= 1.65);
 
             if (mayAttack) {
-                if (state.comboWhiff > 0 && !urgentShieldFollowup) {
+                boolean closeSwordMiss = !urgentShieldFollowup && distance <= 1.5 && !bot.getMainHandStack().isEmpty()
+                    && Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath().endsWith("_sword") && RANDOM.nextFloat() < 0.25f;
+                if (closeSwordMiss) {
+                    bot.swingHand(Hand.MAIN_HAND);
+                } else if (state.comboWhiff > 0 && !urgentShieldFollowup) {
                     state.comboWhiff--;
                     bot.swingHand(Hand.MAIN_HAND); // deliberate visual whiff: swing without applying damage
                 } else {
@@ -554,6 +572,7 @@ public final class BotAiController {
                     }
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
+                    state.postAttackShieldTicks = 3;
                     if (state.shieldCounterReady) {
                         state.shieldCounterReady = false;
                         state.shieldCounterJumped = false;
@@ -574,7 +593,7 @@ public final class BotAiController {
                             && (shieldDifficulty.equals("hard")
                                 || (shieldDifficulty.equals("medium") && RANDOM.nextFloat() < 0.50f));
                         if (stunRoll) {
-                            state.shieldStunDelay = shieldDifficulty.equals("hard") ? 2 : 4;
+                            state.shieldStunDelay = 2;
                             state.shieldStunReady = false;
                         }
                         equipBestSword(bot);
@@ -751,30 +770,32 @@ public final class BotAiController {
         boolean comboPressure = state.successfulHitsInCombo >= 2;
         boolean hard = difficulty.equals("hard");
         boolean hardWait = hard && state.shieldBreakWaitTicks >= 0 && enemyShielding;
-        boolean hardShieldTrap = hard && distance <= 3.8
+        boolean hardShieldTrap = hard && distance <= 4.0
             && state.shieldPressureHits >= state.nextShieldTrapHit;
-        boolean hardRandomShield = hard && distance <= 3.8 && !enemyEating && !targetInCobweb
+        boolean hardRandomShield = hard && distance <= 4.0 && !enemyEating && !targetInCobweb
             && !comboPressure && RANDOM.nextFloat() < 0.025f;
         boolean shieldDurationExpired = state.botShielding && state.botShieldTicks >= state.botShieldMaxTicks;
         if (shieldDurationExpired) state.botShieldCooldownTicks = 8 + RANDOM.nextInt(13);
+        boolean fallingCritRelease = !bot.isOnGround() && bot.fallDistance > 0.0f;
+        boolean postAttackShield = state.postAttackShieldTicks > 0;
         boolean shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon && !totemPreferred
             && !state.autoEating && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && !shieldDurationExpired && !enemyEating && !targetInCobweb && !comboPressure
-            && distance <= 3.8;
+            && !fallingCritRelease && distance <= 4.0;
         if (hard) {
             shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon
                 && !state.autoEating && state.botShieldDisabledTicks <= 0
                 && state.botShieldCooldownTicks <= 0 && !shieldDurationExpired
-                && !enemyEating && !targetInCobweb && !comboPressure && distance <= 3.8
-                && (hardWait || hardShieldTrap || hardRandomShield || state.botShielding);
+                && !enemyEating && !targetInCobweb && !comboPressure && !fallingCritRelease && distance <= 4.0
+                && (postAttackShield || hardWait || hardShieldTrap || hardRandomShield || state.botShielding);
         }
 
         if (hard && !enemyEating && !targetInCobweb && !comboPressure && !state.botShielding
-            && distance <= 3.8 && !enemyShielding && state.shieldCounterCooldownTicks <= 0
+            && distance <= 4.0 && !enemyShielding && state.shieldCounterCooldownTicks <= 0
             && RANDOM.nextFloat() < 0.025f) {
             shouldShield = true;
         }
-        if (distance > 3.8) shouldShield = false;
+        if (distance > 4.0 || fallingCritRelease) shouldShield = false;
         if (comboPressure || enemyEating || targetInCobweb || state.autoEating || state.shieldCounterReady) shouldShield = false;
         if (state.axeBreakReady || state.unshieldPunishReady) shouldShield = false;
         if (state.botShielding && (state.axeBreakReady || state.unshieldPunishReady || state.shieldCounterReady)) {
@@ -786,7 +807,9 @@ public final class BotAiController {
         // During a Hard wait-for-unshield plan, remain defensive but keep movement active.
         if (hardWait && shieldEquipped && !enemyEating && !targetInCobweb && !comboPressure
             && !state.autoEating && !state.shieldCounterReady && !shieldDurationExpired
-            && state.botShieldCooldownTicks <= 0) shouldShield = true;
+            && state.botShieldCooldownTicks <= 0 && distance <= 4.0 && !fallingCritRelease) shouldShield = true;
+        if (postAttackShield && shieldEquipped && !enemyEating && !targetInCobweb
+            && !state.autoEating && state.botShieldDisabledTicks <= 0 && distance <= 4.0 && !fallingCritRelease) shouldShield = true;
 
         if (shouldShield && !state.botShielding) {
             bot.setCurrentHand(Hand.OFF_HAND);
@@ -933,7 +956,9 @@ public final class BotAiController {
                 state.positioningTicks = 0;
                 state.repositionSequence = false;
             }
-            state.critChainActive = false;
+            Map<UUID, Long> activeAttackers = RECENT_ATTACKERS.getOrDefault(key(bot.getName().getString()), Map.of());
+            long recentAttackerCount = activeAttackers.values().stream().filter(t -> serverTick - t <= 100).count();
+            state.critChainActive = recentAttackerCount >= 2;
             state.nextAggroRollTick = serverTick + 25;
             if (bot.getHealth() <= 8.0f && state.hitsTaken.size() >= 2
                 && isSwordKitCached(bot, key(bot.getName().getString())) && !hasFoodInInventory(bot)) {
@@ -1772,8 +1797,10 @@ public final class BotAiController {
             java.util.List<LivingEntity> nearbyAttackers = new java.util.ArrayList<>();
             for (UUID attackerId : attackers.keySet()) {
                 Entity entity = bot.getEntityWorld().getEntity(attackerId);
-                if (entity instanceof LivingEntity living && living.isAlive() && living != bot
-                    && bot.squaredDistanceTo(living) <= 25.0) nearbyAttackers.add(living);
+                boolean attackerIsBot = entity instanceof PlayerEntity p && BotManager.get(p.getName().getString()) != null;
+                if (entity instanceof PlayerEntity living && living.isAlive() && living != bot
+                    && (!attackerIsBot || BotConfig.forBot(bot.getName().getString()).targetBots)
+                    && bot.squaredDistanceTo(living) <= 9.0 && !isCobwebbed(living)) nearbyAttackers.add(living);
             }
             if (!nearbyAttackers.isEmpty()) {
                 LivingEntity weakest = nearbyAttackers.stream()
@@ -1788,8 +1815,8 @@ public final class BotAiController {
             UUID revengeId = REVENGE_TARGETS.get(id);
             if (revengeId != null) {
                 Entity found = bot.getEntityWorld().getEntity(revengeId);
-                if (found instanceof LivingEntity living && living.isAlive() && living != bot) return living;
-                REVENGE_TARGETS.remove(id);
+                if (found instanceof PlayerEntity living && living.isAlive() && living != bot
+                    && bot.squaredDistanceTo(living) <= 9.0 && !isCobwebbed(living)) return living;
             }
         }
         UUID explicitId = TARGETS.get(id);
@@ -1799,9 +1826,26 @@ public final class BotAiController {
             TARGETS.remove(id);
         }
         BotConfig profile=BotConfig.forBot(bot.getName().getString());if(!profile.swordAutoTargetEnabled)return null;
-        PlayerEntity weakest=null;double best=Double.MAX_VALUE,maxSq=profile.maxTargetDistance*profile.maxTargetDistance;
-        for(PlayerEntity p:bot.getEntityWorld().getPlayers()){boolean isBot=BotManager.get(p.getName().getString())!=null;if(p==bot||!p.isAlive()||(isBot&&!profile.targetBots))continue;double dsq=bot.squaredDistanceTo(p);if(dsq>maxSq)continue;double armor=0;for(net.minecraft.entity.EquipmentSlot slot:new net.minecraft.entity.EquipmentSlot[]{net.minecraft.entity.EquipmentSlot.HEAD,net.minecraft.entity.EquipmentSlot.CHEST,net.minecraft.entity.EquipmentSlot.LEGS,net.minecraft.entity.EquipmentSlot.FEET}){ItemStack st=p.getEquippedStack(slot);if(!st.isEmpty())armor+=armorScore(st);}double score=p.getHealth()*1.8+armor*0.55+Math.sqrt(dsq)*0.35;if(score<best){best=score;weakest=p;}}
+        PlayerEntity weakest = null;
+        double best = Double.MAX_VALUE;
+        double maxSq = profile.maxTargetDistance * profile.maxTargetDistance;
+        for (PlayerEntity player : bot.getEntityWorld().getPlayers()) {
+            boolean isBot = BotManager.get(player.getName().getString()) != null;
+            if (player == bot || !player.isAlive() || (isBot && !profile.targetBots)) continue;
+            double distanceSq = bot.squaredDistanceTo(player);
+            if (distanceSq > maxSq) continue;
+            double score = weaknessScore(player) + Math.sqrt(distanceSq) * 0.35;
+            if (score < best) { best = score; weakest = player; }
+        }
         return weakest;
+    }
+
+    private static boolean isCobwebbed(LivingEntity entity) {
+        var world = entity.getEntityWorld();
+        BlockPos feet = entity.getBlockPos();
+        return world.getBlockState(feet).isOf(Blocks.COBWEB)
+            || world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(entity.getEyePos())).isOf(Blocks.COBWEB);
     }
 
     private static double weaknessScore(LivingEntity entity) {
