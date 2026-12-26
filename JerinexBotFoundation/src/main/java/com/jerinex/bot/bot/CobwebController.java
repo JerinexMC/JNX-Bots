@@ -258,13 +258,22 @@ public final class CobwebController {
 
         BlockPos feet = bot.getBlockPos();
         BlockPos eyeBlock = BlockPos.ofFloored(bot.getEyePos());
+        BlockPos headBlock = feet.up();
         BlockPos webPos = world.getBlockState(feet).isOf(Blocks.COBWEB) ? feet
-            : world.getBlockState(eyeBlock).isOf(Blocks.COBWEB) ? eyeBlock : null;
+            : world.getBlockState(eyeBlock).isOf(Blocks.COBWEB) ? eyeBlock
+            : world.getBlockState(headBlock).isOf(Blocks.COBWEB) ? headBlock : null;
         if (webPos == null) {
             brain.waterReactionTicks = -1;
             brain.hitsWhileWebbed = 0;
             brain.waterHitThreshold = 3 + RANDOM.nextInt(3);
             return;
+        }
+        // Emergency threshold: being trapped at four hearts or lower is enough;
+        // otherwise escape after the randomized 3-5 received hits while webbed.
+        if (bot.getHealth() <= 8.0f) {
+            brain.waterReactionTicks = 1;
+        } else if (brain.hitsWhileWebbed >= brain.waterHitThreshold && brain.waterReactionTicks < 0) {
+            brain.waterReactionTicks = 1;
         }
         if (target != null && "medium".equals(difficulty)) {
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
@@ -311,12 +320,9 @@ public final class CobwebController {
     }
 
     private static BlockPos findWaterAir(World world, BlockPos webPos) {
+        // Water must be placed directly above the cobweb, never inside it or beside it.
         BlockPos above = webPos.up();
-        if (world.getBlockState(above).isAir()) return above;
-        for (BlockPos candidate : new BlockPos[]{webPos.north(), webPos.south(), webPos.east(), webPos.west(), webPos.up(2)}) {
-            if (world.getBlockState(candidate).isAir()) return candidate;
-        }
-        return null;
+        return world.getBlockState(above).isAir() ? above : null;
     }
 
     private static int countNearbyCobwebBlocks(World world, BlockPos center) {
