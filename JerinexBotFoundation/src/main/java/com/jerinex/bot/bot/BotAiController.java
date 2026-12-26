@@ -97,6 +97,7 @@ public final class BotAiController {
         int aimDisabledTicks;
         int attackDisabledTicks;
         int obstacleJumpCooldown;
+        int cobwebDodgeCooldown;
         int mediumRetreatMisses;
         boolean mediumRetreatTriggered;
         int mediumHitsSinceAimDrop;
@@ -233,6 +234,7 @@ public final class BotAiController {
             if (bot == null || !bot.isAlive()) continue;
 
             String id = key(bot.getName().getString());
+            CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()), serverTick);
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
                 equipBestArmor(bot);
@@ -425,6 +427,7 @@ public final class BotAiController {
                 state.panicRetreatTicks = 0;
             }
             updateMovement(bot, target, state, distance);
+            dodgeNearbyCobweb(bot, state);
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             updateAutoEat(bot, state, target, distance);
@@ -621,8 +624,7 @@ public final class BotAiController {
         boolean shieldEquipped = !offhand.isEmpty()
             && Registries.ITEM.getId(offhand.getItem()).getPath().equals("shield");
         String mainHandId = bot.getMainHandStack().isEmpty() ? "" : Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath();
-        boolean holdingCombatWeapon = mainHandId.endsWith("_sword") || mainHandId.endsWith("_axe")
-            || mainHandId.equals("mace") || mainHandId.equals("trident") || mainHandId.contains("spear");
+        boolean holdingCombatWeapon = mainHandId.endsWith("_sword") || mainHandId.endsWith("_axe");
         boolean enemyShielding = target.isBlocking() || (target.isUsingItem()
             && !target.getActiveItem().isEmpty()
             && Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("shield"));
@@ -739,7 +741,6 @@ public final class BotAiController {
         boolean enemyFalling = !target.isOnGround() && target.getVelocity().y < -0.05;
         boolean tookRecentHit = serverTick - state.lastBotDamageTick <= 3;
         boolean recoveryShield = bot.getAttackCooldownProgress(0.5f) < 0.7f;
-        boolean flank = Math.abs(MathHelper.wrapDegrees(target.getYaw() - bot.getYaw())) > 65.0f;
         boolean comboPressure = state.successfulHitsInCombo >= 2;
         boolean hard = difficulty.equals("hard");
         boolean hardWait = hard && state.shieldBreakWaitTicks >= 0 && enemyShielding;
@@ -759,7 +760,7 @@ public final class BotAiController {
             && RANDOM.nextFloat() < 0.025f) {
             shouldShield = true;
         }
-        if (distance > 3.8 || flank) shouldShield = false;
+        if (distance > 3.8) shouldShield = false;
         if (comboPressure || enemyEating || targetInCobweb || state.autoEating || state.shieldCounterReady) shouldShield = false;
         if (state.axeBreakReady || state.unshieldPunishReady) shouldShield = false;
         if (state.botShielding && (state.axeBreakReady || state.unshieldPunishReady || state.shieldCounterReady)) {
@@ -784,7 +785,13 @@ public final class BotAiController {
             state.botShielding = false;
             state.botShieldTicks = 0;
         }
-        if (shouldShield && state.botShielding && !bot.isUsingItem()) bot.setCurrentHand(Hand.OFF_HAND);
+        if (shouldShield && state.botShielding && !bot.isUsingItem()) {
+            bot.setCurrentHand(Hand.OFF_HAND);
+        }
+        if (state.botShielding && !bot.isUsingItem()) {
+            // Maintain continuous offhand use rather than a one-tick shield tap.
+            bot.setCurrentHand(Hand.OFF_HAND);
+        }
         if (state.botShielding) state.botShieldTicks++;
     }
 
@@ -1228,6 +1235,48 @@ public final class BotAiController {
         } else if (distance > 3.0) {
             state.wasWithinBackstabRange = false;
         }
+    }
+
+    /** Nearby-web avoidance: side hazards cause lateral movement only; front hazards cause a jump across. */
+    private static void dodgeNearbyCobweb(ServerPlayerEntity bot, State state) {
+        if (state.cobwebDodgeCooldown > 0) {
+            state.cobwebDodgeCooldown--;
+            return;
+        }
+        var world = bot.getEntityWorld();
+        double yaw = Math.toRadians(bot.getYaw());
+        Vec3d forward = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw)).normalize();
+        Vec3d right = new Vec3d(Math.cos(yaw), 0.0, Math.sin(yaw)).normalize();
+        BlockPos base = bot.getBlockPos();
+        boolean front = nearbyCobweb(world, base, forward);
+        boolean left = nearbyCobweb(world, base, right.multiply(-1.0));
+        boolean rightSide = nearbyCobweb(world, base, right);
+        if (!front && !left && !rightSide) return;
+
+        Vec3d move;
+        if (left && rightSide) {
+            move = forward.multiply(0.24);
+        } else if (left) {
+            move = right.multiply(0.24);
+        } else if (rightSide) {
+            move = right.multiply(-0.24);
+        } else {
+            move = forward.multiply(0.26);
+            if (front && bot.isOnGround()) bot.jump();
+        }
+        bot.setVelocity(move.x, bot.getVelocity().y, move.z);
+        bot.setSprinting(true);
+        state.cobwebDodgeCooldown = 8;
+    }
+
+    private static boolean nearbyCobweb(net.minecraft.world.World world, BlockPos base, Vec3d direction) {
+        int dx = (int)Math.round(direction.x);
+        int dz = (int)Math.round(direction.z);
+        if (dx == 0 && dz == 0) return false;
+        for (int y = 0; y <= 1; y++) {
+            if (world.getBlockState(base.add(dx, y, dz)).isOf(Blocks.COBWEB)) return true;
+        }
+        return false;
     }
 
     private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
