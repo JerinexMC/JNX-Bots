@@ -667,7 +667,7 @@ public final class BotAiController {
                 state.axeBreakDelay = -1;
             }
         } else if (canBreak && !state.axeBreakReady) {
-            if (difficulty.equals("hard")) {
+            if (difficulty.equals("hard") || difficulty.equals("medium")) {
                 if (state.shieldBreakPlan < 0) {
                     float roll = RANDOM.nextFloat();
                     if (roll < 0.30f) state.shieldBreakPlan = 0;       // quick axe attempt
@@ -676,7 +676,7 @@ public final class BotAiController {
                     else state.shieldBreakPlan = 3;                    // pressure without breaking
                 }
                 if (state.shieldBreakPlan == 0) {
-                    if (state.axeBreakDelay < 0) state.axeBreakDelay = 3;
+                    if (state.axeBreakDelay < 0) state.axeBreakDelay = difficulty.equals("medium") ? 6 + RANDOM.nextInt(7) : 3;
                     if (--state.axeBreakDelay <= 0) {
                         state.axeBreakReady = true;
                         state.axeBreakReadyTicks = 12;
@@ -741,8 +741,8 @@ public final class BotAiController {
         boolean hardWait = hard && state.shieldBreakWaitTicks >= 0 && enemyShielding;
         boolean hardShieldTrap = hard && enemyShielding && distance <= 3.8
             && state.shieldBreakPlan == 1;
-        boolean hardRandomShield = hard && distance <= 3.8 && !enemyEating && !targetInCobweb
-            && !comboPressure && RANDOM.nextFloat() < 0.22f;
+        boolean hardRandomShield = (hard || difficulty.equals("medium")) && distance <= 3.8 && !enemyEating && !targetInCobweb
+            && !comboPressure && RANDOM.nextFloat() < (hard ? 0.22f : 0.12f);
         boolean shieldDurationExpired = state.botShielding && state.botShieldTicks >= state.botShieldMaxTicks;
         if (shieldDurationExpired) state.botShieldCooldownTicks = 8 + RANDOM.nextInt(13);
         boolean shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon && !totemPreferred
@@ -758,7 +758,7 @@ public final class BotAiController {
             && RANDOM.nextFloat() < 0.025f) {
             shouldShield = true;
         }
-        if (distance > 4.2 || flank || (targetThreat && distance <= 4.0)) shouldShield = false;
+        if (distance > 4.2 || flank) shouldShield = false;
         if (comboPressure || enemyEating || targetInCobweb || state.autoEating || state.shieldCounterReady) shouldShield = false;
         if (state.axeBreakReady || state.unshieldPunishReady) shouldShield = false;
         if (state.botShielding && (state.axeBreakReady || state.unshieldPunishReady || state.shieldCounterReady)) {
