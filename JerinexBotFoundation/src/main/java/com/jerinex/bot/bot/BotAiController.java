@@ -1483,24 +1483,26 @@ public final class BotAiController {
 
     private static void updateAutoEat(ServerPlayerEntity bot, State state, LivingEntity target, double distance) {
         ItemStack active = bot.getActiveItem();
-        if (bot.isUsingItem() && state.botShielding) {
-            bot.clearActiveItem();
-            state.botShielding = false;
-            state.botShieldLockTicks = 0;
-        }
+        boolean opponentEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
+            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        boolean eatAtDistance = distance >= 6.0;
+        boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
+        boolean emergencyEat = bot.getHealth() <= 8.0f;
+        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat)
+            && bot.getHungerManager().getFoodLevel() < 20;
         if (bot.isUsingItem() && !active.isEmpty() && isFoodItem(Registries.ITEM.getId(active.getItem()).getPath())) {
             state.autoEating = true;
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
             return;
         }
         if (state.autoEating) state.autoEating = false;
-        boolean opponentEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
-            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
-        boolean eatAtDistance = distance >= 6.0;
-        boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
-        boolean emergencyEat = bot.getHealth() <= 8.0f;
-        if ((!eatAtDistance && !eatWithLowerHealth && !emergencyEat)
-            || bot.getHungerManager().getFoodLevel() >= 20 || bot.isUsingItem()) return;
+        // Keep the shield raised during normal defense. Only lower it when food is actually needed.
+        if (needsToEat && state.botShielding) {
+            bot.clearActiveItem();
+            state.botShielding = false;
+            state.botShieldLockTicks = 0;
+        }
+        if (!needsToEat || bot.isUsingItem()) return;
 
         var inventory = bot.getInventory();
         int foodSlot = -1;
