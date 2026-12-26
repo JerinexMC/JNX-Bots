@@ -1784,7 +1784,7 @@ public final class BotAiController {
             && living.isAlive() && living != bot;
         boolean cachedAttacker = cachedId != null && RECENT_ATTACKERS.getOrDefault(id, Map.of()).containsKey(cachedId);
         boolean releasePressureTarget = cachedAttacker && cachedEntity instanceof PlayerEntity attacker
-            && (bot.squaredDistanceTo(attacker) > 9.0 || isCobwebbed(attacker));
+            && (bot.squaredDistanceTo(attacker) >= 9.0 || isCobwebbed(attacker));
         long lastScan = TARGET_SCAN_TICKS.getOrDefault(id, serverTick - 20);
         boolean scanDue = serverTick - lastScan >= 20;
         if ((cachedId == null && scanDue) || (cachedId != null && (!cachedTargetValid || scanDue || releasePressureTarget))) {
@@ -1808,7 +1808,7 @@ public final class BotAiController {
                 boolean attackerIsBot = entity instanceof PlayerEntity p && BotManager.get(p.getName().getString()) != null;
                 if (entity instanceof PlayerEntity living && living.isAlive() && living != bot
                     && (!attackerIsBot || BotConfig.forBot(bot.getName().getString()).targetBots)
-                    && bot.squaredDistanceTo(living) <= 9.0 && !isCobwebbed(living)) nearbyAttackers.add(living);
+                    && bot.squaredDistanceTo(living) < 9.0 && !isCobwebbed(living)) nearbyAttackers.add(living);
             }
             if (!nearbyAttackers.isEmpty()) {
                 LivingEntity weakest = nearbyAttackers.stream()
@@ -1824,7 +1824,7 @@ public final class BotAiController {
             if (revengeId != null) {
                 Entity found = bot.getEntityWorld().getEntity(revengeId);
                 if (found instanceof PlayerEntity living && living.isAlive() && living != bot
-                    && bot.squaredDistanceTo(living) <= 9.0 && !isCobwebbed(living)) return living;
+                    && bot.squaredDistanceTo(living) < 9.0 && !isCobwebbed(living)) return living;
             }
         }
         UUID explicitId = TARGETS.get(id);
