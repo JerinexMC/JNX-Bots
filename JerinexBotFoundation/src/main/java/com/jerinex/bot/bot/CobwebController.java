@@ -54,11 +54,31 @@ public final class CobwebController {
         int pressurePlateReactionTicks = -1;
         int successfulHitsSinceHitweb;
         int nextHitWebAt = nextHitWebThreshold();
+        int hitsWhileWebbed;
+        int waterHitThreshold = 3 + RANDOM.nextInt(3);
     }
 
     private record Pending(BlockPos pos, int hotbarSlot, int previousSlot, long placeAtTick) {}
 
     private CobwebController() {}
+
+    /** Track hits received while this individual bot is trapped in a cobweb. */
+    public static void recordDamage(ServerPlayerEntity bot) {
+        if (bot == null || !bot.isAlive()) return;
+        String key = bot.getUuidAsString();
+        Brain brain = BRAINS.computeIfAbsent(key, ignored -> new Brain());
+        World world = bot.getEntityWorld();
+        boolean webbed = world.getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB)
+            || world.getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
+        if (!webbed) return;
+        brain.hitsWhileWebbed++;
+        if (bot.getHealth() <= 4.0f) {
+            brain.waterReactionTicks = RANDOM.nextInt(3);
+        } else if (brain.hitsWhileWebbed >= brain.waterHitThreshold) {
+            brain.waterReactionTicks = 1 + RANDOM.nextInt(5);
+        }
+    }
 
     /** @return true only while the bot is committing its one-tick cobweb hotbar/place action. */
     public static boolean tick(ServerPlayerEntity bot, LivingEntity target, String difficulty, long tick) {
@@ -133,7 +153,9 @@ public final class CobwebController {
 
         // Hitweb is paced by successful hits: choose 6, 8, or 10 each cycle.
         // If the configured chance fails, skip this cycle rather than retrying every tick.
-        if (profile.hitweb && brain.successfulHitsSinceHitweb >= brain.nextHitWebAt
+        boolean targetInCobweb = worldBlockIsCobweb(target, target.getBlockPos())
+            || worldBlockIsCobweb(target, target.getBlockPos().up());
+        if (profile.hitweb && !targetInCobweb && brain.successfulHitsSinceHitweb >= brain.nextHitWebAt
             && tick - brain.lastHitWebTick >= 12) {
             if (!chance(profile.hitwebChance)) {
                 brain.successfulHitsSinceHitweb = 0;
@@ -229,6 +251,9 @@ public final class CobwebController {
                 brain.waterPlacedTick = -1;
                 brain.waterSlot = -1;
                 brain.waterPreviousSlot = -1;
+                brain.hitsWhileWebbed = 0;
+                brain.waterHitThreshold = 3 + RANDOM.nextInt(3);
+                brain.waterReactionTicks = -1;
             }
             return;
         }
@@ -239,12 +264,14 @@ public final class CobwebController {
             : world.getBlockState(eyeBlock).isOf(Blocks.COBWEB) ? eyeBlock : null;
         if (webPos == null) {
             brain.waterReactionTicks = -1;
+            brain.hitsWhileWebbed = 0;
+            brain.waterHitThreshold = 3 + RANDOM.nextInt(3);
             return;
         }
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
         if ("medium".equals(difficulty) && (distance < 3.0 || distance > 6.0)) return;
-        if (brain.waterReactionTicks < 0) brain.waterReactionTicks = 10;
-        if (--brain.waterReactionTicks > 0) return;
+        if (brain.waterReactionTicks < 0) return;
+        if (brain.waterReactionTicks > 0 && --brain.waterReactionTicks > 0) return;
 
         int slot = -1;
         for (int i = 0; i < inventory.size(); i++) {
@@ -370,6 +397,10 @@ public final class CobwebController {
     private static boolean isWebbedHead(ServerPlayerEntity bot) {
         return bot.getEntityWorld().getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)
             || bot.getEntityWorld().getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
+    }
+
+    private static boolean worldBlockIsCobweb(LivingEntity entity, BlockPos pos) {
+        return entity.getEntityWorld().getBlockState(pos).isOf(Blocks.COBWEB);
     }
 
     private static boolean isFood(ItemStack stack) {
