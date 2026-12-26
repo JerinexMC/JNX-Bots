@@ -1697,8 +1697,6 @@ public final class BotAiController {
     }
 
     private static LivingEntity resolveTarget(ServerPlayerEntity bot, String id) {
-        UUID explicitId=TARGETS.get(id);
-        if(explicitId!=null){Entity found=bot.getEntityWorld().getEntity(explicitId);if(found instanceof LivingEntity l&&l.isAlive()&&l!=bot)return l;TARGETS.remove(id);}
         if (BotConfig.get().revengeEnabled) {
             Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
             attackers.entrySet().removeIf(entry -> serverTick - entry.getValue() > 100
@@ -1725,6 +1723,12 @@ public final class BotAiController {
                 if (found instanceof LivingEntity living && living.isAlive() && living != bot) return living;
                 REVENGE_TARGETS.remove(id);
             }
+        }
+        UUID explicitId = TARGETS.get(id);
+        if (explicitId != null) {
+            Entity found = bot.getEntityWorld().getEntity(explicitId);
+            if (found instanceof LivingEntity living && living.isAlive() && living != bot) return living;
+            TARGETS.remove(id);
         }
         BotConfig profile=BotConfig.forBot(bot.getName().getString());if(!profile.swordAutoTargetEnabled)return null;
         PlayerEntity weakest=null;double best=Double.MAX_VALUE,maxSq=profile.maxTargetDistance*profile.maxTargetDistance;
