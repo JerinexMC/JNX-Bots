@@ -1,0 +1,235 @@
+package com.jerinex.bot.bot;
+
+import com.jerinex.bot.config.CobwebConfig;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.ItemStack;
+import net.minecraft.registry.Registries;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Random;
+import java.util.UUID;
+
+/**
+ * Server-side cobweb placement brain. All placement is support-checked,
+ * range-limited, target-specific, and delayed by one tick after selecting the web.
+ */
+public final class CobwebController {
+    private static final Random RANDOM = new Random();
+    private static final Map<String, Brain> BRAINS = new HashMap<>();
+
+    private static final class Brain {
+        UUID target;
+        long lastTargetEatTick = -1000;
+        long lastStunWebTick = -1000;
+        long lastPredictTick = -1000;
+        long lastBubbleTick = -1000;
+        long lastHitWebTick = -1000;
+        float lastTargetHealth;
+        boolean targetWasBlocking;
+        int targetShieldDropTicks = -1;
+        Pending pending;
+        int waterReactionTicks;
+        BlockPos waterPos;
+        int waterReturnTicks;
+    }
+
+    private record Pending(BlockPos pos, int hotbarSlot, int previousSlot, long placeAtTick) {}
+
+    private CobwebController() {}
+
+    /** @return true only while the bot is committing its one-tick cobweb hotbar/place action. */
+    public static boolean tick(ServerPlayerEntity bot, LivingEntity target, String difficulty, long tick) {
+        if (bot == null || target == null || !bot.isAlive() || !target.isAlive()) return false;
+        String key = bot.getUuidAsString();
+        Brain brain = BRAINS.computeIfAbsent(key, ignored -> new Brain());
+        if (!target.getUuid().equals(brain.target)) {
+            brain.target = target.getUuid();
+            brain.lastTargetHealth = target.getHealth();
+            brain.targetWasBlocking = target.isBlocking();
+            brain.targetShieldDropTicks = -1;
+            brain.pending = null;
+        }
+
+        PlayerInventory inventory = bot.getInventory();
+        if (brain.pending != null) {
+            Pending pending = brain.pending;
+            if (tick < pending.placeAtTick()) {
+                inventory.setSelectedSlot(pending.hotbarSlot());
+                return true;
+            }
+            inventory.setSelectedSlot(pending.hotbarSlot());
+            World world = bot.getEntityWorld();
+            if (isSafePlacement(world, pending.pos())) {
+                world.setBlockState(pending.pos(), Blocks.COBWEB.getDefaultState());
+                ItemStack web = inventory.getStack(pending.hotbarSlot());
+                if (!web.isEmpty() && Registries.ITEM.getId(web.getItem()).getPath().equals("cobweb")) web.decrement(1);
+                world.playSound(null, pending.pos(), SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 0.9f, 0.92f + RANDOM.nextFloat() * 0.16f);
+            }
+            inventory.setSelectedSlot(pending.previousSlot());
+            brain.pending = null;
+            return true;
+        }
+
+        if (isWebbedHead(bot) || !bot.canSee(target)) return false;
+        double distance = Math.sqrt(bot.squaredDistanceTo(target));
+        if (distance > 3.5) return false;
+
+        CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
+        boolean targetEating = target.isUsingItem() && isFood(target.getActiveItem());
+        if (targetEating) brain.lastTargetEatTick = tick;
+
+        boolean targetBlocking = target.isBlocking();
+        if (brain.targetWasBlocking && !targetBlocking) brain.targetShieldDropTicks = 0;
+        else if (brain.targetShieldDropTicks >= 0) brain.targetShieldDropTicks++;
+        brain.targetWasBlocking = targetBlocking;
+
+        BlockPos targetFeet = target.getBlockPos();
+        BlockPos behind = behindTarget(target);
+        BlockPos head = targetFeet.up();
+
+        // A recently eaten gapple creates a strong, but imperfect, Hitweb opportunity.
+        boolean recentEat = tick - brain.lastTargetEatTick <= 10;
+        if (profile.hitweb && tick - brain.lastHitWebTick >= 12
+            && (recentEat || RANDOM.nextFloat() < 0.035f)
+            && chance(profile.hitwebChance)
+            && tryQueue(bot, behind, tick, brain)) {
+            brain.lastHitWebTick = tick;
+            return true;
+        }
+
+        // Stunweb follows a shield break and a follow-up hit, with a random 2-6 tick wait.
+        if (profile.stunWeb && brain.targetShieldDropTicks >= 0
+            && brain.targetShieldDropTicks <= 16 && target.getHealth() < brain.lastTargetHealth
+            && tick - brain.lastStunWebTick >= 30 && chance(profile.stunWebChance)
+            && tryQueue(bot, targetFeet, tick, brain)) {
+            brain.lastStunWebTick = tick;
+            brain.targetShieldDropTicks = -1;
+            return true;
+        }
+
+        // Headweb is reserved for targets next to a wall or beneath a ceiling.
+        if (profile.headweb && hasNearbySupport(bot.getEntityWorld(), head)
+            && target.getVelocity().horizontalLengthSquared() > 0.015
+            && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.22f : 0.12f)
+            && tryQueue(bot, head, tick, brain)) return true;
+
+        // Predict a short landing/side-step position; hard bots do this less often.
+        if (profile.predictWeb && tick - brain.lastPredictTick >= 120
+            && target.getVelocity().horizontalLengthSquared() > 0.025
+            && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.035f : difficulty.equals("medium") ? 0.09f : 0.06f)) {
+            Vec3d predicted = target.getPos().add(target.getVelocity().multiply(5.0));
+            BlockPos prediction = BlockPos.ofFloored(predicted.x, target.getY(), predicted.z);
+            if (tryQueue(bot, prediction, tick, brain)) {
+                brain.lastPredictTick = tick;
+                return true;
+            }
+        }
+
+        // Web bubble: a rare emergency escape when the bot is near defeat.
+        if (profile.webBubble && tick - brain.lastBubbleTick >= 100
+            && bot.getHealth() <= 4.0f && target.getHealth() >= bot.getHealth() + 4.0f
+            && RANDOM.nextFloat() < 0.25f && tryQueue(bot, bot.getBlockPos(), tick, brain)) {
+            brain.lastBubbleTick = tick;
+            return true;
+        }
+
+        // Counterweb: if the bot is webbed, occasionally answer a nearby webbed target.
+        if (profile.counterweb && bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB)
+            && bot.getEntityWorld().getBlockState(targetFeet).isOf(Blocks.COBWEB)
+            && RANDOM.nextFloat() < 0.20f && tryQueue(bot, behind, tick, brain)) return true;
+
+        brain.lastTargetHealth = target.getHealth();
+        return false;
+    }
+
+    private static boolean tryQueue(ServerPlayerEntity bot, BlockPos pos, long tick, Brain brain) {
+        World world = bot.getEntityWorld();
+        if (!isSafePlacement(world, pos)) return false;
+        int webSlot = findCobweb(bot);
+        if (webSlot < 0) return false;
+        PlayerInventory inventory = bot.getInventory();
+        int previous = inventory.selectedSlot;
+        if (webSlot >= 9) {
+            inventory.swapSlotWithHotbar(webSlot);
+            webSlot = previous;
+        }
+        inventory.setSelectedSlot(webSlot);
+        aimAt(bot, pos);
+        brain.pending = new Pending(pos.toImmutable(), webSlot, previous, tick + 1);
+        return true;
+    }
+
+    private static int findCobweb(ServerPlayerEntity bot) {
+        PlayerInventory inventory = bot.getInventory();
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().equals("cobweb")) return i;
+        }
+        return -1;
+    }
+
+    private static boolean isSafePlacement(World world, BlockPos pos) {
+        if (!world.getBlockState(pos).isAir()) return false;
+        if (!hasNearbySupport(world, pos)) return false;
+        BlockState state = Blocks.COBWEB.getDefaultState();
+        return state.canPlaceAt(world, pos);
+    }
+
+    private static boolean hasNearbySupport(World world, BlockPos pos) {
+        for (BlockPos neighbor : new BlockPos[]{pos.down(), pos.up(), pos.north(), pos.south(), pos.east(), pos.west()}) {
+            BlockState support = world.getBlockState(neighbor);
+            if (!support.isAir() && !support.isOf(Blocks.COBWEB) && !support.isOf(Blocks.WATER)) return true;
+        }
+        return false;
+    }
+
+    private static boolean isWebbedHead(ServerPlayerEntity bot) {
+        return bot.getEntityWorld().getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)
+            || bot.getEntityWorld().getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
+    }
+
+    private static boolean isFood(ItemStack stack) {
+        if (stack.isEmpty()) return false;
+        String id = Registries.ITEM.getId(stack.getItem()).getPath();
+        return id.contains("apple") || id.contains("bread") || id.contains("beef")
+            || id.contains("porkchop") || id.contains("chicken") || id.contains("mutton")
+            || id.contains("rabbit") || id.contains("cod") || id.contains("salmon")
+            || id.contains("potato") || id.contains("carrot") || id.contains("stew")
+            || id.contains("cookie") || id.contains("melon") || id.contains("chorus_fruit");
+    }
+
+    private static BlockPos behindTarget(LivingEntity target) {
+        double yaw = Math.toRadians(target.getYaw());
+        double x = target.getX() + Math.sin(yaw) * 0.9;
+        double z = target.getZ() - Math.cos(yaw) * 0.9;
+        return BlockPos.ofFloored(x, target.getY(), z);
+    }
+
+    private static void aimAt(ServerPlayerEntity bot, BlockPos pos) {
+        Vec3d from = bot.getEyePos();
+        Vec3d to = Vec3d.ofCenter(pos);
+        double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        bot.setYaw(MathHelper.wrapDegrees(yaw));
+        bot.setHeadYaw(bot.getYaw());
+        bot.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+    }
+
+    private static boolean chance(int percent) {
+        return RANDOM.nextInt(100) < Math.max(0, Math.min(100, percent));
+    }
+}
