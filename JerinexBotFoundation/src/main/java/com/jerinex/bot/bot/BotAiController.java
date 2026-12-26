@@ -182,14 +182,19 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             REVENGE_TARGETS.put(id, attacker.getUuid());
             RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>()).put(attacker.getUuid(), serverTick);
+            UUID currentTargetId = TARGET_CACHE.get(id);
+            Entity currentTarget = currentTargetId == null ? null : bot.getEntityWorld().getEntity(currentTargetId);
+            if (!(currentTarget instanceof LivingEntity livingTarget) || !livingTarget.isAlive()
+                || bot.squaredDistanceTo(livingTarget) >= 25.0) {
+                TARGET_CACHE.put(id, attacker.getUuid());
+                TARGET_SCAN_TICKS.put(id, serverTick);
+            }
             CobwebController.recordDamage(bot);
             TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after taking damage.
             State state = STATES.get(id);
             if (state != null && state.botShielding && hasAxeOrMace(attacker)) {
-                bot.clearActiveItem();
-                state.botShielding = false;
-                state.botShieldLockTicks = 0;
-                state.botShieldDisabledTicks = 100;
+                // Let Minecraft apply its normal shield-disable mechanics; do not impose a 5-second AI lockout.
+                state.botShieldDisabledTicks = 0;
             }
             if (attacker instanceof PlayerEntity && attacker.isSprinting()
                 && BotManager.difficulty(bot.getName().getString()).equals("medium") && state != null) {
@@ -420,8 +425,8 @@ public final class BotAiController {
                 state.panicRetreatTicks = 0;
             }
             updateMovement(bot, target, state, distance);
-            updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             equipCombatWeapon(bot, target, state);
+            updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             updateAutoEat(bot, state, target, distance);
             if (CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
@@ -602,8 +607,7 @@ public final class BotAiController {
             }
         }
         boolean targetThreat = hasAxeOrMace(target);
-        boolean totemPreferred = hasTotem && (nearbyWeaponThreat || targetThreat
-            || bot.getHealth() <= 4.0f || (bot.getHealth() <= 6.0f && targetThreat));
+        boolean totemPreferred = hasTotem && bot.getHealth() <= 4.0f && !hasShield;
         String offhandId = offhand.isEmpty() ? "" : Registries.ITEM.getId(offhand.getItem()).getPath();
         if (totemPreferred) {
             if (!offhandId.equals("totem_of_undying")) equipOffhandFromInventory(bot, "totem_of_undying");
@@ -748,17 +752,14 @@ public final class BotAiController {
         boolean shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon && !totemPreferred
             && !state.autoEating && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && !shieldDurationExpired && !enemyEating && !targetInCobweb && !comboPressure
-            && distance <= 3.8 && (hardWait || hardShieldTrap || hardRandomShield
-                || state.shieldCounterReshieldTicks > 0
-                || (firstEncounterShield && !bot.isOnGround())
-                || enemyFalling || tookRecentHit || recoveryShield || enemyShielding);
+            && distance <= 3.8;
 
         if (hard && !enemyEating && !targetInCobweb && !comboPressure && !state.botShielding
             && distance <= 3.8 && !enemyShielding && state.shieldCounterCooldownTicks <= 0
             && RANDOM.nextFloat() < 0.025f) {
             shouldShield = true;
         }
-        if (distance > 4.2 || flank) shouldShield = false;
+        if (distance > 3.8 || flank) shouldShield = false;
         if (comboPressure || enemyEating || targetInCobweb || state.autoEating || state.shieldCounterReady) shouldShield = false;
         if (state.axeBreakReady || state.unshieldPunishReady) shouldShield = false;
         if (state.botShielding && (state.axeBreakReady || state.unshieldPunishReady || state.shieldCounterReady)) {
