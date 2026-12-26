@@ -455,11 +455,12 @@ public final class BotAiController {
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0 && (pCritFalling || serverTick - state.lastBotDamageTick >= 8)
                 && cooldown >= 0.90f && state.shieldStunDelay <= 0;
+            boolean urgentFacing = urgentShieldFollowup && isFacingTarget(bot, target, 35.0f);
             boolean mayAttack = (normalAttackAllowed || urgentShieldFollowup)
-                && !priorityAction && distance <= (state.axeBreakReady || urgentShieldFollowup ? 3.0 : attackRange)
-                && visible && facing && !state.botShielding
+                && !priorityAction && distance <= (urgentShieldFollowup ? 3.0 : attackRange)
+                && visible && (urgentFacing || facing) && !state.botShielding && !bot.isUsingItem()
                 && !isCobwebBlockingAttack(bot, target, distance)
-                && (state.axeBreakReady || urgentShieldFollowup || state.baitTicks <= 0 || distance <= 1.65);
+                && (urgentShieldFollowup || state.baitTicks <= 0 || distance <= 1.65);
 
             if (mayAttack) {
                 if (state.comboWhiff > 0 && !urgentShieldFollowup) {
@@ -577,10 +578,12 @@ public final class BotAiController {
             || state.successfulHitsInCombo >= 2;
         boolean enemyHasShield = enemyShielding && state.targetShieldDisabledTicks <= 0;
         boolean axeAvailable = hasItem(bot, "_axe");
+        // Only the currently locked opponent can trigger this; never scan nearby shield users.
+        // Do not suppress shield breaking just because the bot is low on health.
         boolean canBreak = config.autoShieldBreak && enemyHasShield && axeAvailable
-            && !state.botShielding && state.shieldBreakCooldownTicks <= 0
-            && bot.getHealth() > 8.0f && distance > 0.0 && distance <= 3.0
-            && isFacingTarget(bot, target, 35.0f) && comboReady;
+            && !state.botShielding && !bot.isUsingItem() && state.shieldBreakCooldownTicks <= 0
+            && distance > 0.0 && distance <= 3.0
+            && isFacingTarget(bot, target, 45.0f) && comboReady;
 
         if (state.shieldBreakWaitTicks >= 0) {
             if (!enemyShielding) {
@@ -708,7 +711,9 @@ public final class BotAiController {
         var inventory = bot.getInventory();
         int bestSlot = -1;
         int bestScore = -1;
-        for (int slot = 0; slot < 9; slot++) {
+        // Search the whole inventory, not just the hotbar. A stored axe must be
+        // moved into the selected hotbar slot before the shield-break attack.
+        for (int slot = 0; slot < inventory.size(); slot++) {
             ItemStack stack = inventory.getStack(slot);
             if (stack.isEmpty()) continue;
             String id = Registries.ITEM.getId(stack.getItem()).getPath();
@@ -718,6 +723,10 @@ public final class BotAiController {
                 : id.startsWith("golden_") ? 2 : id.startsWith("wooden_") ? 1 : 0) * 1000
                 + (stack.isDamageable() ? stack.getMaxDamage() - stack.getDamage() : 0);
             if (score > bestScore) { bestScore = score; bestSlot = slot; }
+        }
+        if (bestSlot >= 9) {
+            inventory.swapSlotWithHotbar(bestSlot);
+            bestSlot = inventory.getSelectedSlot();
         }
         if (bestSlot >= 0) inventory.setSelectedSlot(bestSlot);
     }
