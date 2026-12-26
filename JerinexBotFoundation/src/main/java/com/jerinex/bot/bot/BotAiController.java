@@ -147,6 +147,8 @@ public final class BotAiController {
         boolean unshieldPunishReady;
         int botShieldLockTicks;
         int botShieldTicks;
+        int botShieldMaxTicks = 40;
+        int botShieldCooldownTicks;
         int targetShieldDisabledTicks;
         int botShieldDisabledTicks;
         boolean shieldRangeAdaptRolled;
@@ -260,6 +262,7 @@ public final class BotAiController {
             if (state.shieldBreakCooldownTicks > 0) state.shieldBreakCooldownTicks--;
             if (state.shieldCounterCooldownTicks > 0) state.shieldCounterCooldownTicks--;
             if (state.shieldCounterReshieldTicks > 0) state.shieldCounterReshieldTicks--;
+            if (state.botShieldCooldownTicks > 0) state.botShieldCooldownTicks--;
             if (state.axeBreakReady && state.axeBreakReadyTicks > 0 && --state.axeBreakReadyTicks == 0) {
                 state.axeBreakReady = false;
                 state.shieldBreakCooldownTicks = Math.max(state.shieldBreakCooldownTicks, 10);
@@ -546,7 +549,7 @@ public final class BotAiController {
                         state.shieldBreakWaitTicks = -1;
                         state.shieldBreakCooldownTicks = 60;
                         state.enemyShieldHoldTicks = 0;
-                        state.targetShieldDisabledTicks = 100;
+                        state.targetShieldDisabledTicks = 0;
                         state.successfulHitsInCombo = 0;
                         String shieldDifficulty = BotManager.difficulty(bot.getName().getString());
                         boolean stunRoll = botConfig.stunEnabled
@@ -693,9 +696,9 @@ public final class BotAiController {
                     if (difficulty.equals("easy")) {
                         state.axeBreakDelay = 20; // exactly 1 second
                     } else if (difficulty.equals("medium")) {
-                        state.axeBreakDelay = distance >= 2.5
-                            ? 4 + RANDOM.nextInt(7)
-                            : 16 + RANDOM.nextInt(45); // 0.8 to 3 seconds
+                        state.axeBreakDelay = distance <= 2.0
+                            ? 16 + RANDOM.nextInt(45) // 0.8 to 3 seconds at 2 blocks or closer
+                            : 4 + RANDOM.nextInt(7); // 4 to 10 ticks from 2 to 3 blocks
                     } else {
                         state.axeBreakDelay = 20;
                     }
@@ -732,9 +735,11 @@ public final class BotAiController {
             && state.shieldBreakPlan == 1;
         boolean hardRandomShield = hard && distance <= 3.8 && !enemyEating && !targetInCobweb
             && !comboPressure && RANDOM.nextFloat() < 0.055f;
+        boolean shieldDurationExpired = state.botShielding && state.botShieldTicks >= state.botShieldMaxTicks;
+        if (shieldDurationExpired) state.botShieldCooldownTicks = 8 + RANDOM.nextInt(13);
         boolean shouldShield = config.shieldingEnabled && shieldEquipped && !totemPreferred
-            && !state.autoEating && state.botShieldDisabledTicks <= 0
-            && !enemyEating && !targetInCobweb && !comboPressure
+            && !state.autoEating && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
+            && !shieldDurationExpired && !enemyEating && !targetInCobweb && !comboPressure
             && (hardWait || hardShieldTrap || hardRandomShield
                 || state.shieldCounterReshieldTicks > 0
                 || (firstEncounterShield && !bot.isOnGround())
@@ -756,12 +761,14 @@ public final class BotAiController {
 
         // During a Hard wait-for-unshield plan, remain defensive but keep movement active.
         if (hardWait && shieldEquipped && !enemyEating && !targetInCobweb && !comboPressure
-            && !state.autoEating && !state.shieldCounterReady) shouldShield = true;
+            && !state.autoEating && !state.shieldCounterReady && !shieldDurationExpired
+            && state.botShieldCooldownTicks <= 0) shouldShield = true;
 
         if (shouldShield && !state.botShielding) {
             bot.setCurrentHand(Hand.OFF_HAND);
             state.botShielding = true;
             state.botShieldTicks = 0;
+            state.botShieldMaxTicks = 20 + RANDOM.nextInt(41); // 1 to 3 seconds maximum per raise
             state.botShieldLockTicks = 6 + RANDOM.nextInt(5);
         } else if (!shouldShield && state.botShielding) {
             bot.clearActiveItem();
