@@ -1329,6 +1329,14 @@ public final class BotAiController {
             }
         }
 
+        // Keep a 1.5-block buffer during ordinary grounded combat; only explicit combat commits override it.
+        if (distance < 1.5 && !allowClosePressure) {
+            Vec3d awayFromTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+            if (awayFromTarget.lengthSquared() > 0.0001) awayFromTarget = awayFromTarget.normalize();
+            horizontal = awayFromTarget.multiply(0.16);
+            bot.setSprinting(true);
+        }
+
         // A webbed opponent gets a wider safety gap: never walk into them inside 2.7 blocks.
         boolean targetWebbed = bot.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
         if (targetWebbed && distance <= 3.0) {
