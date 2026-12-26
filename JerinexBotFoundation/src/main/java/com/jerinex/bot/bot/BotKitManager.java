@@ -1,46 +1,34 @@
 package com.jerinex.bot.bot;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
-import com.google.gson.JsonArray;
-import com.google.gson.JsonElement;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
+import com.google.gson.*;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.RegistryOps;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Locale;
-import java.util.Map;
-import java.util.TreeMap;
+import java.util.*;
 
 public final class BotKitManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path FILE = net.fabricmc.loader.api.FabricLoader.getInstance()
-        .getConfigDir().resolve("jerinexbot-kits.json");
+    private static final Path FILE = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("jerinexbot-kits.json");
     private static final Map<String, JsonArray> CUSTOM_KITS = new TreeMap<>();
+    private static final Set<String> BUILT_INS = Set.of("sword", "money_smp", "diamond_smp", "netherite_smp");
     private static boolean loaded;
-
     private BotKitManager() {}
 
     public static synchronized boolean create(String name, ServerPlayerEntity source, MinecraftServer server) {
-        if (name == null || name.isBlank() || source == null || server == null) return false;
+        if (name == null || name.isBlank() || source == null || server == null || isBuiltIn(name)) return false;
         try {
-            String key = normalize(name);
             RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
             JsonArray encoded = new JsonArray();
             var inventory = source.getInventory();
-            for (int slot = 0; slot < inventory.size(); slot++) {
-                ItemStack stack = inventory.getStack(slot);
-                encoded.add(ItemStack.CODEC.encodeStart(ops, stack.copy()).getOrThrow());
-            }
-            ensureLoaded(); CUSTOM_KITS.put(key, encoded);
-            if (!save()) return false;
-            return true;
+            for (int slot = 0; slot < inventory.size(); slot++)
+                encoded.add(ItemStack.CODEC.encodeStart(ops, inventory.getStack(slot).copy()).getOrThrow());
+            ensureLoaded();
+            CUSTOM_KITS.put(normalize(name), encoded);
+            return save();
         } catch (Exception exception) {
             System.err.println("[JerinexBot] Could not create kit '" + name + "':");
             exception.printStackTrace(System.err);
@@ -48,76 +36,147 @@ public final class BotKitManager {
         }
     }
 
-    /** Applies a saved kit to any online player, including real players and registered bots. */
     public static synchronized boolean give(String kitName, ServerPlayerEntity recipient, MinecraftServer server) {
-        String key = normalize(kitName);
-        ensureLoaded();
-        JsonArray encoded = CUSTOM_KITS.get(key);
-        if (encoded == null || recipient == null) return false;
-
+        if (recipient == null || server == null || kitName == null) return false;
         try {
             RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
+            JsonArray encoded = isBuiltIn(kitName) ? buildPreset(normalize(kitName), ops) : custom(normalize(kitName));
+            if (encoded == null || encoded.size() != recipient.getInventory().size()) return false;
+            List<ItemStack> decoded = new ArrayList<>(encoded.size());
+            for (JsonElement element : encoded)
+                decoded.add(ItemStack.CODEC.parse(ops, element).getOrThrow().copy());
             var inventory = recipient.getInventory();
-            java.util.List<ItemStack> decoded = new java.util.ArrayList<>();
-            int count = Math.min(inventory.size(), encoded.size());
-            for (int slot = 0; slot < count; slot++) decoded.add(ItemStack.CODEC.parse(ops, encoded.get(slot)).getOrThrow().copy());
-            for (int slot = 0; slot < inventory.size(); slot++) inventory.setStack(slot, ItemStack.EMPTY);
-            for (int slot = 0; slot < decoded.size(); slot++) inventory.setStack(slot, decoded.get(slot));
-            inventory.markDirty(); recipient.playerScreenHandler.sendContentUpdates(); return true;
-        } catch (Exception exception) {
-            System.err.println("[JerinexBot] Could not give kit '" + kitName + "': " + exception.getMessage());
-            return false;
-        }
-    }
-
-    public static synchronized boolean delete(String name) {
-        ensureLoaded();
-        boolean removed = CUSTOM_KITS.remove(normalize(name)) != null;
-        if (removed) save();
-        return removed;
-    }
-
-    public static synchronized java.util.List<String> names() {
-        ensureLoaded();
-        return CUSTOM_KITS.keySet().stream().sorted(String.CASE_INSENSITIVE_ORDER).toList();
-    }
-
-    /** No preset kits are shipped; all kit names are user-created. */
-    public static boolean isBuiltIn(String name) {
-        return false;
-    }
-
-    private static String normalize(String name) {
-        return name.toLowerCase(Locale.ROOT);
-    }
-
-    private static void ensureLoaded() {
-        if (loaded) return;
-        loaded = true;
-        try {
-            if (!Files.exists(FILE)) return;
-            JsonObject root = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
-            for (Map.Entry<String, JsonElement> entry : root.entrySet()) {
-                if (entry.getValue().isJsonArray()) {
-                    CUSTOM_KITS.put(normalize(entry.getKey()), entry.getValue().getAsJsonArray());
-                }
-            }
-        } catch (Exception exception) {
-            System.err.println("[JerinexBot] Could not load kits: " + exception.getMessage());
-        }
-    }
-
-    private static boolean save() {
-        try {
-            Files.createDirectories(FILE.getParent());
-            JsonObject root = new JsonObject();
-            CUSTOM_KITS.forEach(root::add);
-            Files.writeString(FILE, GSON.toJson(root));
+            for (int slot = 0; slot < inventory.size(); slot++) inventory.setStack(slot, decoded.get(slot));
+            inventory.markDirty();
+            recipient.currentScreenHandler.sendContentUpdates();
+            recipient.playerScreenHandler.sendContentUpdates();
+            recipient.getWorld().getServer().getPlayerManager().sendPlayerStatus(recipient);
             return true;
         } catch (Exception exception) {
-            System.err.println("[JerinexBot] Could not save kits to " + FILE + ":");
+            System.err.println("[JerinexBot] Could not give kit '" + kitName + "' to " + recipient.getName().getString() + ":");
             exception.printStackTrace(System.err);
             return false;
         }
+    }
+
+    private static JsonArray custom(String key) { ensureLoaded(); return CUSTOM_KITS.get(key); }
+
+    private static JsonArray buildPreset(String name, RegistryOps<JsonElement> ops) {
+        JsonArray a = new JsonArray();
+        for (int i = 0; i < 41; i++) a.add(JsonParser.parseString("{\"id\":\"minecraft:air\",\"count\":0}"));
+        if (name.equals("sword")) {
+            armor(a, "diamond", false);
+            put(a, 1, "diamond_sword", 1, null);
+            return a;
+        }
+        boolean money = name.equals("money_smp");
+        boolean diamond = name.equals("diamond_smp");
+        boolean netherite = name.equals("netherite_smp");
+        if (!money && !diamond && !netherite) return null;
+        String material = netherite ? "netherite" : "diamond";
+        armor(a, material, true);
+        put(a, 40, "shield", 1, ench("unbreaking",3,"mending",1));
+        put(a, 0, (money || netherite ? "netherite" : "diamond") + "_sword", 1,
+            swordEnchants(netherite));
+        put(a, 1, (money || netherite ? "netherite" : "diamond") + "_axe", 1, axeEnchants());
+        put(a, 2, (money || netherite ? "netherite" : "diamond") + "_pickaxe", 1, ench("efficiency",5,"fortune",3,"unbreaking",3,"mending",1));
+        if (money) {
+            put(a,3,"splash_potion",1,potion("strong_healing"));
+            put(a,4,"golden_apple",64,null); put(a,5,"water_bucket",1,null);
+            put(a,6,"cobweb",64,null); put(a,7,"wind_charge",64,null); put(a,8,"totem_of_undying",1,null);
+            int s=9; for(int i=0;i<3;i++) put(a,s++,"splash_potion",1,potion("weaving"));
+            for(int i=0;i<2;i++) put(a,s++,"splash_potion",1,potion("strong_swiftness"));
+            for(int i=0;i<13;i++) put(a,s++,"splash_potion",1,potion("strong_strength"));
+            put(a,27,"experience_bottle",64,null); put(a,29,"experience_bottle",64,null);
+            put(a,30,"splash_potion",1,potion("strong_healing")); put(a,31,"blue_ice",64,null);
+            put(a,32,"cobweb",64,null); put(a,33,"golden_apple",64,null);
+            put(a,34,"splash_potion",1,potion("strong_healing")); put(a,35,"totem_of_undying",1,null);
+        } else {
+            if (diamond) put(a,3,"ender_pearl",16,null); else put(a,3,"ender_pearl",16,null);
+            put(a,4,"golden_apple",64,null);
+            if (diamond) put(a,5,"water_bucket",1,null);
+            put(a,6,"cobweb",64,null);
+            put(a,7,"wind_charge",64,null);
+            put(a,8,"totem_of_undying",1,null);
+            int s=9;
+            for(int i=0;i<3;i++) put(a,s++,"splash_potion",1,potion("long_fire_resistance"));
+            for(int i=0;i<2;i++) put(a,s++,"splash_potion",1,potion("strong_swiftness"));
+            for(int i=0;i<13;i++) put(a,s++,"splash_potion",1,potion("strong_strength"));
+            put(a,27,"experience_bottle",64,null); put(a,29,"experience_bottle",64,null);
+            put(a,30,"ender_pearl",16,null); put(a,31,"blue_ice",64,null);
+            put(a,32,"cobweb",64,null); put(a,33,"golden_apple",64,null);
+            if (netherite) put(a,34,"chorus_fruit",64,null);
+            put(a,35,"totem_of_undying",1,null);
+        }
+        return a;
+    }
+
+    private static void armor(JsonArray a, String material, boolean enchanted) {
+        Map<String,Integer> helmet=enchanted?ench("protection",4,"respiration",3,"aqua_affinity",1,"unbreaking",3,"mending",1):null;
+        Map<String,Integer> chest=enchanted?ench("protection",4,"unbreaking",3,"mending",1):null;
+        Map<String,Integer> legs=enchanted?ench("protection",4,"swift_sneak",3,"unbreaking",3,"mending",1):null;
+        Map<String,Integer> boots=enchanted?ench("protection",4,"feather_falling",4,"depth_strider",3,"unbreaking",3,"mending",1):null;
+        put(a,39,material+"_helmet",1,helmet); put(a,38,material+"_chestplate",1,chest);
+        put(a,37,material+"_leggings",1,legs); put(a,36,material+"_boots",1,boots);
+    }
+    private static Map<String,Integer> swordEnchants(boolean knockback) {
+        Map<String,Integer> m=ench("sharpness",5,"looting",3,"sweeping_edge",3,"unbreaking",3,"mending",1);
+        if(knockback) m.put("knockback",1);
+        return m;
+    }
+    private static Map<String,Integer> axeEnchants() { return ench("sharpness",5,"efficiency",5,"silk_touch",1,"unbreaking",3,"mending",1); }
+    private static Map<String,Integer> ench(Object... pairs) {
+        Map<String,Integer> m=new LinkedHashMap<>();
+        for(int i=0;i<pairs.length;i+=2) m.put((String)pairs[i],(Integer)pairs[i+1]);
+        return m;
+    }
+    private static Map<String,Object> potion(String id) {
+        return Map.of("potion_contents", Map.of("potion","minecraft:"+id));
+    }
+    private static void put(JsonArray a, int slot, String item, int count, Map<String,?> components) {
+        JsonObject o=new JsonObject(); o.addProperty("id","minecraft:"+item); o.addProperty("count",count);
+        if(components!=null) {
+            JsonObject c=new JsonObject();
+            for(var e:components.entrySet()) {
+                if(e.getKey().equals("potion_contents")) c.add("minecraft:potion_contents",GSON.toJsonTree(e.getValue()));
+                else {
+                    JsonObject levels=new JsonObject();
+                    for(var en:((Map<String,Integer>)e.getValue()).entrySet()) levels.addProperty("minecraft:"+en.getKey(),en.getValue());
+                    JsonObject value=new JsonObject(); value.add("levels",levels);
+                    c.add("minecraft:enchantments",value);
+                }
+            }
+            o.add("components",c);
+        }
+        a.set(slot,o);
+    }
+
+    public static synchronized boolean delete(String name) {
+        if (isBuiltIn(name)) return false;
+        ensureLoaded();
+        boolean removed=CUSTOM_KITS.remove(normalize(name))!=null;
+        return !removed || save() ? removed : false;
+    }
+    public static synchronized List<String> names() {
+        ensureLoaded();
+        List<String> names=new ArrayList<>(BUILT_INS); names.addAll(CUSTOM_KITS.keySet());
+        names.sort(String.CASE_INSENSITIVE_ORDER); return List.copyOf(names);
+    }
+    public static boolean isBuiltIn(String name) { return name!=null && BUILT_INS.contains(normalize(name)); }
+    private static String normalize(String name) { return name.toLowerCase(Locale.ROOT); }
+    private static void ensureLoaded() {
+        if(loaded)return; loaded=true;
+        try {
+            if(!Files.exists(FILE))return;
+            JsonObject root=JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
+            for(Map.Entry<String,JsonElement> e:root.entrySet())
+                if(e.getValue().isJsonArray()&&!isBuiltIn(e.getKey())) CUSTOM_KITS.put(normalize(e.getKey()),e.getValue().getAsJsonArray());
+        } catch(Exception e){System.err.println("[JerinexBot] Could not load kits: "+e.getMessage());}
+    }
+    private static boolean save() {
+        try {
+            Files.createDirectories(FILE.getParent()); JsonObject root=new JsonObject();
+            CUSTOM_KITS.forEach(root::add); Files.writeString(FILE,GSON.toJson(root)); return true;
+        } catch(Exception e){System.err.println("[JerinexBot] Could not save kits:");e.printStackTrace(System.err);return false;}
     }
 }
