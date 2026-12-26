@@ -960,7 +960,9 @@ public final class BotAiController {
                 state.repositionSequence = false;
             }
             Map<UUID, Long> activeAttackers = RECENT_ATTACKERS.getOrDefault(key(bot.getName().getString()), Map.of());
-            long recentAttackerCount = activeAttackers.values().stream().filter(t -> serverTick - t <= 100).count();
+            long recentAttackerCount = activeAttackers.entrySet().stream()
+                .filter(entry -> serverTick - entry.getValue() <= 100
+                    && bot.getEntityWorld().getEntity(entry.getKey()) instanceof PlayerEntity).count();
             state.critChainActive = recentAttackerCount >= 2;
             state.nextAggroRollTick = serverTick + 25;
             if (bot.getHealth() <= 8.0f && state.hitsTaken.size() >= 2
