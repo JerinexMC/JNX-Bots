@@ -812,6 +812,7 @@ public final class BotAiController {
         }
 
         if (targetHealth < state.targetHealth - 0.01f) {
+            CobwebController.recordSuccessfulHit(bot, target);
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
@@ -1360,7 +1361,7 @@ public final class BotAiController {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (stack.isEmpty()) continue;
             String item = Registries.ITEM.getId(stack.getItem()).getPath();
-            if (item.equals("shield") || item.equals("cobweb") || item.equals("wind_charge")
+            if (item.equals("cobweb") || item.equals("wind_charge")
                 || item.equals("mace") || item.contains("spear") || item.equals("trident")
                 || item.equals("potion") || item.equals("splash_potion") || item.equals("lingering_potion")) {
                 return false;
