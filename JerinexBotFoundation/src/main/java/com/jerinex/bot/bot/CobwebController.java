@@ -120,6 +120,9 @@ public final class CobwebController {
         if (distance > 3.5) return false;
 
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
+        // Sword-kit utility pressure is only allowed once the opponent's shield is
+        // genuinely unavailable: broken/absent, or currently disabled by cooldown.
+        if (isSwordKit(bot) && hasUsableOpponentShield(target)) return false;
         if (profile.pressurePlateWebbing && handlePressurePlateWebbing(target, tick, brain)) return true;
         if (!bot.canSee(target)) return false;
         int webCount = countCobwebs(bot);
@@ -367,6 +370,32 @@ public final class CobwebController {
         player.getInventory().getStack(slot).decrement(1);
         brain.pressurePlateReactionTicks = -1;
         return true;
+    }
+
+    private static boolean isSwordKit(ServerPlayerEntity bot) {
+        boolean sword = false;
+        var inventory = bot.getInventory();
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (stack.isEmpty()) continue;
+            var item = stack.getItem();
+            String path = Registries.ITEM.getId(item).getPath();
+            if (path.endsWith("_sword")) sword = true;
+            if (path.equals("shield") || path.equals("cobweb") || path.equals("wind_charge")
+                || path.equals("mace") || path.equals("trident") || path.contains("spear")
+                || path.contains("potion") || path.equals("splash_potion") || path.equals("lingering_potion")) {
+                return false;
+            }
+        }
+        return sword;
+    }
+
+    private static boolean hasUsableOpponentShield(LivingEntity target) {
+        if (!(target instanceof PlayerEntity player)) return false;
+        boolean shieldInHand = player.getMainHandStack().isOf(Items.SHIELD)
+            || player.getOffHandStack().isOf(Items.SHIELD);
+        if (!shieldInHand) return false;
+        return !player.getItemCooldownManager().isCoolingDown(Items.SHIELD);
     }
 
     private static int countCobwebs(ServerPlayerEntity bot) {
