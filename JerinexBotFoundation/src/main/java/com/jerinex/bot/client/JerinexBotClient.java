@@ -9,7 +9,11 @@ import static net.fabricmc.fabric.api.client.command.v2.ClientCommandManager.lit
 public final class JerinexBotClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
-        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {\n            dispatcher.register(literal("botgui").then(literal("cobweb").executes(context -> {\n                MinecraftClient.getInstance().send(() -> MinecraftClient.getInstance().setScreen(new CobwebSettingsScreen()));\n                return 1;\n            })));
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(literal("botgui").then(literal("cobweb").executes(context -> {
+                MinecraftClient.getInstance().send(() -> MinecraftClient.getInstance().setScreen(new CobwebSettingsScreen()));
+                return 1;
+            })));
             dispatcher.register(
                 literal("botgui")
                     .then(literal("pvp")
