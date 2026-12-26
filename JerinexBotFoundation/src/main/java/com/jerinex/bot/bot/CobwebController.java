@@ -43,6 +43,8 @@ public final class CobwebController {
         int waterReactionTicks;
         BlockPos waterPos;
         int waterReturnTicks;
+        int successfulHitsSinceHitweb;
+        int nextHitWebAt = nextHitWebThreshold();
     }
 
     private record Pending(BlockPos pos, int hotbarSlot, int previousSlot, long placeAtTick) {}
@@ -60,6 +62,8 @@ public final class CobwebController {
             brain.targetWasBlocking = target.isBlocking();
             brain.targetShieldDropTicks = -1;
             brain.pending = null;
+            brain.successfulHitsSinceHitweb = 0;
+            brain.nextHitWebAt = nextHitWebThreshold();
         }
 
         PlayerInventory inventory = bot.getInventory();
@@ -101,14 +105,19 @@ public final class CobwebController {
         BlockPos behind = behindTarget(target);
         BlockPos head = targetFeet.up();
 
-        // A recently eaten gapple creates a strong, but imperfect, Hitweb opportunity.
-        boolean recentEat = tick - brain.lastTargetEatTick <= 10;
-        if (profile.hitweb && tick - brain.lastHitWebTick >= 12
-            && (recentEat || RANDOM.nextFloat() < 0.035f)
-            && chance(profile.hitwebChance)
-            && tryQueue(bot, behind, tick, brain)) {
-            brain.lastHitWebTick = tick;
-            return true;
+        // Hitweb is paced by successful hits: choose 6, 8, or 10 each cycle.
+        // If the configured chance fails, skip this cycle rather than retrying every tick.
+        if (profile.hitweb && brain.successfulHitsSinceHitweb >= brain.nextHitWebAt
+            && tick - brain.lastHitWebTick >= 12) {
+            if (!chance(profile.hitwebChance)) {
+                brain.successfulHitsSinceHitweb = 0;
+                brain.nextHitWebAt = nextHitWebThreshold();
+            } else if (tryQueue(bot, behind, tick, brain)) {
+                brain.successfulHitsSinceHitweb = 0;
+                brain.nextHitWebAt = nextHitWebThreshold();
+                brain.lastHitWebTick = tick;
+                return true;
+            }
         }
 
         // Stunweb follows a shield break and a follow-up hit, with a random 2-6 tick wait.
@@ -238,6 +247,26 @@ public final class CobwebController {
         bot.setYaw(MathHelper.wrapDegrees(yaw));
         bot.setHeadYaw(bot.getYaw());
         bot.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+    }
+
+    /** Called by combat tracking only when the target's health actually drops from a bot hit. */
+    public static void recordSuccessfulHit(ServerPlayerEntity bot, LivingEntity target) {
+        if (bot == null || target == null) return;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        if (!target.getUuid().equals(brain.target)) {
+            brain.target = target.getUuid();
+            brain.successfulHitsSinceHitweb = 0;
+            brain.nextHitWebAt = nextHitWebThreshold();
+        }
+        brain.successfulHitsSinceHitweb++;
+    }
+
+    private static int nextHitWebThreshold() {
+        return switch (RANDOM.nextInt(3)) {
+            case 0 -> 6;
+            case 1 -> 8;
+            default -> 10;
+        };
     }
 
     private static boolean chance(int percent) {
