@@ -158,6 +158,11 @@ public final class BotAiController {
         boolean targetWasEating;
         boolean autoEating;
         int axeBreakReadyTicks;
+        int shieldBreakPlan = -1; // Hard: 0 axe, 1 wait, 2 flank, 3 pressure.
+        int shieldCounterCooldownTicks;
+        int shieldCounterReshieldTicks;
+        boolean shieldCounterJumped;
+        boolean shieldCounterReady;
         long goldenAppleAggroUntil;
     }
 
@@ -253,6 +258,8 @@ public final class BotAiController {
             if (state.targetShieldDisabledTicks > 0) state.targetShieldDisabledTicks--;
             if (state.botShieldDisabledTicks > 0) state.botShieldDisabledTicks--;
             if (state.shieldBreakCooldownTicks > 0) state.shieldBreakCooldownTicks--;
+            if (state.shieldCounterCooldownTicks > 0) state.shieldCounterCooldownTicks--;
+            if (state.shieldCounterReshieldTicks > 0) state.shieldCounterReshieldTicks--;
             if (state.axeBreakReady && state.axeBreakReadyTicks > 0 && --state.axeBreakReadyTicks == 0) {
                 state.axeBreakReady = false;
                 state.shieldBreakCooldownTicks = Math.max(state.shieldBreakCooldownTicks, 10);
@@ -312,6 +319,30 @@ public final class BotAiController {
             if (state.initialRangeTicks > 0) state.initialRangeTicks--;
 
             boolean targetSwinging = target instanceof PlayerEntity p && p.handSwinging;
+            if (BotManager.difficulty(bot.getName().getString()).equals("hard")
+                && state.botShielding && targetSwinging && !state.targetSwingWasActive
+                && distance <= 3.8 && state.shieldCounterCooldownTicks <= 0
+                && RANDOM.nextFloat() < 0.78f) {
+                state.shieldCounterJumped = false;
+                state.shieldCounterReady = false;
+                state.shieldCounterReshieldTicks = 0;
+                state.shieldCounterCooldownTicks = 12 + RANDOM.nextInt(13);
+                if (bot.isOnGround()) {
+                    bot.jump();
+                    state.shieldCounterJumped = true;
+                } else if (bot.fallDistance > 0.0f) {
+                    bot.clearActiveItem();
+                    state.botShielding = false;
+                    state.shieldCounterReady = true;
+                }
+            }
+            if (state.shieldCounterJumped && !bot.isOnGround() && bot.fallDistance > 0.0f
+                && !state.shieldCounterReady) {
+                bot.clearActiveItem();
+                state.botShielding = false;
+                state.botShieldLockTicks = 0;
+                state.shieldCounterReady = true;
+            }
             if (targetSwinging && !state.targetSwingWasActive
                 && state.previousTargetCooldown >= 0.85f && distance <= 3.0) {
                 state.targetSwingCandidate = true;
@@ -473,7 +504,7 @@ public final class BotAiController {
             boolean pCritFalling = !pCritEnabled || !state.pCritGate
                 || (!bot.isOnGround() && bot.getVelocity().y < -0.05);
             boolean hitSelectReleased = true;
-            boolean urgentShieldFollowup = state.axeBreakReady || state.unshieldPunishReady || state.shieldStunReady;
+            boolean urgentShieldFollowup = state.axeBreakReady || state.unshieldPunishReady || state.shieldStunReady || state.shieldCounterReady;
             boolean normalAttackAllowed = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0 && (pCritFalling || serverTick - state.lastBotDamageTick >= 8)
@@ -502,6 +533,12 @@ public final class BotAiController {
                     state.fallingSprintTechAttack = false;
                     bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
+                    if (state.shieldCounterReady) {
+                        state.shieldCounterReady = false;
+                        state.shieldCounterJumped = false;
+                        state.shieldCounterReshieldTicks = 2 + RANDOM.nextInt(4);
+                        state.botShielding = false;
+                    }
                     if (state.axeBreakReady) {
                         state.axeBreakReady = false;
                         state.axeBreakReadyTicks = 0;
@@ -543,9 +580,11 @@ public final class BotAiController {
         if (!config.shieldingEnabled) {
             if (state.botShielding) bot.clearActiveItem();
             state.botShielding = false;
+            state.axeBreakReady = false;
+            state.shieldCounterReady = false;
+            return;
         }
 
-        var inventory = bot.getInventory();
         ItemStack offhand = bot.getOffHandStack();
         boolean hasShield = hasItem(bot, "shield");
         boolean hasTotem = hasItem(bot, "totem_of_undying");
@@ -558,17 +597,14 @@ public final class BotAiController {
         }
         boolean targetThreat = hasAxeOrMace(target);
         boolean totemPreferred = hasTotem && (nearbyWeaponThreat || targetThreat
-            || bot.getHealth() <= 4.0f
-            || (bot.getHealth() <= 6.0f && targetThreat));
+            || bot.getHealth() <= 4.0f || (bot.getHealth() <= 6.0f && targetThreat));
         String offhandId = offhand.isEmpty() ? "" : Registries.ITEM.getId(offhand.getItem()).getPath();
-        if (config.shieldingEnabled) {
-            if (totemPreferred) {
-                if (!offhandId.equals("totem_of_undying")) equipOffhandFromInventory(bot, "totem_of_undying");
-            } else if (hasShield) {
-                if (!offhandId.equals("shield")) equipOffhandFromInventory(bot, "shield");
-            } else if (hasTotem && !offhandId.equals("totem_of_undying")) {
-                equipOffhandFromInventory(bot, "totem_of_undying");
-            }
+        if (totemPreferred) {
+            if (!offhandId.equals("totem_of_undying")) equipOffhandFromInventory(bot, "totem_of_undying");
+        } else if (hasShield && !offhandId.equals("shield")) {
+            equipOffhandFromInventory(bot, "shield");
+        } else if (!hasShield && hasTotem && !offhandId.equals("totem_of_undying")) {
+            equipOffhandFromInventory(bot, "totem_of_undying");
         }
 
         offhand = bot.getOffHandStack();
@@ -579,6 +615,7 @@ public final class BotAiController {
             && Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("shield"));
         boolean enemyEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        boolean targetInCobweb = target.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
         boolean justFinishedEating = state.targetWasEating && !enemyEating;
         state.targetWasEating = enemyEating;
 
@@ -594,55 +631,85 @@ public final class BotAiController {
             }
             state.enemyShieldHoldTicks = 0;
             state.axeBreakDelay = -1;
+            state.shieldBreakPlan = -1;
             state.axeBreakReady = false;
         }
 
         String difficulty = BotManager.difficulty(bot.getName().getString());
-        boolean comboReady = difficulty.equals("easy")
-            || state.successfulHitsInCombo >= 2;
         boolean enemyHasShield = enemyShielding && state.targetShieldDisabledTicks <= 0;
         boolean axeAvailable = hasItem(bot, "_axe");
-        // Only the currently locked opponent can trigger this; never scan nearby shield users.
-        // Do not suppress shield breaking just because the bot is low on health.
+        // The locked opponent and distance are the only combat conditions for choosing a break.
+        // The bot's own shield, active item, axe inventory, and configured toggle remain hard safety gates.
         boolean canBreak = config.autoShieldBreak && enemyHasShield && axeAvailable
-            && !state.botShielding && !bot.isUsingItem() && state.shieldBreakCooldownTicks <= 0
-            && distance > 0.0 && distance <= 3.0
-            && isFacingTarget(bot, target, 60.0f) && comboReady;
+            && !state.botShielding && !bot.isUsingItem()
+            && state.shieldBreakCooldownTicks <= 0 && distance > 0.0 && distance <= 3.0;
 
         if (state.shieldBreakWaitTicks >= 0) {
             if (!enemyShielding) {
                 state.unshieldPunishReady = distance <= 3.0;
                 state.shieldBreakWaitTicks = -1;
+                state.shieldBreakPlan = -1;
             } else if (--state.shieldBreakWaitTicks <= 0) {
+                // Hard's wait strategy can be renewed; it doesn't freeze the bot in place.
                 state.shieldBreakWaitTicks = -1;
-                state.axeBreakReady = true;
-                state.axeBreakReadyTicks = 12;
+                state.shieldBreakPlan = -1;
+                state.axeBreakDelay = -1;
             }
         } else if (canBreak && !state.axeBreakReady) {
-            if (state.axeBreakDelay < 0) {
-                if (difficulty.equals("hard") && RANDOM.nextFloat() < 0.30f) {
-                    state.shieldBreakWaitTicks = 20;
-                } else if (difficulty.equals("easy")) {
-                    state.axeBreakDelay = 20;
-                } else if (difficulty.equals("medium")) {
-                    state.axeBreakDelay = distance <= 2.0 ? 20 : 6 + RANDOM.nextInt(5);
-                } else {
-                    state.axeBreakDelay = distance <= 2.0 ? 10 : 5 + RANDOM.nextInt(3);
+            if (difficulty.equals("hard")) {
+                if (state.shieldBreakPlan < 0) {
+                    float roll = RANDOM.nextFloat();
+                    if (roll < 0.30f) state.shieldBreakPlan = 0;       // quick axe attempt
+                    else if (roll < 0.58f) state.shieldBreakPlan = 1;  // wait for unshield
+                    else if (roll < 0.80f) state.shieldBreakPlan = 2;  // flank / backstab
+                    else state.shieldBreakPlan = 3;                    // pressure without breaking
                 }
-            }
-            if (state.axeBreakDelay > 0) state.axeBreakDelay--;
-            if (state.axeBreakDelay == 0) {
-                if (difficulty.equals("medium") && RANDOM.nextFloat() < 0.25f) {
-                    state.shieldBreakCooldownTicks = 40;
-                    state.axeBreakDelay = -1;
+                if (state.shieldBreakPlan == 0) {
+                    if (state.axeBreakDelay < 0) state.axeBreakDelay = 3;
+                    if (--state.axeBreakDelay <= 0) {
+                        state.axeBreakReady = true;
+                        state.axeBreakReadyTicks = 12;
+                        state.axeBreakDelay = -1;
+                    }
+                } else if (state.shieldBreakPlan == 1) {
+                    state.shieldBreakWaitTicks = 60;
+                    // Keep shielding during the wait; movement continues through updateMovement.
+                } else if (state.shieldBreakPlan == 2) {
+                    state.positioningForBackstab = true;
+                    state.positioningForSideHit = false;
+                    state.repositionSequence = true;
+                    state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+                    state.movementTicks = 8 + RANDOM.nextInt(9);
+                    state.shieldBreakCooldownTicks = 12 + RANDOM.nextInt(13);
+                    state.shieldBreakPlan = -1;
                 } else {
+                    state.movementMode = 0;
+                    state.movementTicks = 0;
+                    state.shieldBreakCooldownTicks = 10 + RANDOM.nextInt(16);
+                    state.shieldBreakPlan = -1;
+                }
+            } else {
+                if (state.axeBreakDelay < 0) {
+                    if (difficulty.equals("easy")) {
+                        state.axeBreakDelay = 20; // exactly 1 second
+                    } else if (difficulty.equals("medium")) {
+                        state.axeBreakDelay = distance >= 2.5
+                            ? 4 + RANDOM.nextInt(7)
+                            : 16 + RANDOM.nextInt(45); // 0.8 to 3 seconds
+                    } else {
+                        state.axeBreakDelay = 20;
+                    }
+                }
+                if (state.axeBreakDelay > 0) state.axeBreakDelay--;
+                if (state.axeBreakDelay == 0) {
                     state.axeBreakReady = true;
-                state.axeBreakReadyTicks = 12;
+                    state.axeBreakReadyTicks = 12;
                     state.axeBreakDelay = -1;
                 }
             }
         } else if (!canBreak && state.shieldBreakWaitTicks < 0) {
             state.axeBreakDelay = -1;
+            if (!enemyShielding) state.shieldBreakPlan = -1;
         }
 
         boolean firstEncounter = state.encounterActive && serverTick - state.encounterTick <= 20 && !state.firstShieldJumpDone;
@@ -652,34 +719,44 @@ public final class BotAiController {
             bot.jump();
             state.firstShieldJumpStarted = true;
         }
-
         if (firstEncounterShield && state.firstShieldJumpStarted && !bot.isOnGround()) state.firstShieldJumpDone = true;
 
         boolean enemyFalling = !target.isOnGround() && target.getVelocity().y < -0.05;
         boolean tookRecentHit = serverTick - state.lastBotDamageTick <= 3;
         boolean recoveryShield = bot.getAttackCooldownProgress(0.5f) < 0.7f;
         boolean flank = Math.abs(MathHelper.wrapDegrees(target.getYaw() - bot.getYaw())) > 65.0f;
-        boolean emergencyAxe = targetThreat && distance <= 3.8;
-        if (state.botShielding && distance >= 3.6 && distance <= 4.2 && !state.shieldRangeAdaptRolled) {
-            state.shieldRangeAdaptRolled = true;
-            state.dropShieldForSpacing = RANDOM.nextFloat() < 0.75f;
-        }
-        if (distance < 3.6) { state.shieldRangeAdaptRolled = false; state.dropShieldForSpacing = false; }
-
-        boolean shouldShield = config.shieldingEnabled && shieldEquipped && !totemPreferred && !state.autoEating && state.botShieldDisabledTicks <= 0
-            && ((firstEncounterShield && !bot.isOnGround())
+        boolean comboPressure = state.successfulHitsInCombo >= 2;
+        boolean hard = difficulty.equals("hard");
+        boolean hardWait = hard && state.shieldBreakWaitTicks >= 0 && enemyShielding;
+        boolean hardShieldTrap = hard && enemyShielding && distance <= 3.8
+            && state.shieldBreakPlan == 1;
+        boolean hardRandomShield = hard && distance <= 3.8 && !enemyEating && !targetInCobweb
+            && !comboPressure && RANDOM.nextFloat() < 0.055f;
+        boolean shouldShield = config.shieldingEnabled && shieldEquipped && !totemPreferred
+            && !state.autoEating && state.botShieldDisabledTicks <= 0
+            && !enemyEating && !targetInCobweb && !comboPressure
+            && (hardWait || hardShieldTrap || hardRandomShield
+                || state.shieldCounterReshieldTicks > 0
+                || (firstEncounterShield && !bot.isOnGround())
                 || (distance <= 3.8 && (enemyFalling || tookRecentHit || recoveryShield)));
-        if (distance > 4.2 || (state.dropShieldForSpacing && distance >= 3.6) || flank || (targetThreat && distance <= 4.0)) shouldShield = false;
 
-        if (state.botShielding && state.botShieldLockTicks > 0 && !emergencyAxe && !flank) {
+        if (hard && !enemyEating && !targetInCobweb && !comboPressure && !state.botShielding
+            && distance <= 3.8 && !enemyShielding && state.shieldCounterCooldownTicks <= 0
+            && RANDOM.nextFloat() < 0.025f) {
             shouldShield = true;
         }
+        if (distance > 4.2 || flank || (targetThreat && distance <= 4.0)) shouldShield = false;
+        if (comboPressure || enemyEating || targetInCobweb || state.autoEating || state.shieldCounterReady) shouldShield = false;
         if (state.axeBreakReady || state.unshieldPunishReady) shouldShield = false;
-        if (state.botShielding && (state.axeBreakReady || state.unshieldPunishReady)) {
+        if (state.botShielding && (state.axeBreakReady || state.unshieldPunishReady || state.shieldCounterReady)) {
             bot.clearActiveItem();
             state.botShielding = false;
             state.botShieldLockTicks = 0;
         }
+
+        // During a Hard wait-for-unshield plan, remain defensive but keep movement active.
+        if (hardWait && shieldEquipped && !enemyEating && !targetInCobweb && !comboPressure
+            && !state.autoEating && !state.shieldCounterReady) shouldShield = true;
 
         if (shouldShield && !state.botShielding) {
             bot.setCurrentHand(Hand.OFF_HAND);
