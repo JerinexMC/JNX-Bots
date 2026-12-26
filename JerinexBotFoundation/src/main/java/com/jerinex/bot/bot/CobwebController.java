@@ -105,6 +105,7 @@ public final class CobwebController {
         if (!bot.canSee(target)) return false;
         int webCount = countCobwebs(bot);
         boolean reducedWebReserve = (difficulty.equals("medium") || difficulty.equals("hard")) && webCount <= 20;
+        BlockPos targetFeet = target.getBlockPos();
         boolean targetEating = target.isUsingItem() && isFood(target.getActiveItem());
         if (targetEating) brain.lastTargetEatTick = tick;
         if (brain.targetWasEating && !targetEating) brain.targetFinishedEatingTick = tick;
@@ -127,7 +128,6 @@ public final class CobwebController {
         else if (brain.targetShieldDropTicks >= 0) brain.targetShieldDropTicks++;
         brain.targetWasBlocking = targetBlocking;
 
-        BlockPos targetFeet = target.getBlockPos();
         BlockPos behind = behindTarget(target);
         BlockPos head = targetFeet.up();
 
