@@ -28,6 +28,7 @@ import java.util.UUID;
 public final class BotAiController {
     private static final Map<String, UUID> TARGETS = new HashMap<>();
     private static final Map<String, UUID> REVENGE_TARGETS = new HashMap<>();
+    private static final Map<String, Map<UUID, Long>> RECENT_ATTACKERS = new HashMap<>();
     private static final Map<String, Boolean> KIT_CACHE = new HashMap<>();
     private static final Map<String, Long> KIT_CHECK_TICKS = new HashMap<>();
     private static final Map<String, Long> ARMOR_CHECK_TICKS = new HashMap<>();
@@ -180,6 +181,8 @@ public final class BotAiController {
         if (bot != null && attacker != null && attacker != bot && attacker.isAlive()) {
             String id = key(bot.getName().getString());
             REVENGE_TARGETS.put(id, attacker.getUuid());
+            RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>()).put(attacker.getUuid(), serverTick);
+            CobwebController.recordDamage(bot);
             TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after taking damage.
             State state = STATES.get(id);
             if (state != null && state.botShielding && hasAxeOrMace(attacker)) {
@@ -206,6 +209,7 @@ public final class BotAiController {
         TARGET_CACHE.remove(id);
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
+        RECENT_ATTACKERS.remove(id);
         stop(BotManager.get(botName));
     }
 
@@ -428,8 +432,7 @@ public final class BotAiController {
             BotConfig botConfig = BotConfig.forBot(bot.getName().getString());
             double attackRange = botConfig.swordAutoAttackRange;
             if (difficulty.equals("medium")) {
-                attackRange = state.mediumRolledRange;
-                if (state.comboTakenCount >= 2) attackRange = 2.6;
+                attackRange = 2.6;
             } else if (!state.hitsTaken.isEmpty() && difficulty.equals("hard")) {
                 attackRange = 2.8;
             } else if (state.initialRangeTicks > 0 && (difficulty.equals("medium") || difficulty.equals("hard"))) {
@@ -775,6 +778,7 @@ public final class BotAiController {
             state.botShielding = false;
             state.botShieldTicks = 0;
         }
+        if (shouldShield && state.botShielding && !bot.isUsingItem()) bot.setCurrentHand(Hand.OFF_HAND);
         if (state.botShielding) state.botShieldTicks++;
     }
 
@@ -1682,11 +1686,54 @@ public final class BotAiController {
     private static LivingEntity resolveTarget(ServerPlayerEntity bot, String id) {
         UUID explicitId=TARGETS.get(id);
         if(explicitId!=null){Entity found=bot.getEntityWorld().getEntity(explicitId);if(found instanceof LivingEntity l&&l.isAlive()&&l!=bot)return l;TARGETS.remove(id);}
-        if(BotConfig.get().revengeEnabled){UUID revengeId=REVENGE_TARGETS.get(id);if(revengeId!=null){Entity found=bot.getEntityWorld().getEntity(revengeId);if(found instanceof LivingEntity l&&l.isAlive()&&l!=bot)return l;REVENGE_TARGETS.remove(id);}}
+        if (BotConfig.get().revengeEnabled) {
+            Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
+            attackers.entrySet().removeIf(entry -> serverTick - entry.getValue() > 100
+                || !(bot.getEntityWorld().getEntity(entry.getKey()) instanceof LivingEntity living) || !living.isAlive());
+            java.util.List<LivingEntity> nearbyAttackers = new java.util.ArrayList<>();
+            for (UUID attackerId : attackers.keySet()) {
+                Entity entity = bot.getEntityWorld().getEntity(attackerId);
+                if (entity instanceof LivingEntity living && living.isAlive() && living != bot
+                    && bot.squaredDistanceTo(living) <= 25.0) nearbyAttackers.add(living);
+            }
+            if (!nearbyAttackers.isEmpty()) {
+                LivingEntity weakest = nearbyAttackers.stream()
+                    .min(java.util.Comparator.comparingDouble(BotAiController::weaknessScore)).orElse(null);
+                if (nearbyAttackers.size() > 1 && RANDOM.nextFloat() < 0.22f) {
+                    java.util.List<LivingEntity> others = new java.util.ArrayList<>(nearbyAttackers);
+                    others.remove(weakest);
+                    return others.get(RANDOM.nextInt(others.size()));
+                }
+                return weakest;
+            }
+            UUID revengeId = REVENGE_TARGETS.get(id);
+            if (revengeId != null) {
+                Entity found = bot.getEntityWorld().getEntity(revengeId);
+                if (found instanceof LivingEntity living && living.isAlive() && living != bot) return living;
+                REVENGE_TARGETS.remove(id);
+            }
+        }
         BotConfig profile=BotConfig.forBot(bot.getName().getString());if(!profile.swordAutoTargetEnabled)return null;
         PlayerEntity weakest=null;double best=Double.MAX_VALUE,maxSq=profile.maxTargetDistance*profile.maxTargetDistance;
         for(PlayerEntity p:bot.getEntityWorld().getPlayers()){boolean isBot=BotManager.get(p.getName().getString())!=null;if(p==bot||!p.isAlive()||(isBot&&!profile.targetBots))continue;double dsq=bot.squaredDistanceTo(p);if(dsq>maxSq)continue;double armor=0;for(net.minecraft.entity.EquipmentSlot slot:new net.minecraft.entity.EquipmentSlot[]{net.minecraft.entity.EquipmentSlot.HEAD,net.minecraft.entity.EquipmentSlot.CHEST,net.minecraft.entity.EquipmentSlot.LEGS,net.minecraft.entity.EquipmentSlot.FEET}){ItemStack st=p.getEquippedStack(slot);if(!st.isEmpty())armor+=armorScore(st);}double score=p.getHealth()*1.8+armor*0.55+Math.sqrt(dsq)*0.35;if(score<best){best=score;weakest=p;}}
         return weakest;
+    }
+
+    private static double weaknessScore(LivingEntity entity) {
+        double score = entity.getHealth() * 10.0;
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET }) {
+            ItemStack armor = entity.getEquippedStack(slot);
+            if (armor.isEmpty()) continue;
+            String item = Registries.ITEM.getId(armor.getItem()).getPath();
+            int tier = item.startsWith("netherite_") ? 6 : item.startsWith("diamond_") ? 5
+                : item.startsWith("iron_") ? 4 : item.startsWith("chainmail_") ? 3
+                : item.startsWith("golden_") ? 2 : item.startsWith("leather_") ? 1 : 0;
+            double durability = armor.isDamageable() ? 1.0 - (double)armor.getDamage() / Math.max(1, armor.getMaxDamage()) : 0.0;
+            score += tier * 2.0 + durability;
+        }
+        return score;
     }
 
     private static void aimAt(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
