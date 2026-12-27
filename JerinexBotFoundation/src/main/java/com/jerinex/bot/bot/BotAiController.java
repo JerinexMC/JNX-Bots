@@ -975,6 +975,15 @@ public final class BotAiController {
         if (bestSlot >= 0) inventory.setSelectedSlot(bestSlot);
     }
 
+    private static boolean hasFoodInInventory(LivingEntity entity) {
+        if (!(entity instanceof PlayerEntity player)) return false;
+        for (int slot = 0; slot < player.getInventory().size(); slot++) {
+            ItemStack stack = player.getInventory().getStack(slot);
+            if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) return true;
+        }
+        return false;
+    }
+
     private static boolean isFoodItem(String id) {
         return id.contains("apple") || id.contains("bread") || id.contains("beef")
             || id.contains("porkchop") || id.contains("chicken") || id.contains("mutton")
@@ -1412,6 +1421,20 @@ public final class BotAiController {
     private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = BotManager.difficulty(bot.getName().getString());
+        boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
+            || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath())
+            || (target.isUsingItem() && !target.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()));
+        boolean suppressStrafe = distance >= 3.0 && hasFoodInInventory(target)
+            && (target.getHealth() <= 8.0f || targetHoldingFood);
+        if (suppressStrafe) {
+            state.neutralStrafeTicks = 0;
+            if (state.movementMode == 2 || state.movementMode == 3) {
+                state.movementMode = 0;
+                state.movementTicks = 0;
+            }
+            state.positioningForSideHit = false;
+        }
         if (state.firstEncounterAxeActive) {
             Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
             double horizontalDistance = toward.length();
@@ -1459,7 +1482,7 @@ public final class BotAiController {
             }
         }
         // At neutral range, hold a wide diagonal lane for a meaningful interval.
-        if (distance >= 6.0 && distance <= 15.0 && state.neutralStrafeTicks <= 0
+        if (!suppressStrafe && distance >= 6.0 && distance <= 15.0 && state.neutralStrafeTicks <= 0
             && BotConfig.forBot(bot.getName().getString()).jukes && BotConfig.forBot(bot.getName().getString()).strafing) {
             state.neutralStrafeSign = RANDOM.nextFloat() < 0.60f ? state.preferredStrafeSign : -state.preferredStrafeSign;
             state.neutralStrafeTicks = 12 + RANDOM.nextInt(5);
@@ -1467,6 +1490,7 @@ public final class BotAiController {
         if (state.neutralStrafeTicks > 0) state.neutralStrafeTicks--;
         int desiredStrafeSign = state.neutralStrafeTicks > 0 ? state.neutralStrafeSign
             : (state.movementMode == 2 ? -1 : state.movementMode == 3 ? 1 : 0);
+        if (suppressStrafe) desiredStrafeSign = 0;
         if (desiredStrafeSign != 0 && state.lastStrafeSign != 0
             && desiredStrafeSign != state.lastStrafeSign && state.strafeNeutralTicks <= 0) {
             state.strafeNeutralTicks = 2 + RANDOM.nextInt(2);
@@ -1479,7 +1503,7 @@ public final class BotAiController {
             case "normal" -> 0.08;
             default -> 0.045;
         };
-        if (state.movementTicks <= 0 && state.movementMode == 0 && BotConfig.forBot(bot.getName().getString()).strafing
+        if (!suppressStrafe && state.movementTicks <= 0 && state.movementMode == 0 && BotConfig.forBot(bot.getName().getString()).strafing
             && distance > 2.7 && distance < 5.5 && RANDOM.nextDouble() < strafeChance) {
             state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
             state.movementTicks = 5 + RANDOM.nextInt(4);
@@ -1621,33 +1645,34 @@ public final class BotAiController {
         } else if (state.groundHitPause <= 0) {
             if (state.strafeNeutralTicks > 0) {
                 // Briefly release sideways input before reversing A/D.
-            } else if (state.movementMode == 2) {
+            } else if (!suppressStrafe && state.movementMode == 2) {
                 horizontal = horizontal.add(side.multiply(-0.20));
-            } else if (state.movementMode == 3) {
+            } else if (!suppressStrafe && state.movementMode == 3) {
                 horizontal = horizontal.add(side.multiply(0.20));
             }
         }
 
-        // Keep a 1.5-block buffer during ordinary grounded combat; only explicit combat commits override it.
-        if (distance < 1.5 && !allowClosePressure) {
-            Vec3d awayFromTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
-            if (awayFromTarget.lengthSquared() > 0.0001) awayFromTarget = awayFromTarget.normalize();
-            horizontal = awayFromTarget.multiply(0.16);
-            bot.setSprinting(true);
-        }
-
-        // A webbed opponent gets a wider safety gap: never walk into them inside 2.7 blocks.
-        boolean targetWebbed = bot.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
-        if (targetWebbed && distance <= 3.0) {
-            if (distance < 2.7) {
-                Vec3d awayFromWebbedTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
-                if (awayFromWebbedTarget.lengthSquared() > 0.0001) awayFromWebbedTarget = awayFromWebbedTarget.normalize();
-                horizontal = awayFromWebbedTarget.multiply(0.18);
+        // Keep a deliberate combat gap instead of walking through the opponent.
+        // A webbed target gets 2.7 blocks; otherwise hold about 2.5 blocks.
+        // Only low-health or actively shielding opponents permit a close-in commit.
+        boolean targetWebbed = isCobwebbed(target);
+        boolean targetShielding = target.isBlocking() || (target.isUsingItem()
+            && !target.getActiveItem().isEmpty()
+            && Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("shield"));
+        boolean allowInsideTwoBlocks = target.getHealth() <= 8.0f || targetShielding;
+        if (!allowInsideTwoBlocks) {
+            double desiredGap = targetWebbed ? 2.7 : 2.5;
+            if (distance < desiredGap) {
+                Vec3d awayFromTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+                if (awayFromTarget.lengthSquared() > 0.0001) awayFromTarget = awayFromTarget.normalize();
+                horizontal = awayFromTarget.multiply(distance < desiredGap - 0.30 ? 0.22 : 0.12);
                 bot.setSprinting(true);
-            } else {
+            } else if (distance <= desiredGap + 0.10 && horizontal.dotProduct(toward) > 0.0) {
                 horizontal = Vec3d.ZERO;
-                bot.setSprinting(false);
             }
+        }
+        if (suppressStrafe && distance >= 3.0) {
+            horizontal = toward.multiply(horizontal.dotProduct(toward));
         }
 
         // Accelerate toward the desired movement instead of replacing velocity every tick.
