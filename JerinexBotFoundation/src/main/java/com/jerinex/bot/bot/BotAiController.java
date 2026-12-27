@@ -550,7 +550,7 @@ public final class BotAiController {
                 attackRange = 2.2;
             }
             boolean comboerCritException = state.autoEating || bot.getMainHandStack().isFood() || bot.getOffHandStack().isFood() || bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB);
-            boolean pCritEnabled = botConfig.pCrit;
+            boolean pCritEnabled = botConfig.pCrit && (!state.playstyle.equals("comboer") || comboerCritException);
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
                 state.pCritWasAirborne = false;
                 state.pCritJumpStarted = false;
