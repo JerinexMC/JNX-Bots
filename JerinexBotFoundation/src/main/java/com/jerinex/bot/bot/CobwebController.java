@@ -820,14 +820,15 @@ public final class CobwebController {
         }
 
         int previousSelected = inventory.getSelectedSlot();
-        boolean swappedToHotbar = slot >= 9;
+        int sourcePlateSlot = slot;
+        boolean swappedToHotbar = sourcePlateSlot >= 9;
         if (swappedToHotbar) {
-            inventory.swapSlotWithHotbar(slot);
+            inventory.swapSlotWithHotbar(sourcePlateSlot);
             slot = previousSelected;
         }
         inventory.setSelectedSlot(slot);
         if (!world.setBlockState(feet, plateState, 3)) {
-            if (swappedToHotbar) inventory.swapSlotWithHotbar(inventory.size() > slot ? slot : previousSelected);
+            if (swappedToHotbar) inventory.swapSlotWithHotbar(sourcePlateSlot);
             inventory.setSelectedSlot(previousSelected);
             brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
             return false;
@@ -835,7 +836,7 @@ public final class CobwebController {
         inventory.getStack(slot).decrement(1);
         world.playSound(null, feet, SoundEvents.BLOCK_STONE_PLACE,
             SoundCategory.BLOCKS, 0.9f, 1.0f);
-        if (swappedToHotbar) inventory.swapSlotWithHotbar(slot == previousSelected ? slot : previousSelected);
+        if (swappedToHotbar) inventory.swapSlotWithHotbar(sourcePlateSlot);
         inventory.setSelectedSlot(previousSelected);
         brain.pressurePlateReactionTicks = -1;
         return true;
