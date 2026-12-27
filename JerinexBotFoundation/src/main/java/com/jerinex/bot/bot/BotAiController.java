@@ -853,7 +853,8 @@ public final class BotAiController {
             && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && !shieldDurationExpired && !enemyEating && !targetInCobweb && !comboPressure
             && !fallingCritRelease && distance <= 4.0;
-        if (!hard && adaptiveShield && shieldEquipped && !enemyEating && !targetInCobweb
+        if (!hard && adaptiveShield && shieldEquipped && !shieldCoolingDown && !skipShieldOpening
+            && state.botShieldDisabledTicks <= 0 && !enemyEating && !targetInCobweb
             && !comboPressure && !state.autoEating && state.botShieldCooldownTicks <= 0) shouldShield = true;
         if (hard) {
             shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon
@@ -1469,9 +1470,10 @@ public final class BotAiController {
             Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
             double horizontalDistance = toward.length();
             Vec3d desired = Vec3d.ZERO;
-            if (horizontalDistance > 2.70 && horizontalDistance > 0.0001) {
+            double minimumGap = isCobwebbed(target) ? 2.70 : 2.50;
+            if (horizontalDistance > minimumGap + 0.20 && horizontalDistance > 0.0001) {
                 desired = toward.normalize().multiply(0.20);
-            } else if (horizontalDistance < 2.50 && horizontalDistance > 0.0001) {
+            } else if (horizontalDistance < minimumGap && horizontalDistance > 0.0001) {
                 desired = toward.normalize().multiply(-0.16);
             }
             bot.forwardSpeed = 0.0f;
