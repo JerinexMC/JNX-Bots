@@ -295,6 +295,8 @@ public final class BotAiController {
             }
             LivingEntity target = getCachedTarget(bot, id);
             if (target == null || !target.isAlive()) {
+                State healingState = STATES.get(id);
+                if (healingState != null && healingState.windHealPhase > 0) finishWindchargeHeal(bot, healingState);
                 stop(bot);
                 STATES.remove(id);
                 continue;
@@ -1743,7 +1745,8 @@ public final class BotAiController {
 
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
         if (state.windHealPhase == 0) {
-            if (bot.getHealth() > 8.0f || bot.getHealth() > target.getHealth() - 1.5f || isCobwebbed(bot)) return false;
+            if (bot.getHealth() > 8.0f || bot.getHealth() > target.getHealth() - 3.0f
+                || isCobwebbed(bot) || !hasFoodInInventory(bot)) return false;
             int chargeSlot = -1;
             for (int slot = 0; slot < 9; slot++) {
                 ItemStack stack = bot.getInventory().getStack(slot);
@@ -1788,7 +1791,7 @@ public final class BotAiController {
         if (state.windHealPhase == 3) {
             if (bot.isUsingItem()) return true;
             int foodSlot = -1;
-            for (int slot = 0; slot < 9; slot++) {
+            for (int slot = 0; slot < bot.getInventory().size(); slot++) {
                 ItemStack stack = bot.getInventory().getStack(slot);
                 if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
                     foodSlot = slot;
@@ -1798,6 +1801,10 @@ public final class BotAiController {
             if (foodSlot < 0 || state.windHealFoodUsesRemaining <= 0) {
                 finishWindchargeHeal(bot, state);
                 return false;
+            }
+            if (foodSlot >= 9) {
+                bot.getInventory().swapSlotWithHotbar(foodSlot);
+                foodSlot = bot.getInventory().getSelectedSlot();
             }
             state.windHealFoodSlot = foodSlot;
             bot.getInventory().setSelectedSlot(foodSlot);
