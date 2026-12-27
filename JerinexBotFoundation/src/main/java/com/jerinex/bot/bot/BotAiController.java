@@ -592,7 +592,7 @@ public final class BotAiController {
             if (crowdedOpponents && foodPriority && !state.autoEating
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             updateAutoEat(bot, state, target, distance);
-            if ((!crowdedOpponents || !foodPriority || state.autoEating)
+            if (!state.autoEating && (!crowdedOpponents || !foodPriority)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
