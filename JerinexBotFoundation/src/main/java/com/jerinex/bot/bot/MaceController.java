@@ -14,14 +14,12 @@ import net.minecraft.util.math.Vec3d;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Random;
 import java.util.UUID;
 
 /** Tick-driven wind-charge mace combo controller. */
 public final class MaceController {
     private static final Map<UUID, Long> COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Combo> COMBOS = new HashMap<>();
-    private static final Random RANDOM = new Random();
 
     private static final class Combo {
         int phase;
@@ -109,7 +107,6 @@ public final class MaceController {
 
         // No bluffing through cooldown: once a mace has been used, a new combo is forbidden.
         if (isOnCooldown(id)) return false;
-        if (!onCooldown && RANDOM.nextFloat() < 0.06f) return false;
 
         Combo next = new Combo();
         next.phase = 1;
@@ -227,7 +224,7 @@ public final class MaceController {
     }
 
     private static void moveForward(ServerPlayerEntity bot, LivingEntity target) {
-        Vec3d direction = target.getPos().subtract(bot.getPos());
+        Vec3d direction = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
         direction = new Vec3d(direction.x, 0.0, direction.z);
         if (direction.lengthSquared() < 1.0E-5) return;
         direction = direction.normalize();
