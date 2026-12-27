@@ -68,6 +68,10 @@ public final class CobwebConfig {
             }
             for (String difficulty : new String[]{"easy", "medium", "hard"}) {
                 Profile p = forDifficulty(difficulty);
+                if (difficulty.equals("medium")) {
+                    p.hitwebChance = 60; // 20% less than the normal 75% hitweb chance.
+                    p.stunWebChance = 68; // 20% less than the normal 85% stunweb chance.
+                }
                 p.hitwebChance = Math.max(0, Math.min(100, p.hitwebChance));
                 if (!(p.stunWebChance == 10 || p.stunWebChance == 35 || p.stunWebChance == 50
                     || p.stunWebChance == 75 || p.stunWebChance == 85 || p.stunWebChance == 100)) p.stunWebChance = 85;
