@@ -17,7 +17,12 @@ public final class BotTeamCommands {
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(literal("bot").then(literal("team")
             .then(literal("create").then(argument("team", StringArgumentType.word())
-                .executes(ctx -> run(ctx.getSource(), "team add " + safe(StringArgumentType.getString(ctx, "team")), "Created team."))))
+                .executes(ctx -> {
+                    String name = safe(StringArgumentType.getString(ctx, "team"));
+                    int result = run(ctx.getSource(), "team add " + name, "Created team.");
+                    if (result > 0) run(ctx.getSource(), "team modify " + name + " friendlyFire false", "Disabled friendly fire for " + name + ".");
+                    return result;
+                })))
             .then(literal("delete").then(argument("team", StringArgumentType.word())
                 .suggests((ctx, b) -> { ctx.getSource().getServer().getScoreboard().getTeamNames().forEach(b::suggest); return b.buildFuture(); })
                 .executes(ctx -> run(ctx.getSource(), "team remove " + safe(StringArgumentType.getString(ctx, "team")), "Deleted team."))))
