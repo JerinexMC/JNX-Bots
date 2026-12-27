@@ -84,7 +84,7 @@ public final class CobwebController {
 
     /** @return true only while the bot is committing its one-tick cobweb hotbar/place action. */
     public static boolean tick(ServerPlayerEntity bot, LivingEntity target, String difficulty, long tick) {
-        if (bot == null || target == null || !bot.isAlive() || !target.isAlive()) return false;
+        if (bot == null || target == null || !bot.isAlive() || !target.isAlive() || bot.isTeammate(target)) return false;
         String key = bot.getUuidAsString();
         Brain brain = BRAINS.computeIfAbsent(key, ignored -> new Brain());
         if (!target.getUuid().equals(brain.target)) {
