@@ -51,8 +51,12 @@ public final class CobwebController {
         long waterPlacedTick = -1;
         int waterSlot = -1;
         int waterPreviousSlot = -1;
-        long waterCooldownUntil;
-        long nextWebCheckTick;
+        boolean waterWasWebbed;
+        boolean waterQuickAttemptDone;
+        float waterPreviousPitch;
+        int waterSourceSlot = -1;
+        boolean waterWasSwapped;
+        long nextPeriodicWaterCheckTick = -1;
         int pressurePlateReactionTicks = -1;
         int successfulHitsSinceHitweb;
         int nextHitWebAt = nextHitWebThreshold();
@@ -237,61 +241,81 @@ public final class CobwebController {
         World world = bot.getEntityWorld();
         PlayerInventory inventory = bot.getInventory();
 
+        // Finish an already-running placement before considering another trigger.
         if (brain.waterPos != null) {
-            if (tick - brain.waterPlacedTick >= Math.max(1, brain.waterReturnTicks)) {
-                if (world.getBlockState(brain.waterPos).isOf(Blocks.WATER)) {
-                    world.setBlockState(brain.waterPos, Blocks.AIR.getDefaultState());
-                    world.playSound(null, brain.waterPos, SoundEvents.ITEM_BUCKET_FILL,
-                        SoundCategory.BLOCKS, 1.0f, 1.0f);
-                }
-                if (brain.waterSlot >= 0 && brain.waterSlot < inventory.size()) {
+            if (tick - brain.waterPlacedTick < Math.max(1, brain.waterReturnTicks)) return;
+
+            if (world.getBlockState(brain.waterPos).isOf(Blocks.WATER)) {
+                world.setBlockState(brain.waterPos, Blocks.AIR.getDefaultState(), 3);
+                world.playSound(null, brain.waterPos, SoundEvents.ITEM_BUCKET_FILL,
+                    SoundCategory.BLOCKS, 1.0f, 1.0f);
+            }
+
+            // The water bucket becomes an empty bucket on placement and is restored
+            // only when the source water is collected.
+            if (brain.waterSlot >= 0 && brain.waterSlot < inventory.size()) {
+                ItemStack current = inventory.getStack(brain.waterSlot);
+                if (current.isEmpty() || current.isOf(Items.BUCKET) || current.isOf(Items.WATER_BUCKET)) {
                     inventory.setStack(brain.waterSlot, Items.WATER_BUCKET.getDefaultStack());
+                } else {
+                    inventory.insertStack(Items.WATER_BUCKET.getDefaultStack());
                 }
-                if (brain.waterPreviousSlot >= 0) inventory.setSelectedSlot(brain.waterPreviousSlot);
-                brain.waterPos = null;
-                brain.waterPlacedTick = -1;
-                brain.waterSlot = -1;
-                brain.waterPreviousSlot = -1;
-                brain.hitsWhileWebbed = 0;
-                brain.waterHitThreshold = 3 + RANDOM.nextInt(3);
-                brain.waterReactionTicks = -1;
+            }
+            if (brain.waterWasSwapped && brain.waterSourceSlot >= 9
+                && brain.waterSourceSlot < inventory.size()) {
+                inventory.swapSlotWithHotbar(brain.waterSourceSlot);
+            }
+            if (brain.waterPreviousSlot >= 0) inventory.setSelectedSlot(brain.waterPreviousSlot);
+            bot.setPitch(brain.waterPreviousPitch);
+
+            brain.waterPos = null;
+            brain.waterPlacedTick = -1;
+            brain.waterSlot = -1;
+            brain.waterPreviousSlot = -1;
+            brain.waterSourceSlot = -1;
+            brain.waterWasSwapped = false;
+            brain.waterReactionTicks = -1;
+            return;
+        }
+
+        // Physical collision-box detection works even with no combat target nearby.
+        BlockPos webPos = findPhysicalCobweb(bot);
+        boolean webbed = webPos != null;
+
+        if (!webbed) {
+            brain.waterWasWebbed = false;
+            brain.waterQuickAttemptDone = false;
+            brain.waterReactionTicks = -1;
+            if (brain.nextPeriodicWaterCheckTick < 0 || tick >= brain.nextPeriodicWaterCheckTick) {
+                brain.nextPeriodicWaterCheckTick = tick + 60;
             }
             return;
         }
 
-        BlockPos feet = bot.getBlockPos();
-        BlockPos eyeBlock = BlockPos.ofFloored(bot.getEyePos());
-        BlockPos headBlock = feet.up();
-        BlockPos webPos = world.getBlockState(feet).isOf(Blocks.COBWEB) ? feet
-            : world.getBlockState(eyeBlock).isOf(Blocks.COBWEB) ? eyeBlock
-            : world.getBlockState(headBlock).isOf(Blocks.COBWEB) ? headBlock : null;
-        if (webPos == null) {
-            brain.waterReactionTicks = -1;
-            brain.hitsWhileWebbed = 0;
-            brain.waterHitThreshold = 3 + RANDOM.nextInt(3);
-            brain.nextWebCheckTick = tick + 60;
-            return;
+        // Fast response only on the transition from not-webbed to webbed.
+        // One quick attempt is made; if the bot remains trapped, the recurring
+        // 60-tick safety check will handle the next attempt.
+        if (!brain.waterWasWebbed) {
+            brain.waterWasWebbed = true;
+            if (!brain.waterQuickAttemptDone) {
+                brain.waterQuickAttemptDone = true;
+                brain.waterReactionTicks = 3 + RANDOM.nextInt(6); // 3–8 ticks
+            }
         }
-        // A team-fight escape is only triggered when at least two other players
-        // or bots are within five blocks of the trapped bot.
-        if (tick < brain.waterCooldownUntil) return;
-        if (tick < brain.nextWebCheckTick) return;
-        if (countNearbyPlayers(bot, 5.0) < 2) {
-            brain.waterReactionTicks = -1;
-            brain.nextWebCheckTick = tick + 5;
-            return;
-        }
-        // Successful water escapes are rate-limited to three seconds.
-        brain.nextWebCheckTick = tick + 60;
-        brain.waterReactionTicks = 1;
-        if (target != null && "medium".equals(difficulty)) {
-            double distance = Math.sqrt(bot.squaredDistanceTo(target));
-            if (distance < 3.0 || distance > 6.0) return;
-        }
-        if (brain.waterReactionTicks < 0) return;
-        if (brain.waterReactionTicks > 0 && --brain.waterReactionTicks > 0) return;
-        if (tick < brain.waterCooldownUntil) return;
 
+        if (brain.nextPeriodicWaterCheckTick < 0) {
+            brain.nextPeriodicWaterCheckTick = tick + 60;
+        } else if (tick >= brain.nextPeriodicWaterCheckTick) {
+            brain.nextPeriodicWaterCheckTick = tick + 60;
+            // A periodic check is the fallback for a quick escape that did not
+            // fully free the bot. Do not interrupt an in-progress quick reaction.
+            if (brain.waterReactionTicks < 0) brain.waterReactionTicks = 0;
+        }
+
+        if (brain.waterReactionTicks > 0 && --brain.waterReactionTicks > 0) return;
+        if (brain.waterReactionTicks < 0) return;
+
+        int cobwebCount = countNearbyCobwebBlocks(world, bot.getBlockPos());
         int slot = -1;
         for (int i = 0; i < inventory.size(); i++) {
             if (!inventory.getStack(i).isEmpty() && inventory.getStack(i).isOf(Items.WATER_BUCKET)) {
@@ -303,29 +327,75 @@ public final class CobwebController {
             brain.waterReactionTicks = -1;
             return;
         }
+
+        BlockPos waterPlacePos = findWaterAir(world, webPos);
+        if (waterPlacePos == null || !world.getBlockState(waterPlacePos).isAir()) {
+            brain.waterReactionTicks = -1;
+            return;
+        }
+
         int previous = inventory.getSelectedSlot();
-        if (slot >= 9) {
+        int sourceSlot = slot;
+        boolean swapped = slot >= 9;
+        if (swapped) {
             inventory.swapSlotWithHotbar(slot);
             slot = previous;
         }
         inventory.setSelectedSlot(slot);
-        aimAt(bot, webPos);
-        BlockPos waterPlacePos = findWaterAir(world, webPos);
-        if (waterPlacePos != null && world.getBlockState(waterPlacePos).isAir()) {
-            world.setBlockState(waterPlacePos, Blocks.WATER.getDefaultState());
+
+        brain.waterPreviousPitch = bot.getPitch();
+        // Straight down: aim at the block immediately beneath the bot.
+        bot.setPitch(90.0f);
+        bot.setHeadYaw(bot.getYaw());
+
+        // Listener-only update prevents the temporary source from flowing away
+        // before the scheduled pickup can remove it.
+        if (world.setBlockState(waterPlacePos, Blocks.WATER.getDefaultState(), 2)) {
             world.playSound(null, waterPlacePos, SoundEvents.ITEM_BUCKET_EMPTY,
                 SoundCategory.BLOCKS, 1.0f, 1.0f);
             inventory.setStack(slot, Items.BUCKET.getDefaultStack());
+
             brain.waterPos = waterPlacePos.toImmutable();
             brain.waterPlacedTick = tick;
-            brain.waterReturnTicks = countNearbyCobwebBlocks(world, bot.getBlockPos()) >= 3 ? 12 : 6;
-            brain.waterCooldownUntil = tick + 60;
+            brain.waterReturnTicks = cobwebCount == 1 ? 6 : 10;
             brain.waterSlot = slot;
             brain.waterPreviousSlot = previous;
+            brain.waterSourceSlot = sourceSlot;
+            brain.waterWasSwapped = swapped;
         } else {
+            if (swapped) inventory.swapSlotWithHotbar(sourceSlot);
             inventory.setSelectedSlot(previous);
+            bot.setPitch(brain.waterPreviousPitch);
             brain.waterReactionTicks = -1;
         }
+    }
+
+    private static BlockPos findPhysicalCobweb(ServerPlayerEntity bot) {
+        var box = bot.getBoundingBox();
+        World world = bot.getEntityWorld();
+        int minX = MathHelper.floor(box.minX);
+        int minY = MathHelper.floor(box.minY);
+        int minZ = MathHelper.floor(box.minZ);
+        int maxX = MathHelper.floor(box.maxX - 1.0E-7);
+        int maxY = MathHelper.floor(box.maxY - 1.0E-7);
+        int maxZ = MathHelper.floor(box.maxZ - 1.0E-7);
+        BlockPos closest = null;
+        double closestDistance = Double.MAX_VALUE;
+        Vec3d center = bot.getPos();
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (!world.getBlockState(pos).isOf(Blocks.COBWEB)) continue;
+                    double distance = center.squaredDistanceTo(Vec3d.ofCenter(pos));
+                    if (distance < closestDistance) {
+                        closestDistance = distance;
+                        closest = pos.toImmutable();
+                    }
+                }
+            }
+        }
+        return closest;
     }
 
     private static int countNearbyPlayers(ServerPlayerEntity bot, double radius) {
