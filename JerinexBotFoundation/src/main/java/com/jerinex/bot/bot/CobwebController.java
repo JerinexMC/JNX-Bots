@@ -272,22 +272,12 @@ public final class CobwebController {
             brain.nextWebCheckTick = tick + 60;
             return;
         }
-        // A team-fight escape is only triggered when at least two other players
-        // or bots are within five blocks of the trapped bot.
-        if (tick < brain.waterCooldownUntil) return;
-        if (tick < brain.nextWebCheckTick) return;
-        if (countNearbyPlayers(bot, 5.0) < 2) {
-            brain.waterReactionTicks = -1;
-            brain.nextWebCheckTick = tick + 5;
-            return;
-        }
-        // Successful water escapes are rate-limited to three seconds.
+        // Check independently for every bot, including when no opponent is nearby.
+        // 60 server ticks = 3 seconds; if the bot remains webbed, it will retry
+        // on the next scheduled check after the previous water source is collected.
+        if (tick < brain.waterCooldownUntil || tick < brain.nextWebCheckTick) return;
         brain.nextWebCheckTick = tick + 60;
         brain.waterReactionTicks = 1;
-        if (target != null && "medium".equals(difficulty)) {
-            double distance = Math.sqrt(bot.squaredDistanceTo(target));
-            if (distance < 3.0 || distance > 6.0) return;
-        }
         if (brain.waterReactionTicks < 0) return;
         if (brain.waterReactionTicks > 0 && --brain.waterReactionTicks > 0) return;
         if (tick < brain.waterCooldownUntil) return;
@@ -318,7 +308,9 @@ public final class CobwebController {
             inventory.setStack(slot, Items.BUCKET.getDefaultStack());
             brain.waterPos = waterPlacePos.toImmutable();
             brain.waterPlacedTick = tick;
-            brain.waterReturnTicks = countNearbyCobwebBlocks(world, bot.getBlockPos()) >= 3 ? 12 : 6;
+            int nearbyWebCount = countNearbyCobwebBlocks(world, bot.getBlockPos());
+            // One nearby web: 6 ticks (0.3s). Two or more: 10 ticks (0.5s).
+            brain.waterReturnTicks = nearbyWebCount >= 2 ? 10 : 6;
             brain.waterCooldownUntil = tick + 60;
             brain.waterSlot = slot;
             brain.waterPreviousSlot = previous;
