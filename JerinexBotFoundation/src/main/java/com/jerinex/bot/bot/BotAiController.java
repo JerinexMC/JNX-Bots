@@ -1975,33 +1975,70 @@ public final class BotAiController {
         ItemStack active = bot.getActiveItem();
         boolean opponentEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        int opponentsWithinFive = countNearbyOpponents(bot, 5.0);
+        int opponentsWithinFour = countNearbyOpponents(bot, 4.0);
+        boolean crowded = opponentsWithinFive >= 2;
         boolean eatAtDistance = distance >= 6.0;
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
+        boolean crowdedEmergencyEat = bot.getHealth() <= 10.0f && opponentsWithinFour >= 2;
         boolean armorDisadvantageEat = state.armorDisadvantageMode
             && serverTick >= state.nextArmorEatTick
             && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold;
-        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat || armorDisadvantageEat)
-            && bot.getHungerManager().getFoodLevel() < 20;
+        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
+            || crowdedEmergencyEat || armorDisadvantageEat) && bot.getHungerManager().getFoodLevel() < 20;
+
         if (bot.isUsingItem() && !active.isEmpty() && isFoodItem(Registries.ITEM.getId(active.getItem()).getPath())) {
+            if (!state.autoEating) {
+                state.autoEating = true;
+                state.autoEatUsesRemaining = crowded ? 2 + RANDOM.nextInt(2) : 1;
+            }
+            state.autoEatWasUsing = true;
             if (state.armorDisadvantageMode) {
                 state.armorEatHitBaseline = state.hitsTaken.size();
                 state.armorEatHitThreshold = 1 + RANDOM.nextInt(3);
                 state.nextArmorEatTick = serverTick + 20;
             }
-            state.autoEating = true;
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
             return;
         }
-        if (state.autoEating) state.autoEating = false;
+
+        if (state.autoEating && state.autoEatWasUsing) {
+            state.autoEatWasUsing = false;
+            state.autoEatUsesRemaining--;
+            restoreAutoEatSelection(bot, state);
+        }
+
         // Keep the shield raised during normal defense. Only lower it when food is actually needed.
         if (needsToEat && state.botShielding) {
             bot.clearActiveItem();
             state.botShielding = false;
             state.botShieldLockTicks = 0;
         }
-        if (!needsToEat || bot.isUsingItem()) return;
 
+        if (state.autoEating) {
+            if (state.autoEatUsesRemaining > 0 && bot.getHungerManager().getFoodLevel() < 20
+                && startAutoEatUse(bot, state)) {
+                bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
+                return;
+            }
+            state.autoEating = false;
+            state.autoEatUsesRemaining = 0;
+            restoreAutoEatSelection(bot, state);
+        }
+
+        if (!needsToEat || bot.isUsingItem()) return;
+        state.autoEating = true;
+        state.autoEatUsesRemaining = crowded ? 2 + RANDOM.nextInt(2) : 1;
+        if (startAutoEatUse(bot, state)) {
+            bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
+        } else {
+            state.autoEating = false;
+            state.autoEatUsesRemaining = 0;
+        }
+    }
+
+    private static boolean startAutoEatUse(ServerPlayerEntity bot, State state) {
         var inventory = bot.getInventory();
         int foodSlot = -1;
         for (int slot = 0; slot < inventory.size(); slot++) {
@@ -2011,17 +2048,56 @@ public final class BotAiController {
                 break;
             }
         }
-        if (foodSlot < 0) return;
-        if (foodSlot >= 9) {
+        if (foodSlot < 0) return false;
+        int previous = inventory.getSelectedSlot();
+        int source = foodSlot;
+        boolean swapped = foodSlot >= 9;
+        if (swapped) {
             inventory.swapSlotWithHotbar(foodSlot);
-            foodSlot = inventory.getSelectedSlot();
+            foodSlot = previous;
         }
         inventory.setSelectedSlot(foodSlot);
-        bot.setCurrentHand(Hand.MAIN_HAND);
-        if (bot.isUsingItem()) {
-            state.autoEating = true;
-            bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
+        var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
+            inventory.getStack(foodSlot), Hand.MAIN_HAND);
+        if (!result.isAccepted()) {
+            if (swapped) inventory.swapSlotWithHotbar(source);
+            inventory.setSelectedSlot(previous);
+            return false;
         }
+        state.autoEatPreviousSlot = previous;
+        state.autoEatSourceSlot = source;
+        state.autoEatWasSwapped = swapped;
+        state.autoEatWasUsing = true;
+        return true;
+    }
+
+    private static void restoreAutoEatSelection(ServerPlayerEntity bot, State state) {
+        if (state.autoEatWasSwapped && state.autoEatSourceSlot >= 9
+            && state.autoEatSourceSlot < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(state.autoEatSourceSlot);
+        }
+        if (state.autoEatPreviousSlot >= 0) bot.getInventory().setSelectedSlot(state.autoEatPreviousSlot);
+        state.autoEatPreviousSlot = -1;
+        state.autoEatSourceSlot = -1;
+        state.autoEatWasSwapped = false;
+    }
+
+    private static void moveBackwardWhileEating(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+        if (away.lengthSquared() > 0.0001) away = away.normalize().multiply(0.18);
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(false);
+        bot.setVelocity(away.x, bot.getVelocity().y, away.z);
+        if (bot.isOnGround()) bot.jump();
+    }
+
+    private static int countNearbyOpponents(ServerPlayerEntity bot, double radius) {
+        double radiusSquared = radius * radius;
+        return (int) bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player.isAlive() && !bot.isTeammate(player)
+                && bot.squaredDistanceTo(player) <= radiusSquared)
+            .count();
     }
 
     private static boolean hasFoodInInventory(ServerPlayerEntity bot) {
