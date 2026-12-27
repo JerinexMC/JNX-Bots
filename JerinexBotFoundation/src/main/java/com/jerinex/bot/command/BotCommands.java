@@ -254,6 +254,14 @@ public final class BotCommands {
                         .executes(context -> toggle(context.getSource(), "sword-auto-attack")))
                     .then(literal("auto-armor")
                         .executes(context -> toggle(context.getSource(), "auto-armor")))
+                    .then(literal("auto-pots")
+                        .then(argument("enabled", BoolArgumentType.bool())
+                            .executes(context -> {
+                                boolean enabled = BoolArgumentType.getBool(context, "enabled");
+                                BotConfig.setToggle("auto-pots", enabled);
+                                context.getSource().sendFeedback(() -> Text.literal("Auto Pots = " + enabled), false);
+                                return 1;
+                            })))
                     .then(literal("revenge").then(argument("enabled",BoolArgumentType.bool()).executes(context->{boolean enabled=BoolArgumentType.getBool(context,"enabled");BotConfig.setToggle("revenge",enabled);context.getSource().sendFeedback(()->Text.literal("Revenge = "+enabled),false);return 1;})))
                     .then(literal("shielding").then(argument("enabled",BoolArgumentType.bool()).executes(context->{boolean enabled=BoolArgumentType.getBool(context,"enabled");BotConfig.setToggle("shielding",enabled);context.getSource().sendFeedback(()->Text.literal("Shielding = "+enabled),false);return 1;})))
                     .then(literal("first-encounter-shielding").then(argument("enabled",BoolArgumentType.bool()).executes(context->{boolean enabled=BoolArgumentType.getBool(context,"enabled");BotConfig.setToggle("first-encounter-shielding",enabled);context.getSource().sendFeedback(()->Text.literal("First Encounter Shielding = "+enabled),false);return 1;})))
