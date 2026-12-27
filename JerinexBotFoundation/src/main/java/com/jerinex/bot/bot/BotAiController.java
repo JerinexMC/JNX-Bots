@@ -44,11 +44,19 @@ public final class BotAiController {
     private static final Map<String, UUID> BASE_TARGETS = new HashMap<>();
     private static final Map<String, Long> TARGET_SCAN_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
+    private static final Map<String, DurabilityComparison> DURABILITY_COMPARISONS = new HashMap<>();
+    private static final long DURABILITY_REFRESH_TICKS = 10;
     private static final Random RANDOM = new Random();
     private static final Logger LOGGER = Logger.getLogger(BotAiController.class.getName());
     private static long serverTick;
 
     private BotAiController() {}
+
+    private record DurabilityComparison(UUID targetId, long checkedTick, int botRemaining, int targetRemaining) {
+        boolean botHasAdvantage() {
+            return botRemaining > targetRemaining;
+        }
+    }
 
     private static final class State {
         UUID target;
@@ -283,6 +291,7 @@ public final class BotAiController {
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
         RECENT_ATTACKERS.remove(id);
+        DURABILITY_COMPARISONS.remove(id);
     }
 
     public static void resetBotState(String botName) {
@@ -290,6 +299,7 @@ public final class BotAiController {
         stop(bot);
         IncomingWindchargeController.reset(bot);
         STATES.remove(key(botName));
+        DURABILITY_COMPARISONS.remove(key(botName));
     }
 
     public static void removeState(String botName) {
@@ -298,6 +308,7 @@ public final class BotAiController {
         IncomingWindchargeController.reset(bot);
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
+        DURABILITY_COMPARISONS.remove(key(botName));
     }
 
     public static void tick(MinecraftServer server) {
@@ -323,6 +334,7 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
+            boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
             State priorState = STATES.get(id);
             boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
@@ -344,7 +356,7 @@ public final class BotAiController {
             if (CobwebController.tickWebBubble(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
             if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()),
-                serverTick, needsFoodBeforeMining && hasFoodInInventory(bot))) continue;
+                serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
             if (IncomingWindchargeController.tick(bot, serverTick)) continue;
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
@@ -635,7 +647,9 @@ public final class BotAiController {
             if (state.firstEncounterAxeActive) {
                 attackRange = 2.6;
             } else if (difficulty.equals("medium")) {
-                attackRange = 2.6;
+                // Medium gets shorter reach only while its total remaining armor durability is higher.
+                // A cobwebbed opponent is always attacked at the normal 2.8-block reach.
+                attackRange = mediumDurabilityAdvantage && !isCobwebbed(target) ? 2.4 : 2.8;
             } else if (!state.hitsTaken.isEmpty() && difficulty.equals("hard")) {
                 attackRange = 2.8;
             } else if (state.initialRangeTicks > 0 && (difficulty.equals("medium") || difficulty.equals("hard"))) {
@@ -2569,11 +2583,43 @@ public final class BotAiController {
     }
 
     private static boolean isCobwebbed(LivingEntity entity) {
+        if (entity == null || !entity.isAlive()) return false;
         var world = entity.getEntityWorld();
         BlockPos feet = entity.getBlockPos();
         return world.getBlockState(feet).isOf(Blocks.COBWEB)
             || world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
             || world.getBlockState(BlockPos.ofFloored(entity.getEyePos())).isOf(Blocks.COBWEB);
+    }
+
+    private static boolean hasMediumDurabilityAdvantage(ServerPlayerEntity bot, LivingEntity target, String id) {
+        if (!"medium".equals(BotManager.difficulty(bot.getName().getString()))
+            || target == null || !target.isAlive()) {
+            DURABILITY_COMPARISONS.remove(id);
+            return false;
+        }
+
+        DurabilityComparison cached = DURABILITY_COMPARISONS.get(id);
+        if (cached == null || !target.getUuid().equals(cached.targetId())
+            || serverTick - cached.checkedTick() >= DURABILITY_REFRESH_TICKS) {
+            int botRemaining = remainingArmorDurability(bot);
+            int targetRemaining = remainingArmorDurability(target);
+            cached = new DurabilityComparison(target.getUuid(), serverTick, botRemaining, targetRemaining);
+            DURABILITY_COMPARISONS.put(id, cached);
+        }
+        return cached.botHasAdvantage();
+    }
+
+    private static int remainingArmorDurability(LivingEntity entity) {
+        int remaining = 0;
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
+        }) {
+            ItemStack armor = entity.getEquippedStack(slot);
+            if (armor.isEmpty() || !armor.isDamageable()) continue;
+            remaining += Math.max(0, armor.getMaxDamage() - armor.getDamage());
+        }
+        return remaining;
     }
 
     private static double weaknessScore(LivingEntity entity) {
