@@ -315,7 +315,9 @@ public final class BotAiController {
                 && bot.getHealth() < target.getHealth();
             boolean needsFoodBeforeMining = activeFoodUse
                 || (bot.getHungerManager().getFoodLevel() < 20
-                    && (bot.getHealth() <= 10.0f || (target != null && priorDistance >= 6.0)
+                    && (bot.getHealth() <= 8.0f
+                        || (bot.getHealth() <= 10.0f && countNearbyOpponents(bot, 4.0) >= 2)
+                        || (target != null && priorDistance >= 6.0)
                         || targetEatingBeforeMining
                         || (priorState != null && priorState.armorDisadvantageMode
                             && serverTick >= priorState.nextArmorEatTick
@@ -589,7 +591,9 @@ public final class BotAiController {
             if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
             boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
-                && (bot.getHealth() <= 10.0f || distance >= 6.0
+                && (bot.getHealth() <= 8.0f
+                    || (bot.getHealth() <= 10.0f && countNearbyOpponents(bot, 4.0) >= 2)
+                    || distance >= 6.0
                     || (target.isUsingItem() && !target.getActiveItem().isEmpty()
                         && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
