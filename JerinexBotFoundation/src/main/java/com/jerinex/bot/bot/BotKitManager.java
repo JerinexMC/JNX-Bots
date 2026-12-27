@@ -2,6 +2,8 @@ package com.jerinex.bot.bot;
 
 import com.google.gson.*;
 import com.mojang.serialization.JsonOps;
+import net.minecraft.nbt.NbtElement;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.RegistryOps;
 import net.minecraft.server.MinecraftServer;
@@ -21,11 +23,13 @@ public final class BotKitManager {
     public static synchronized boolean create(String name, ServerPlayerEntity source, MinecraftServer server) {
         if (name == null || name.isBlank() || source == null || server == null || isBuiltIn(name)) return false;
         try {
-            RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
+            RegistryOps<NbtElement> ops = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
             JsonArray encoded = new JsonArray();
             var inventory = source.getInventory();
-            for (int slot = 0; slot < inventory.size(); slot++)
-                encoded.add(ItemStack.CODEC.encodeStart(ops, inventory.getStack(slot).copy()).getOrThrow());
+            for (int slot = 0; slot < inventory.size(); slot++) {
+                NbtElement data = ItemStack.CODEC.encodeStart(ops, inventory.getStack(slot).copy()).getOrThrow();
+                encoded.add(NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, data));
+            }
             ensureLoaded();
             CUSTOM_KITS.put(normalize(name), encoded);
             return save();
@@ -39,12 +43,12 @@ public final class BotKitManager {
     public static synchronized boolean give(String kitName, ServerPlayerEntity recipient, MinecraftServer server) {
         if (recipient == null || server == null || kitName == null) return false;
         try {
-            RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
+            RegistryOps<NbtElement> ops = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
             JsonArray encoded = isBuiltIn(kitName) ? buildPreset(normalize(kitName), ops) : custom(normalize(kitName));
             if (encoded == null || encoded.size() != recipient.getInventory().size()) return false;
             List<ItemStack> decoded = new ArrayList<>(encoded.size());
             for (JsonElement element : encoded)
-                decoded.add(ItemStack.CODEC.parse(ops, element).getOrThrow().copy());
+                decoded.add(ItemStack.CODEC.parse(ops, JsonOps.INSTANCE.convertTo(NbtOps.INSTANCE, element)).getOrThrow().copy());
             var inventory = recipient.getInventory();
             for (int slot = 0; slot < inventory.size(); slot++) inventory.setStack(slot, decoded.get(slot));
             inventory.markDirty();
@@ -59,8 +63,9 @@ public final class BotKitManager {
     }
 
     private static JsonArray custom(String key) { ensureLoaded(); return CUSTOM_KITS.get(key); }
+    public static synchronized boolean exists(String name) { return name != null && (isBuiltIn(name) || custom(normalize(name)) != null); }
 
-    private static JsonArray buildPreset(String name, RegistryOps<JsonElement> ops) {
+    private static JsonArray buildPreset(String name, RegistryOps<NbtElement> ops) {
         JsonArray a = new JsonArray();
         for (int i = 0; i < 41; i++) a.add(JsonParser.parseString("{\"id\":\"minecraft:air\",\"count\":0}"));
         if (name.equals("sword")) {
