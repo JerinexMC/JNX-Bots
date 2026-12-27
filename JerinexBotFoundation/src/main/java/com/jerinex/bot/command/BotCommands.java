@@ -252,6 +252,14 @@ public final class BotCommands {
                     )
                 )
                 .then(literal("settings")
+                    .then(literal("combat")
+                        .then(argument("enabled", BoolArgumentType.bool())
+                            .executes(context -> {
+                                boolean enabled = BoolArgumentType.getBool(context, "enabled");
+                                BotConfig.setToggle("combat", enabled);
+                                context.getSource().sendFeedback(() -> Text.literal("Combat AI = " + enabled), false);
+                                return 1;
+                            })))
                     .then(literal("show-status-messages")
                         .executes(context -> toggle(context.getSource(), "show-status-messages")))
                     .then(literal("debug-logging")
@@ -288,7 +296,8 @@ public final class BotCommands {
                     .executes(context -> {
                         ServerCommandSource source = context.getSource();
                         source.sendFeedback(() -> Text.literal(
-                            "Status messages: " + BotConfig.value("show-status-messages")
+                            "Combat AI: " + BotConfig.value("combat")
+                            + " | Status messages: " + BotConfig.value("show-status-messages")
                             + " | Debug logging: " + BotConfig.value("debug-logging")
                             + " | Name tags: " + BotConfig.value("show-name-tags")
                             + " | Sword auto-target: " + BotConfig.value("sword-auto-target")
