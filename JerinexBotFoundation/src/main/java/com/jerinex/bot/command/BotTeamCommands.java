@@ -66,6 +66,38 @@ public final class BotTeamCommands {
                         source.sendFeedback(() -> Text.literal("Added " + count + " nearby player/bot(s) to " + team + "."), false);
                         return joined;
                     }))))
+            .then(literal("follow").then(argument("team", StringArgumentType.word())
+                .suggests((ctx, b) -> { ctx.getSource().getServer().getScoreboard().getTeamNames().forEach(b::suggest); return b.buildFuture(); })
+                .then(argument("player", StringArgumentType.word())
+                    .suggests((ctx, b) -> { ctx.getSource().getServer().getPlayerManager().getPlayerList().forEach(p -> b.suggest(p.getName().getString())); return b.buildFuture(); })
+                    .executes(ctx -> {
+                        String teamName = safe(StringArgumentType.getString(ctx, "team"));
+                        String playerName = safe(StringArgumentType.getString(ctx, "player"));
+                        if (!ctx.getSource().getServer().getScoreboard().getTeamNames().contains(teamName)) {
+                            ctx.getSource().sendError(Text.literal("Team '" + teamName + "' does not exist."));
+                            return 0;
+                        }
+                        ServerPlayerEntity target = ctx.getSource().getServer().getPlayerManager().getPlayer(playerName);
+                        if (target == null) {
+                            ctx.getSource().sendError(Text.literal("Player '" + playerName + "' is not online."));
+                            return 0;
+                        }
+                        int count = com.jerinex.bot.bot.TeamFollowController.followTeam(teamName, target);
+                        if (count == 0) {
+                            ctx.getSource().sendError(Text.literal("No registered bots in team '" + teamName + "' share a team with " + playerName + "."));
+                            return 0;
+                        }
+                        ctx.getSource().sendFeedback(() -> Text.literal(count + " bot(s) in " + teamName + " are now following " + playerName + "."), false);
+                        return count;
+                    }))))
+            .then(literal("unfollow").then(argument("team", StringArgumentType.word())
+                .suggests((ctx, b) -> { ctx.getSource().getServer().getScoreboard().getTeamNames().forEach(b::suggest); return b.buildFuture(); })
+                .executes(ctx -> {
+                    String teamName = safe(StringArgumentType.getString(ctx, "team"));
+                    int count = com.jerinex.bot.bot.TeamFollowController.unfollowTeam(teamName);
+                    ctx.getSource().sendFeedback(() -> Text.literal("Stopped team follow for " + count + " bot(s) in " + teamName + "."), false);
+                    return count;
+                })))
         ));
     }
 
