@@ -2538,6 +2538,20 @@ public final class BotAiController {
 
     private static void stop(ServerPlayerEntity bot) {
         if (bot == null) return;
+        State state = STATES.get(key(bot.getName().getString()));
+        if (state != null) {
+            if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
+            if (state.autoEating) {
+                if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                    && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath())) {
+                    bot.clearActiveItem();
+                }
+                restoreAutoEatSelection(bot, state);
+                state.autoEating = false;
+                state.autoEatWasUsing = false;
+                state.autoEatUsesRemaining = 0;
+            }
+        }
         CobwebController.cancelDefensiveMining(bot);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
