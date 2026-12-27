@@ -414,6 +414,63 @@ public final class CobwebController {
         }
     }
 
+    /** Cancel only the active defensive mining action, preserving other cobweb state. */
+    public static void cancelDefensiveMining(ServerPlayerEntity bot) {
+        if (bot == null) return;
+        Brain brain = BRAINS.get(bot.getUuidAsString());
+        if (brain == null || brain.miningPos == null) return;
+        boolean stillWeb = bot.getEntityWorld().getBlockState(brain.miningPos).isOf(Blocks.COBWEB);
+        stopDefensiveMining(bot, brain, stillWeb);
+    }
+
+    /** Restore all temporary cobweb actions when combat AI is disabled. */
+    public static void cancelTemporaryActions(ServerPlayerEntity bot) {
+        if (bot == null) return;
+        Brain brain = BRAINS.get(bot.getUuidAsString());
+        if (brain == null) return;
+        cancelDefensiveMining(bot);
+        if (brain.webBubbleActive || brain.webBubbleFoodActive) {
+            if (bot.isUsingItem() && isFood(bot.getActiveItem())) bot.clearActiveItem();
+            restoreWebBubbleFoodSlot(bot, brain);
+            brain.webBubbleActive = false;
+            brain.webBubbleFoodActive = false;
+            brain.webBubbleFoodUsesRemaining = 0;
+        }
+        if (brain.waterPos != null) {
+            World world = bot.getEntityWorld();
+            PlayerInventory inventory = bot.getInventory();
+            if (world.getBlockState(brain.waterPos).isOf(Blocks.WATER)) {
+                world.setBlockState(brain.waterPos, Blocks.AIR.getDefaultState(), 3);
+                world.playSound(null, brain.waterPos, SoundEvents.ITEM_BUCKET_FILL,
+                    SoundCategory.BLOCKS, 1.0f, 1.0f);
+            }
+            if (brain.waterSlot >= 0 && brain.waterSlot < inventory.size()) {
+                ItemStack current = inventory.getStack(brain.waterSlot);
+                if (current.isEmpty() || current.isOf(Items.BUCKET) || current.isOf(Items.WATER_BUCKET)) {
+                    inventory.setStack(brain.waterSlot, Items.WATER_BUCKET.getDefaultStack());
+                } else {
+                    inventory.insertStack(Items.WATER_BUCKET.getDefaultStack());
+                }
+            }
+            if (brain.waterWasSwapped && brain.waterSourceSlot >= 9
+                && brain.waterSourceSlot < inventory.size()) {
+                inventory.swapSlotWithHotbar(brain.waterSourceSlot);
+            }
+            if (brain.waterPreviousSlot >= 0) inventory.setSelectedSlot(brain.waterPreviousSlot);
+            bot.setPitch(brain.waterPreviousPitch);
+        }
+        brain.waterPos = null;
+        brain.waterPlacedTick = -1;
+        brain.waterSlot = -1;
+        brain.waterPreviousSlot = -1;
+        brain.waterSourceSlot = -1;
+        brain.waterWasSwapped = false;
+        brain.waterReactionTicks = -1;
+        brain.waterWasWebbed = false;
+        brain.waterQuickAttemptDone = false;
+        brain.webBubbleWaterPending = false;
+    }
+
     /** Defensive mining: start a real server-side block-breaking action and always cancel it safely. */
     public static boolean tickDefensiveMining(ServerPlayerEntity bot, long tick, boolean needsToEat) {
         if (bot == null || !bot.isAlive()) return false;
