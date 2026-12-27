@@ -1489,6 +1489,13 @@ public final class BotAiController {
     }
 
     private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        double shieldMoveMultiplier = state.botShielding && bot.isUsingItem()
+            && bot.getActiveItem().isOf(Items.SHIELD) ? 0.2 : 1.0;
+        if (shieldMoveMultiplier < 1.0) {
+            Vec3d velocity = bot.getVelocity();
+            bot.setVelocity(velocity.x * shieldMoveMultiplier, velocity.y, velocity.z * shieldMoveMultiplier);
+            bot.setSprinting(false);
+        }
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = BotManager.difficulty(bot.getName().getString());
         boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
@@ -1509,8 +1516,8 @@ public final class BotAiController {
             Vec3d retreat = distance < 4.5 ? away.multiply(0.24) : Vec3d.ZERO;
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
-            bot.setVelocity(retreat.x, bot.getVelocity().y, retreat.z);
-            bot.setSprinting(bot.isOnGround());
+            bot.setVelocity(retreat.x * shieldMoveMultiplier, bot.getVelocity().y, retreat.z * shieldMoveMultiplier);
+            bot.setSprinting(shieldMoveMultiplier >= 1.0 && bot.isOnGround());
             return;
         }
         if (suppressStrafe) {
@@ -1533,7 +1540,7 @@ public final class BotAiController {
             }
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
-            bot.setVelocity(desired.x, bot.getVelocity().y, desired.z);
+            bot.setVelocity(desired.x * shieldMoveMultiplier, bot.getVelocity().y, desired.z * shieldMoveMultiplier);
             bot.setSprinting(bot.isOnGround());
             return;
         }
@@ -1560,8 +1567,8 @@ public final class BotAiController {
                     away = away.normalize();
                     double sign = RANDOM.nextBoolean() ? 1.0 : -1.0;
                     Vec3d movement = away.multiply(0.20).add(side.normalize().multiply(sign * 0.13));
-                    bot.setVelocity(movement.x, bot.getVelocity().y, movement.z);
-                    bot.setSprinting(true);
+                    bot.setVelocity(movement.x * shieldMoveMultiplier, bot.getVelocity().y, movement.z * shieldMoveMultiplier);
+                    bot.setSprinting(shieldMoveMultiplier >= 1.0);
                     if (bot.isOnGround() && RANDOM.nextFloat() < 0.08f) bot.jump();
                     if (RANDOM.nextFloat() < 0.12f) bot.setYaw(bot.getYaw() + (RANDOM.nextBoolean() ? 90.0f : -90.0f));
                 }
@@ -1760,7 +1767,8 @@ public final class BotAiController {
 
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
-        double maxHorizontal = backpedaling ? 0.28 : 0.31;
+        horizontal = horizontal.multiply(shieldMoveMultiplier);
+        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * shieldMoveMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
@@ -1780,8 +1788,8 @@ public final class BotAiController {
         // Sprint only on the bot while grounded; falling-sprint technique can preserve it in air.
         // Sprint on every grounded movement tick, including while a crit jump is pending.
         // The attack loop above is responsible for the brief falling-only release window.
-        bot.setSprinting(bot.isOnGround()
-            || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
+        bot.setSprinting(shieldMoveMultiplier >= 1.0 && (bot.isOnGround()
+            || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0)));
     }
 
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
