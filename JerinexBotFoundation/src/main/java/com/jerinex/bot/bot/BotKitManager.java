@@ -1,6 +1,7 @@
 package com.jerinex.bot.bot;
 
 import com.google.gson.*;
+import com.mojang.brigadier.StringReader;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtOps;
@@ -71,7 +72,7 @@ public final class BotKitManager {
                     if (snbt.contains("minecraft:air")) {
                         decoded.add(ItemStack.EMPTY);
                     } else {
-                        NbtElement data = StringNbtReader.parse(snbt);
+                        NbtElement data = StringNbtReader.parse(new StringReader(snbt));
                         decoded.add(ItemStack.CODEC.parse(ops, data).getOrThrow().copy());
                     }
                 } else if (element.isJsonObject()
