@@ -148,7 +148,7 @@ public final class CobwebController {
         // Sword-kit utility pressure is only allowed once the opponent's shield is
         // genuinely unavailable: broken/absent, or currently disabled by cooldown.
         if (isSwordKit(bot) && hasUsableOpponentShield(target)) return false;
-        if (profile.pressurePlateWebbing && handlePressurePlateWebbing(target, tick, brain)) return true;
+        if (profile.pressurePlateWebbing && handlePressurePlateWebbing(bot, target, tick, brain)) return true;
         if (!bot.canSee(target)) return false;
         int webCount = countCobwebs(bot);
         boolean reducedWebReserve = (difficulty.equals("medium") || difficulty.equals("hard")) && webCount <= 20;
@@ -646,8 +646,9 @@ public final class CobwebController {
         return count;
     }
 
-    private static boolean handlePressurePlateWebbing(LivingEntity target, long tick, Brain brain) {
-        if (!(target instanceof PlayerEntity player)) return false;
+    private static boolean handlePressurePlateWebbing(ServerPlayerEntity bot, LivingEntity target, long tick, Brain brain) {
+        if (!(target instanceof PlayerEntity)) return false;
+        PlayerInventory inventory = bot.getInventory();
         World world = target.getEntityWorld();
         BlockPos feet = target.getBlockPos();
         boolean headWebbed = world.getBlockState(feet.up()).isOf(Blocks.COBWEB);
@@ -664,8 +665,8 @@ public final class CobwebController {
 
         int slot = -1;
         String itemId = null;
-        for (int i = 0; i < player.getInventory().size(); i++) {
-            ItemStack stack = player.getInventory().getStack(i);
+        for (int i = 0; i < inventory.size(); i++) {
+            ItemStack stack = inventory.getStack(i);
             if (stack.isEmpty()) continue;
             String id = Registries.ITEM.getId(stack.getItem()).getPath();
             if (id.endsWith("pressure_plate")) {
@@ -675,18 +676,18 @@ public final class CobwebController {
             }
         }
         if (slot < 0) {
-            int logSlot = findItem(player, Items.OAK_LOG, 1);
+            int logSlot = findItem(bot, Items.OAK_LOG, 1);
             if (logSlot >= 0) {
-                ItemStack logs = player.getInventory().getStack(logSlot);
+                ItemStack logs = inventory.getStack(logSlot);
                 if (logs.getCount() == 1) {
-                    player.getInventory().setStack(logSlot, new ItemStack(Items.OAK_PRESSURE_PLATE, 2));
+                    inventory.setStack(logSlot, new ItemStack(Items.OAK_PRESSURE_PLATE, 2));
                 } else {
                     logs.decrement(1);
                     ItemStack plates = new ItemStack(Items.OAK_PRESSURE_PLATE, 2);
-                    if (!player.getInventory().insertStack(plates)) logs.increment(1);
+                    if (!inventory.insertStack(plates)) logs.increment(1);
                 }
-                for (int i = 0; i < player.getInventory().size(); i++) {
-                    ItemStack stack = player.getInventory().getStack(i);
+                for (int i = 0; i < inventory.size(); i++) {
+                    ItemStack stack = inventory.getStack(i);
                     if (!stack.isEmpty() && stack.isOf(Items.OAK_PRESSURE_PLATE)) {
                         slot = i;
                         itemId = "oak_pressure_plate";
@@ -718,7 +719,7 @@ public final class CobwebController {
             return false;
         }
         world.setBlockState(feet, plateState);
-        player.getInventory().getStack(slot).decrement(1);
+        inventory.getStack(slot).decrement(1);
         brain.pressurePlateReactionTicks = -1;
         return true;
     }
