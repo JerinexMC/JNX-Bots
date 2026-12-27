@@ -2,6 +2,7 @@
   "required": true,
   "package": "com.jerinex.bot.mixin",
   "compatibilityLevel": "JAVA_21",
+  "refmap": "jerinexbot-refmap.json",
   "mixins": [
     "PlayerListEntryMixin"
   ],
