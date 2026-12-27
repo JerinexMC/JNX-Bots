@@ -251,6 +251,14 @@ public final class BotCommands {
                         )
                     )
                 )
+                .then(literal("macecd")
+                    .then(argument("seconds", IntegerArgumentType.integer(0, 3600))
+                        .executes(context -> {
+                            int seconds = IntegerArgumentType.getInteger(context, "seconds");
+                            BotConfig.setMaceCooldownSeconds(seconds);
+                            context.getSource().sendFeedback(() -> Text.literal("Mace cooldown set to " + seconds + " second(s)."), false);
+                            return 1;
+                        })))
                 .then(literal("settings")
                     .then(literal("combat")
                         .then(argument("enabled", BoolArgumentType.bool())
