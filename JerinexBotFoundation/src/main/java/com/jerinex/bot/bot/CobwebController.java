@@ -261,6 +261,8 @@ public final class CobwebController {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
         if (handleWebBubble(bot, tick, brain)) return true;
+        // Never let the periodic water fallback cancel a normal food-use action.
+        if (bot.isUsingItem() && isFood(bot.getActiveItem())) return false;
         handleWateringAway(bot, null, difficulty, tick, brain);
         return brain.waterPos != null || brain.webBubbleActive || brain.waterReactionTicks >= 0;
     }
