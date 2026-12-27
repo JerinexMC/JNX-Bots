@@ -33,11 +33,18 @@ public final class BotTeamCommands {
                     .executes(ctx -> {
                         String member = safe(StringArgumentType.getString(ctx, "member"));
                         String team = safe(StringArgumentType.getString(ctx, "team"));
+                        run(ctx.getSource(), "team modify " + team + " friendlyFire false", "Disabled friendly fire for " + team + ".");
                         return run(ctx.getSource(), "team join " + team + " " + member, "Added " + member + " to " + team + ".");
                     }))))
             .then(literal("kick").then(argument("member", StringArgumentType.word())
                 .suggests((ctx, b) -> { suggestMembers(ctx.getSource(), b); return b.buildFuture(); })
-                .executes(ctx -> run(ctx.getSource(), "team leave " + safe(StringArgumentType.getString(ctx, "member")), "Removed member from their team."))))
+                .then(argument("team", StringArgumentType.word())
+                    .suggests((ctx, b) -> { ctx.getSource().getServer().getScoreboard().getTeamNames().forEach(b::suggest); return b.buildFuture(); })
+                    .executes(ctx -> {
+                        String member = safe(StringArgumentType.getString(ctx, "member"));
+                        String teamName = safe(StringArgumentType.getString(ctx, "team"));
+                        return run(ctx.getSource(), "team leave " + member, "Removed " + member + " from team " + teamName + ".");
+                    }))))
             .then(literal("join-near").then(argument("radius", DoubleArgumentType.doubleArg(0.0, 256.0))
                 .then(argument("team", StringArgumentType.word())
                     .suggests((ctx, b) -> { ctx.getSource().getServer().getScoreboard().getTeamNames().forEach(b::suggest); return b.buildFuture(); })
@@ -45,6 +52,7 @@ public final class BotTeamCommands {
                         ServerCommandSource source = ctx.getSource();
                         double radius = DoubleArgumentType.getDouble(ctx, "radius");
                         String team = safe(StringArgumentType.getString(ctx, "team"));
+                        run(source, "team modify " + team + " friendlyFire false", "Disabled friendly fire for " + team + ".");
                         int joined = 0;
                         for (ServerPlayerEntity player : source.getServer().getPlayerManager().getPlayerList()) {
                             if (player.squaredDistanceTo(source.getPosition()) <= radius * radius) {
