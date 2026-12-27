@@ -1760,8 +1760,10 @@ public final class BotAiController {
     }
 
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
-        if (state.windHealPhase > 0 && isCobwebbed(bot)) {
-            finishWindchargeHeal(bot, state);
+        // Never start or continue wind-charge healing while webbed; the regular
+        // food routine later in this tick remains free to handle normal eating.
+        if (isCobwebbed(bot)) {
+            if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
             return false;
         }
         if (state.windHealPhase == 0) {
