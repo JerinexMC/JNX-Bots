@@ -323,7 +323,8 @@ public final class BotAiController {
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
             if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
-            if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+            if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()),
+                serverTick, needsFoodBeforeMining && hasFoodInInventory(bot))) continue;
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
                 equipBestArmor(bot);
