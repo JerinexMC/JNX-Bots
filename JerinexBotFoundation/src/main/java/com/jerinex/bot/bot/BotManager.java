@@ -149,10 +149,14 @@ public final class BotManager {
             String key = entry.getKey();
             ServerPlayerEntity registered = entry.getValue();
             ServerPlayerEntity online = server.getPlayerManager().getPlayer(registered.getName().getString());
-            if (online != registered || !registered.isAlive()) {
+            if (online != registered) {
                 BOTS.remove(key, registered);
                 DIFFICULTIES.remove(key);
                 SKIN_ATTEMPTED.remove(key);
+                BotAiController.removeState(registered.getName().getString());
+            } else if (!registered.isAlive()) {
+                // Keep the identity registered while HeroBot handles its death/respawn cycle.
+                // The AI state is discarded so the revived player can be initialized cleanly.
                 BotAiController.removeState(registered.getName().getString());
             }
         }
