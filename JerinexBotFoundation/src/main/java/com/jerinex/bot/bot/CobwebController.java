@@ -499,7 +499,8 @@ public final class CobwebController {
             return false;
         }
 
-        if (!brain.helmetBroken || brain.waterPos != null || tick - brain.lastWebBubbleTick < 40
+        if (!brain.helmetBroken || brain.waterPos != null || bot.isUsingItem()
+            || tick - brain.lastWebBubbleTick < 40
             || bot.getHealth() > 10.0f || countNearbyPlayers(bot, 5.0) < 2
             || findPhysicalCobweb(bot) != null || findItem(bot, Items.COBWEB, 2) < 0
             || findFoodSlot(bot) < 0 || findItem(bot, Items.WATER_BUCKET, 1) < 0) return false;
