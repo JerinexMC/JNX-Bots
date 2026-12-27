@@ -25,6 +25,7 @@ public final class MaceController {
         int phase;
         long startedAt;
         long actionAt;
+        boolean started;
         boolean windChargeUsed;
         UUID target;
     }
@@ -48,6 +49,18 @@ public final class MaceController {
 
         if (combo != null) {
             if (combo.phase == 1) {
+                if (!combo.started) {
+                    if (tick < combo.actionAt) return true;
+                    faceDown(bot);
+                    if (bot.isOnGround()) bot.jump();
+                    equip(bot, Items.WIND_CHARGE, server);
+                    var windChargeResult = bot.interactionManager.interactItem(
+                        bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+                    combo.windChargeUsed = windChargeResult.isAccepted();
+                    combo.started = true;
+                    combo.startedAt = tick;
+                    return true;
+                }
                 if (tick == combo.startedAt + 1) equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
                 Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                 LivingEntity target = entity instanceof LivingEntity living && living.isAlive() ? living : null;
@@ -113,14 +126,16 @@ public final class MaceController {
         next.startedAt = tick;
         next.target = target.getUuid();
         next.windChargeUsed = false;
+        long reactionDelay = countNearbyPlayers(bot) >= 2 ? 10L + java.util.concurrent.ThreadLocalRandom.current().nextInt(31) : 0L;
+        next.actionAt = tick + reactionDelay;
         COMBOS.put(id, next);
-
-        faceDown(bot);
-        if (bot.isOnGround()) bot.jump();
-        equip(bot, Items.WIND_CHARGE, server);
-        var windChargeResult = bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
-        next.windChargeUsed = windChargeResult.isAccepted();
         return true;
+    }
+
+    private static int countNearbyPlayers(ServerPlayerEntity bot) {
+        return (int) bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player.isAlive() && bot.squaredDistanceTo(player) <= 64.0)
+            .count();
     }
 
     private static LivingEntity chooseTarget(ServerPlayerEntity bot, LivingEntity preferred) {
