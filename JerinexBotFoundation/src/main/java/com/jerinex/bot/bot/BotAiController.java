@@ -1860,7 +1860,7 @@ public final class BotAiController {
                 return true;
             }
             int foodSlot = -1;
-            for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
                 ItemStack stack = bot.getInventory().getStack(slot);
                 if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
                     foodSlot = slot;
@@ -2094,7 +2094,7 @@ public final class BotAiController {
     private static boolean startAutoEatUse(ServerPlayerEntity bot, State state) {
         var inventory = bot.getInventory();
         int foodSlot = -1;
-        for (int slot = 0; slot < inventory.size(); slot++) {
+        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
             ItemStack stack = inventory.getStack(slot);
             if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
                 foodSlot = slot;
