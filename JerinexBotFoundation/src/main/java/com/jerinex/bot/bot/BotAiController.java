@@ -1501,7 +1501,7 @@ public final class BotAiController {
     }
 
     private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
-        double shieldMoveMultiplier = state.botShielding && bot.isUsingItem()
+        double shieldMoveMultiplier = bot.isUsingItem()
             && bot.getActiveItem().isOf(Items.SHIELD) ? 0.2 : 1.0;
         if (shieldMoveMultiplier < 1.0) {
             Vec3d velocity = bot.getVelocity();
