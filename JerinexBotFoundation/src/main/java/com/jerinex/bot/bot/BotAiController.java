@@ -290,6 +290,7 @@ public final class BotAiController {
             for (ServerPlayerEntity bot : BotManager.all()) {
                 if (bot == null) continue;
                 String botId = key(bot.getName().getString());
+                CobwebController.cancelTemporaryActions(bot);
                 State activeState = STATES.get(botId);
                 if (activeState != null && activeState.windHealPhase > 0) {
                     finishWindchargeHeal(bot, activeState);
@@ -2537,6 +2538,7 @@ public final class BotAiController {
 
     private static void stop(ServerPlayerEntity bot) {
         if (bot == null) return;
+        CobwebController.cancelDefensiveMining(bot);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
