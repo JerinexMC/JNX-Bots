@@ -1547,7 +1547,7 @@ public final class BotAiController {
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
             bot.setVelocity(desired.x * shieldMoveMultiplier, bot.getVelocity().y, desired.z * shieldMoveMultiplier);
-            bot.setSprinting(bot.isOnGround());
+            bot.setSprinting(shieldMoveMultiplier >= 1.0 && bot.isOnGround());
             return;
         }
         if ((difficulty.equals("medium") || difficulty.equals("hard")) && bot.getHealth() <= 8.0f
@@ -1723,10 +1723,10 @@ public final class BotAiController {
                 int sign = state.movementMode == 5 ? -1 : 1;
                 horizontal = horizontal.add(side.multiply(sign * 0.19));
             }
-            bot.setSprinting(true);
+            bot.setSprinting(shieldMoveMultiplier >= 1.0);
         } else if (approaching || closeCommit) {
             horizontal = toward.multiply(bot.isOnGround() ? (closeCommit ? 0.30 : 0.28) : 0.25);
-            bot.setSprinting(true);
+            bot.setSprinting(shieldMoveMultiplier >= 1.0);
         } else {
             bot.setSprinting(false);
         }
@@ -1762,7 +1762,7 @@ public final class BotAiController {
                 Vec3d awayFromTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
                 if (awayFromTarget.lengthSquared() > 0.0001) awayFromTarget = awayFromTarget.normalize();
                 horizontal = awayFromTarget.multiply(distance < desiredGap - 0.30 ? 0.22 : 0.12);
-                bot.setSprinting(true);
+                bot.setSprinting(shieldMoveMultiplier >= 1.0);
             } else if (distance <= desiredGap + 0.10 && horizontal.dotProduct(toward) > 0.0) {
                 horizontal = Vec3d.ZERO;
             }
