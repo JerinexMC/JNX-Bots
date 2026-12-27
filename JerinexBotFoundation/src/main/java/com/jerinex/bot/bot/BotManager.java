@@ -15,6 +15,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BotManager {
     private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
     private static final Map<String, String> DIFFICULTIES = new ConcurrentHashMap<>();
+    private static final java.util.Set<String> SKIN_ATTEMPTED = ConcurrentHashMap.newKeySet();
     private record PendingSpawn(String name, int ticksRemaining) {}
     private static final Map<String, PendingSpawn> PENDING = new ConcurrentHashMap<>();
     private static final int SPAWN_REGISTRATION_TIMEOUT_TICKS = 200;
@@ -110,6 +111,7 @@ public final class BotManager {
         String key = normalize(name);
         PENDING.remove(key);
         BOTS.put(key, player);
+        applySkin(player, server);
         return player;
     }
 
@@ -142,6 +144,18 @@ public final class BotManager {
 
     /** Register HeroBot players once they appear in the server player manager. */
     public static void tick(MinecraftServer server) {
+        // Remove stale registry entries when HeroBot/player management has removed the fake player.
+        for (Map.Entry<String, ServerPlayerEntity> entry : java.util.List.copyOf(BOTS.entrySet())) {
+            String key = entry.getKey();
+            ServerPlayerEntity registered = entry.getValue();
+            ServerPlayerEntity online = server.getPlayerManager().getPlayer(registered.getName().getString());
+            if (online != registered || !registered.isAlive()) {
+                BOTS.remove(key, registered);
+                DIFFICULTIES.remove(key);
+                SKIN_ATTEMPTED.remove(key);
+                BotAiController.removeState(registered.getName().getString());
+            }
+        }
         for (Map.Entry<String, PendingSpawn> entry : java.util.List.copyOf(PENDING.entrySet())) {
             String key = entry.getKey();
             PendingSpawn pending = entry.getValue();
@@ -149,6 +163,7 @@ public final class BotManager {
             if (player != null && player.isAlive()) {
                 BOTS.put(key, player);
                 DIFFICULTIES.putIfAbsent(key, "default");
+                applySkin(player, server);
                 PENDING.remove(key);
                 continue;
             }
@@ -162,6 +177,21 @@ public final class BotManager {
         }
     }
 
+    private static void applySkin(ServerPlayerEntity bot, MinecraftServer server) {
+        String name = bot.getName().getString();
+        String key = normalize(name);
+        if (!SKIN_ATTEMPTED.add(key)) return;
+        try {
+            server.getCommandManager().getDispatcher().execute(
+                "skin set mojang " + name + " " + name,
+                server.getCommandSource()
+            );
+        } catch (Exception exception) {
+            // Skin provider/plugin may not be ready on the same tick as player registration.
+            SKIN_ATTEMPTED.remove(key);
+        }
+    }
+
     public static void removeAll() {
         for (String name : java.util.List.copyOf(BOTS.keySet())) {
             try {
@@ -172,6 +202,7 @@ public final class BotManager {
         }
         BOTS.clear();
         DIFFICULTIES.clear();
+        SKIN_ATTEMPTED.clear();
     }
 
     private static String normalize(String name) {
