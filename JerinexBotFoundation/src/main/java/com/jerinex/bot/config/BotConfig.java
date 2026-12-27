@@ -20,6 +20,7 @@ public final class BotConfig {
     public boolean swordAutoAttackEnabled = true;
     public boolean targetBots = true;
     public boolean autoArmorEnabled = true;
+    public boolean autoPotsEnabled = true;
     public boolean revengeEnabled = true;
     public boolean shieldingEnabled = true;
     public boolean firstEncounterShielding = true;
@@ -210,6 +211,7 @@ public final class BotConfig {
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = enabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = enabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled = enabled;
+            case "auto-pots" -> INSTANCE.autoPotsEnabled = enabled;
             case "revenge" -> INSTANCE.revengeEnabled = enabled;
             case "shielding" -> INSTANCE.shieldingEnabled = enabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding = enabled;
@@ -248,6 +250,7 @@ public final class BotConfig {
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled = !INSTANCE.swordAutoTargetEnabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled = !INSTANCE.swordAutoAttackEnabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled = !INSTANCE.autoArmorEnabled;
+            case "auto-pots" -> INSTANCE.autoPotsEnabled = !INSTANCE.autoPotsEnabled;
             case "revenge" -> INSTANCE.revengeEnabled = !INSTANCE.revengeEnabled;
             case "shielding" -> INSTANCE.shieldingEnabled = !INSTANCE.shieldingEnabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding = !INSTANCE.firstEncounterShielding;
@@ -287,6 +290,7 @@ public final class BotConfig {
             case "sword-auto-target" -> INSTANCE.swordAutoTargetEnabled;
             case "sword-auto-attack" -> INSTANCE.swordAutoAttackEnabled;
             case "auto-armor" -> INSTANCE.autoArmorEnabled;
+            case "auto-pots" -> INSTANCE.autoPotsEnabled;
             case "revenge" -> INSTANCE.revengeEnabled;
             case "shielding" -> INSTANCE.shieldingEnabled;
             case "first-encounter-shielding" -> INSTANCE.firstEncounterShielding;
