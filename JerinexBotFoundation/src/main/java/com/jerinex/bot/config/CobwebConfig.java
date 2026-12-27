@@ -55,26 +55,35 @@ public final class CobwebConfig {
         int value = Math.max(0, Math.min(100, chance));
         Profile p = forDifficulty(difficulty);
         if ("hitweb".equals(setting)) p.hitwebChance = value;
-        else if ("stunweb".equals(setting) && (value == 10 || value == 35 || value == 50 || value == 75 || value == 85 || value == 100)) p.stunWebChance = value;
+        else if ("stunweb".equals(setting) && (value == 10 || value == 35 || value == 50 || value == 68 || value == 75 || value == 85 || value == 100)) p.stunWebChance = value;
         save();
     }
 
     public static synchronized void load() {
         try {
+            boolean hasSavedMediumProfile = false;
             if (Files.exists(FILE)) {
                 Map<String, Profile> loaded = GSON.fromJson(Files.readString(FILE),
                     new com.google.gson.reflect.TypeToken<Map<String, Profile>>() {}.getType());
-                if (loaded != null) PROFILES.putAll(loaded);
+                if (loaded != null) {
+                    Profile savedMedium = loaded.get("medium");
+                    hasSavedMediumProfile = savedMedium != null;
+                    if (savedMedium != null && savedMedium.hitwebChance == 75 && savedMedium.stunWebChance == 85) {
+                        savedMedium.hitwebChance = 60;
+                        savedMedium.stunWebChance = 68;
+                    }
+                    PROFILES.putAll(loaded);
+                }
             }
             for (String difficulty : new String[]{"easy", "medium", "hard"}) {
                 Profile p = forDifficulty(difficulty);
-                if (difficulty.equals("medium")) {
+                if (difficulty.equals("medium") && !hasSavedMediumProfile) {
                     p.hitwebChance = 60; // 20% less than the normal 75% hitweb chance.
                     p.stunWebChance = 68; // 20% less than the normal 85% stunweb chance.
                 }
                 p.hitwebChance = Math.max(0, Math.min(100, p.hitwebChance));
                 if (!(p.stunWebChance == 10 || p.stunWebChance == 35 || p.stunWebChance == 50
-                    || p.stunWebChance == 75 || p.stunWebChance == 85 || p.stunWebChance == 100)) p.stunWebChance = 85;
+                    || p.stunWebChance == 68 || p.stunWebChance == 75 || p.stunWebChance == 85 || p.stunWebChance == 100)) p.stunWebChance = 85;
             }
             save();
         } catch (Exception e) {
