@@ -1534,6 +1534,35 @@ public final class BotAiController {
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()));
         boolean suppressStrafe = distance >= 3.0 && hasFoodInInventory(target)
             && (target.getHealth() <= 8.0f || targetHoldingFood);
+        // A head-webbed opponent is a committed close-pressure target. Do not let
+        // crouch-hit, backaway, juke, or reposition states leave the bot parked at range.
+        boolean targetHeadWebbed = target instanceof PlayerEntity
+            && target.getEntityWorld().getBlockState(target.getBlockPos().up()).isOf(Blocks.COBWEB);
+        if (targetHeadWebbed && distance > 2.7) {
+            state.movementMode = 0;
+            state.movementTicks = 0;
+            state.jukeStep = 0;
+            state.baitTicks = 0;
+            state.baitSpinTicks = 0;
+            state.positioningForBackstab = false;
+            state.positioningForSideHit = false;
+            state.repositionSequence = false;
+            state.disengageUntil = 0;
+            state.neutralStrafeTicks = 0;
+            state.sneakNextAttack = false;
+            bot.setSneaking(false);
+            Vec3d closePressure = new Vec3d(target.getX() - bot.getX(), 0.0,
+                target.getZ() - bot.getZ());
+            if (closePressure.lengthSquared() > 0.0001) {
+                closePressure = closePressure.normalize().multiply(0.26);
+            }
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setVelocity(closePressure.x * shieldMoveMultiplier, bot.getVelocity().y,
+                closePressure.z * shieldMoveMultiplier);
+            bot.setSprinting(shieldMoveMultiplier >= 1.0 && bot.isOnGround());
+            return;
+        }
         if (state.armorDisadvantageMode) {
             state.positioningForBackstab = false;
             state.positioningForSideHit = false;
