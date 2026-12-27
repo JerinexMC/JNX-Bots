@@ -257,12 +257,12 @@ public final class CobwebController {
     }
 
     /** Run emergency water escape independently of cobweb placement and kit checks. */
-    public static boolean tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick) {
+    public static boolean tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick, boolean needsToEat) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
         if (handleWebBubble(bot, difficulty, tick, brain)) return true;
-        // Never let the periodic water fallback cancel a normal food-use action.
-        if (bot.isUsingItem() && isFood(bot.getActiveItem())) return false;
+        // Let the normal food controller finish a needed meal before starting water escape.
+        if (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem()))) return false;
         handleWateringAway(bot, null, difficulty, tick, brain);
         return brain.waterPos != null || brain.webBubbleActive || brain.waterReactionTicks >= 0;
     }
