@@ -183,7 +183,7 @@ public final class BotKitManager {
                 if(e.getKey().equals("potion_contents")) c.add("minecraft:potion_contents",GSON.toJsonTree(e.getValue()));
                 else {
                     JsonObject levels=new JsonObject();
-                    for(var en:((Map<String,Integer>)e.getValue()).entrySet()) levels.addProperty("minecraft:"+en.getKey(),en.getValue());
+                    for(var en:components.entrySet()) levels.addProperty("minecraft:"+en.getKey(),((Number)en.getValue()).intValue());
                     JsonObject enchantments=new JsonObject();
                     enchantments.add("levels",levels);
                     c.add("minecraft:enchantments",enchantments);
