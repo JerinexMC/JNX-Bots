@@ -56,7 +56,6 @@ public final class IncomingWindchargeController {
         if (!(owner instanceof PlayerEntity opponent) || !opponent.isAlive()
             || opponent.getHealth() > 8.0f) return;
 
-        currentTick++;
         for (ServerPlayerEntity bot : BotManager.all()) {
             if (bot == null || !bot.isAlive()
                 || bot.getEntityWorld() != projectile.getEntityWorld()
@@ -163,9 +162,6 @@ public final class IncomingWindchargeController {
             if (velocity.lengthSquared() > 1.0E-5) {
                 away = new Vec3d(-velocity.z, 0.0, velocity.x);
                 if (RANDOM.nextBoolean()) away = away.multiply(-1.0);
-            } else if (brain.opponent != null
-                && bot.getEntityWorld().getPlayerByUuid(brain.opponent) instanceof PlayerEntity opponent) {
-                away = new Vec3d(bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
             } else {
                 away = new Vec3d(RANDOM.nextBoolean() ? 1.0 : -1.0, 0.0,
                     RANDOM.nextBoolean() ? 1.0 : -1.0);
