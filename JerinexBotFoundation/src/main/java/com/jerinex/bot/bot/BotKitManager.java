@@ -4,6 +4,8 @@ import com.google.gson.*;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.nbt.NbtElement;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.NbtCompound;
+import net.minecraft.nbt.StringNbtReader;
 import net.minecraft.item.ItemStack;
 import net.minecraft.registry.RegistryOps;
 import net.minecraft.server.MinecraftServer;
@@ -15,7 +17,7 @@ import java.util.*;
 public final class BotKitManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("jerinexbot-kits.json");
-    private static final Map<String, JsonArray> CUSTOM_KITS = new TreeMap<>();
+    private static final Map<String, JsonElement> CUSTOM_KITS = new TreeMap<>();
     private static final Set<String> BUILT_INS = Set.of("sword", "money_smp", "diamond_smp", "netherite_smp");
     private static boolean loaded;
     private BotKitManager() {}
@@ -24,11 +26,21 @@ public final class BotKitManager {
         if (name == null || name.isBlank() || source == null || server == null || isBuiltIn(name)) return false;
         try {
             RegistryOps<NbtElement> ops = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
-            JsonArray encoded = new JsonArray();
+            JsonObject encoded = new JsonObject();
             var inventory = source.getInventory();
             for (int slot = 0; slot < inventory.size(); slot++) {
-                NbtElement data = ItemStack.CODEC.encodeStart(ops, inventory.getStack(slot).copy()).getOrThrow();
-                encoded.add(NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, data));
+                ItemStack stack = inventory.getStack(slot);
+                String snbt;
+                if (stack.isEmpty()) {
+                    NbtCompound empty = new NbtCompound();
+                    empty.putString("id", "minecraft:air");
+                    empty.putInt("count", 0);
+                    snbt = empty.toString();
+                } else {
+                    NbtElement data = ItemStack.CODEC.encodeStart(ops, stack.copy()).getOrThrow();
+                    snbt = data.toString();
+                }
+                encoded.addProperty(Integer.toString(slot), snbt);
             }
             ensureLoaded();
             CUSTOM_KITS.put(normalize(name), encoded);
@@ -44,11 +56,25 @@ public final class BotKitManager {
         if (recipient == null || server == null || kitName == null) return false;
         try {
             RegistryOps<NbtElement> ops = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
-            JsonArray encoded = isBuiltIn(kitName) ? buildPreset(normalize(kitName), ops) : custom(normalize(kitName));
-            if (encoded == null || encoded.size() != recipient.getInventory().size()) return false;
-            List<ItemStack> decoded = new ArrayList<>(encoded.size());
-            for (JsonElement element : encoded)
-                decoded.add(ItemStack.CODEC.parse(ops, JsonOps.INSTANCE.convertTo(NbtOps.INSTANCE, element)).getOrThrow().copy());
+            JsonElement encoded = isBuiltIn(kitName) ? buildPreset(normalize(kitName), ops) : custom(normalize(kitName));
+            if (encoded == null) return false;
+            List<ItemStack> decoded = new ArrayList<>(recipient.getInventory().size());
+            for (int slot = 0; slot < recipient.getInventory().size(); slot++) {
+                JsonElement element = encoded.isJsonObject()
+                    ? encoded.getAsJsonObject().get(Integer.toString(slot))
+                    : (encoded.isJsonArray() && slot < encoded.getAsJsonArray().size()
+                        ? encoded.getAsJsonArray().get(slot) : null);
+                if (element == null || element.isJsonNull()) {
+                    decoded.add(ItemStack.EMPTY);
+                } else if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                    String snbt = element.getAsString();
+                    NbtElement data = StringNbtReader.parse(snbt);
+                    decoded.add(ItemStack.CODEC.parse(ops, data).getOrThrow().copy());
+                } else {
+                    NbtElement data = JsonOps.INSTANCE.convertTo(NbtOps.INSTANCE, element);
+                    decoded.add(ItemStack.CODEC.parse(ops, data).getOrThrow().copy());
+                }
+            }
             var inventory = recipient.getInventory();
             for (int slot = 0; slot < inventory.size(); slot++) inventory.setStack(slot, decoded.get(slot));
             inventory.markDirty();
@@ -62,7 +88,7 @@ public final class BotKitManager {
         }
     }
 
-    private static JsonArray custom(String key) { ensureLoaded(); return CUSTOM_KITS.get(key); }
+    private static JsonElement custom(String key) { ensureLoaded(); return CUSTOM_KITS.get(key); }
     public static synchronized boolean exists(String name) { return name != null && (isBuiltIn(name) || custom(normalize(name)) != null); }
 
     private static JsonArray buildPreset(String name, RegistryOps<NbtElement> ops) {
@@ -180,7 +206,7 @@ public final class BotKitManager {
             if(!Files.exists(FILE))return;
             JsonObject root=JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
             for(Map.Entry<String,JsonElement> e:root.entrySet())
-                if(e.getValue().isJsonArray()&&!isBuiltIn(e.getKey())) CUSTOM_KITS.put(normalize(e.getKey()),e.getValue().getAsJsonArray());
+                if((e.getValue().isJsonArray() || e.getValue().isJsonObject())&&!isBuiltIn(e.getKey())) CUSTOM_KITS.put(normalize(e.getKey()),e.getValue());
         } catch(Exception e){System.err.println("[JerinexBot] Could not load kits: "+e.getMessage());}
     }
     private static boolean save() {
