@@ -29,7 +29,7 @@ public final class JerinexBot implements ModInitializer {
                 BotCommands.register(dispatcher)
         );
 
-        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity,source,baseDamage,damageTaken,blocked)->{if(entity instanceof ServerPlayerEntity bot&&BotManager.get(bot.getName().getString())!=null&&source.getAttacker() instanceof LivingEntity attacker)BotAiController.recordDamage(bot,attacker);});
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity,source,baseDamage,damageTaken,blocked)->{if(entity instanceof ServerPlayerEntity bot&&BotManager.get(bot.getName().getString())!=null&&source.getAttacker() instanceof LivingEntity attacker)BotAiController.recordDamage(bot,attacker,blocked);});
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             BotManager.tick(server);
