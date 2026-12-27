@@ -760,6 +760,8 @@ public final class BotAiController {
         boolean shieldEquipped = !offhand.isEmpty()
             && Registries.ITEM.getId(offhand.getItem()).getPath().equals("shield");
         boolean shieldCoolingDown = bot.getItemCooldownManager().isCoolingDown(Items.SHIELD);
+        boolean skipShieldOpening = state.skipOpeningShield && state.encounterActive
+            && serverTick - state.encounterTick < 20;
         String mainHandId = bot.getMainHandStack().isEmpty() ? "" : Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath();
         boolean holdingCombatWeapon = mainHandId.endsWith("_sword") || mainHandId.endsWith("_axe");
         boolean enemyShielding = target.isBlocking() || (target.isUsingItem()
@@ -843,7 +845,7 @@ public final class BotAiController {
         boolean fallingCritRelease = !bot.isOnGround() && bot.fallDistance > 0.0f;
         boolean postAttackShield = state.postAttackShieldTicks > 0;
         boolean shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon && !totemPreferred
-            && !shieldCoolingDown && !state.skipOpeningShield && !state.autoEating
+            && !shieldCoolingDown && !skipShieldOpening && !state.autoEating
             && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && !shieldDurationExpired && !enemyEating && !targetInCobweb && !comboPressure
             && !fallingCritRelease && distance <= 4.0;
@@ -1579,9 +1581,9 @@ public final class BotAiController {
             if (state.positioningForSideHit) {
                 Vec3d targetSide = new Vec3d(-targetForward.z, 0.0, targetForward.x);
                 desiredPoint = new Vec3d(target.getX(), 0.0, target.getZ())
-                    .add(targetSide.multiply(state.positioningSideSign * 0.85));
+                    .add(targetSide.multiply(state.positioningSideSign * 2.60));
             } else {
-                desiredPoint = new Vec3d(target.getX(), 0.0, target.getZ()).add(targetForward.multiply(-0.85));
+                desiredPoint = new Vec3d(target.getX(), 0.0, target.getZ()).add(targetForward.multiply(-2.60));
             }
             Vec3d desired = desiredPoint.subtract(new Vec3d(bot.getX(), 0.0, bot.getZ()));
             if (desired.lengthSquared() > 0.0001) toward = desired.normalize();
