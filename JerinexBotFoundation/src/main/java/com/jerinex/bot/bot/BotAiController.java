@@ -172,6 +172,10 @@ public final class BotAiController {
         boolean backstabPositioned;
         int backstabHits;
         int backstabStopAfterHits;
+        boolean armorDisadvantageMode;
+        int armorEatHitThreshold = 1 + RANDOM.nextInt(3);
+        int armorEatHitBaseline;
+        long nextArmorEatTick;
         long nextAutoPotionTick;
         int axeBreakReadyTicks;
         int shieldBreakPlan = -1; // Hard: 0 axe, 1 wait, 2 flank, 3 pressure.
@@ -1225,6 +1229,7 @@ public final class BotAiController {
     }
 
     private static void updateEncounter(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        state.armorDisadvantageMode = isMissingArmor(bot) && !isMissingArmor(target);
         while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
             state.hitsTaken.removeFirst();
         }
@@ -1436,6 +1441,22 @@ public final class BotAiController {
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()));
         boolean suppressStrafe = distance >= 3.0 && hasFoodInInventory(target)
             && (target.getHealth() <= 8.0f || targetHoldingFood);
+        if (state.armorDisadvantageMode) {
+            state.positioningForBackstab = false;
+            state.positioningForSideHit = false;
+            state.backstabPositioned = false;
+            state.repositionSequence = false;
+            state.movementMode = 1;
+            state.movementTicks = 0;
+            Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+            if (away.lengthSquared() > 0.0001) away = away.normalize();
+            Vec3d retreat = distance < 4.5 ? away.multiply(0.24) : Vec3d.ZERO;
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setVelocity(retreat.x, bot.getVelocity().y, retreat.z);
+            bot.setSprinting(bot.isOnGround());
+            return;
+        }
         if (suppressStrafe) {
             state.neutralStrafeTicks = 0;
             if (state.movementMode == 2 || state.movementMode == 3) {
@@ -1791,12 +1812,12 @@ public final class BotAiController {
         return true;
     }
 
-    private static boolean isMissingArmor(ServerPlayerEntity bot) {
+    private static boolean isMissingArmor(LivingEntity entity) {
         for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
             net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
             net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
         }) {
-            if (bot.getEquippedStack(slot).isEmpty()) return true;
+            if (entity.getEquippedStack(slot).isEmpty()) return true;
         }
         return false;
     }
@@ -1808,9 +1829,17 @@ public final class BotAiController {
         boolean eatAtDistance = distance >= 6.0;
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
-        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat)
+        boolean armorDisadvantageEat = state.armorDisadvantageMode
+            && bot.getHealth() <= 16.0f && serverTick >= state.nextArmorEatTick
+            && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold;
+        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat || armorDisadvantageEat)
             && bot.getHungerManager().getFoodLevel() < 20;
         if (bot.isUsingItem() && !active.isEmpty() && isFoodItem(Registries.ITEM.getId(active.getItem()).getPath())) {
+            if (state.armorDisadvantageMode) {
+                state.armorEatHitBaseline = state.hitsTaken.size();
+                state.armorEatHitThreshold = 1 + RANDOM.nextInt(3);
+                state.nextArmorEatTick = serverTick + 20;
+            }
             state.autoEating = true;
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
             return;
