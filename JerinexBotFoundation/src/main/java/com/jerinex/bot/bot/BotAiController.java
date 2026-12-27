@@ -582,8 +582,18 @@ public final class BotAiController {
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
+            boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
+            boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
+                && (bot.getHealth() <= 10.0f || distance >= 6.0
+                    || (target.isUsingItem() && !target.getActiveItem().isEmpty()
+                        && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
+                    || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
+                        && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
+            if (crowdedOpponents && foodPriority && !state.autoEating
+                && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             updateAutoEat(bot, state, target, distance);
-            if (CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+            if ((!crowdedOpponents || !foodPriority || state.autoEating)
+                && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
@@ -1625,11 +1635,7 @@ public final class BotAiController {
         toward = toward.normalize();
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
         if (state.autoEating && bot.isUsingItem()) {
-            Vec3d retreat = toward.multiply(-0.18);
-            bot.setSprinting(true);
-            bot.setVelocity(retreat.x, bot.getVelocity().y, retreat.z);
-            bot.forwardSpeed = 0.0f;
-            bot.sidewaysSpeed = 0.0f;
+            moveBackwardWhileEating(bot, target);
             return;
         }
         boolean allowClosePressure = state.hitSelect || state.critChainActive || state.critJumpPending
