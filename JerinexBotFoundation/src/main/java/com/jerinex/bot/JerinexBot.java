@@ -1,6 +1,8 @@
 package com.jerinex.bot;
 
 import com.jerinex.bot.bot.BotManager;
+import com.jerinex.bot.bot.MaceController;
+import net.minecraft.item.Items;
 import com.jerinex.bot.bot.BotAiController;
 import com.jerinex.bot.command.BotCommands;
 import com.jerinex.bot.config.BotConfig;
@@ -29,7 +31,17 @@ public final class JerinexBot implements ModInitializer {
                 BotCommands.register(dispatcher)
         );
 
-        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity,source,baseDamage,damageTaken,blocked)->{if(entity instanceof ServerPlayerEntity bot&&BotManager.get(bot.getName().getString())!=null&&source.getAttacker() instanceof LivingEntity attacker)BotAiController.recordDamage(bot,attacker,blocked);});
+        ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
+            if (source.getAttacker() instanceof LivingEntity attacker
+                && attacker.getMainHandStack().isOf(Items.MACE)) {
+                MaceController.recordAttack(attacker);
+            }
+            if (entity instanceof ServerPlayerEntity bot
+                && BotManager.get(bot.getName().getString()) != null
+                && source.getAttacker() instanceof LivingEntity attacker) {
+                BotAiController.recordDamage(bot, attacker, blocked);
+            }
+        });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             BotManager.tick(server);
