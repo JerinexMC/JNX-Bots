@@ -1,5 +1,6 @@
 package com.jerinex.bot.bot;
 
+import com.jerinex.bot.config.BotConfig;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.PlayerEntity;
@@ -51,7 +52,7 @@ public final class IncomingWindchargeController {
 
     /** Called only for a real server-side wind-charge entity spawn. */
     public static void onWindChargeLaunched(WindChargeEntity projectile) {
-        if (projectile == null || !projectile.isAlive()) return;
+        if (!BotConfig.get().combatEnabled || projectile == null || !projectile.isAlive()) return;
         Entity owner = projectile.getOwner();
         if (!(owner instanceof PlayerEntity opponent) || !opponent.isAlive()
             || opponent.getHealth() > 8.0f) return;
@@ -74,6 +75,18 @@ public final class IncomingWindchargeController {
             brain.lastThreatPosition = projectile.getPos();
             brain.lastThreatVelocity = projectile.getVelocity();
             bot.getCommandTags().add(ACTION_TAG);
+        }
+    }
+
+    /** Release any emergency ownership when the bot is removed, reset, or combat is disabled. */
+    public static void reset(ServerPlayerEntity bot) {
+        if (bot == null) return;
+        Brain brain = BRAINS.remove(bot.getUuid());
+        bot.getCommandTags().remove(ACTION_TAG);
+        if (brain != null) {
+            brain.state = EmergencyState.IDLE;
+            brain.projectile = null;
+            brain.opponent = null;
         }
     }
 
