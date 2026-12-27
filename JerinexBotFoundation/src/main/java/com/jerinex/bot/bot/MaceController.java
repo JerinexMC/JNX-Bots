@@ -1,0 +1,269 @@
+package com.jerinex.bot.bot;
+
+import com.jerinex.bot.config.BotConfig;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/** Tick-driven wind-charge mace combo controller. */
+public final class MaceController {
+    private static final Map<UUID, Long> COOLDOWNS = new HashMap<>();
+    private static final Map<UUID, Combo> COMBOS = new HashMap<>();
+
+    private static final class Combo {
+        int phase;
+        long startedAt;
+        long actionAt;
+        boolean windChargeUsed;
+        UUID target;
+    }
+
+    private MaceController() {}
+
+    public static void recordAttack(LivingEntity attacker) {
+        if (attacker == null || !attacker.getMainHandStack().isOf(Items.MACE)) return;
+        int seconds = BotConfig.get().maceCooldownSeconds;
+        if (seconds > 0) COOLDOWNS.put(attacker.getUuid(), System.currentTimeMillis() + seconds * 1000L);
+    }
+
+    public static boolean isOnCooldown(UUID attacker) {
+        return COOLDOWNS.getOrDefault(attacker, 0L) > System.currentTimeMillis();
+    }
+
+    public static boolean tick(ServerPlayerEntity bot, LivingEntity currentTarget, long tick, MinecraftServer server) {
+        if (bot == null || !bot.isAlive()) return false;
+        UUID id = bot.getUuid();
+        Combo combo = COMBOS.get(id);
+
+        if (combo != null) {
+            if (combo.phase == 1) {
+                if (tick == combo.startedAt + 1) equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                LivingEntity target = entity instanceof LivingEntity living && living.isAlive() ? living : null;
+                if (target != null && combo.windChargeUsed) {
+                    face(bot, target);
+                    moveForward(bot, target);
+                }
+                if (combo.windChargeUsed && target != null && !bot.isOnGround() && bot.fallDistance > 0.0f
+                    && bot.squaredDistanceTo(target) <= 9.0) {
+                    face(bot, target);
+                    if (isShielding(target)) {
+                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                        heroAttack(bot, target, server);
+                        combo.phase = 2;
+                        combo.actionAt = tick + 1;
+                    } else {
+                        equip(bot, Items.MACE, server);
+                        combo.phase = 2;
+                        combo.actionAt = tick + 1;
+                    }
+                }
+                if (bot.isOnGround() && tick > combo.startedAt + 2) finish(bot, server);
+                return true;
+            }
+            if (combo.phase == 2) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && target.isAlive() && !isOnCooldown(id)) {
+                        equip(bot, Items.MACE, server);
+                        face(bot, target);
+                        moveForward(bot, target);
+                        heroAttack(bot, target, server);
+                        // Lock the bot immediately after its mace attempt; the damage event also records real hits.
+                        recordAttack(bot);
+                    }
+                    combo.phase = 3;
+                }
+                return true;
+            }
+            if (combo.phase == 3) {
+                Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                if (combo.windChargeUsed && entity instanceof LivingEntity target && target.isAlive()) {
+                    face(bot, target);
+                    moveForward(bot, target);
+                }
+                if (bot.isOnGround()) {
+                    finish(bot, server);
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        if (currentTarget == null || !currentTarget.isAlive() || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)) return false;
+        LivingEntity target = chooseTarget(bot, currentTarget);
+        if (target == null || !isMaceOpportunity(target)) return false;
+
+        // No bluffing through cooldown: once a mace has been used, a new combo is forbidden.
+        if (isOnCooldown(id)) return false;
+
+        Combo next = new Combo();
+        next.phase = 1;
+        next.startedAt = tick;
+        next.target = target.getUuid();
+        next.windChargeUsed = false;
+        COMBOS.put(id, next);
+
+        faceDown(bot);
+        if (bot.isOnGround()) bot.jump();
+        equip(bot, Items.WIND_CHARGE, server);
+        var windChargeResult = bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+        next.windChargeUsed = windChargeResult.isAccepted();
+        return true;
+    }
+
+    private static LivingEntity chooseTarget(ServerPlayerEntity bot, LivingEntity preferred) {
+        var nearby = bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player.isAlive() && !bot.isTeammate(player)
+                && bot.squaredDistanceTo(player) <= 64.0)
+            .toList();
+        if (nearby.size() < 2) return preferred;
+        return nearby.stream().min((a, b) -> Double.compare(vulnerability(bot, a), vulnerability(bot, b)))
+            .map(player -> (LivingEntity) player).orElse(preferred);
+    }
+
+    private static double vulnerability(ServerPlayerEntity bot, PlayerEntity target) {
+        double score = target.getHealth() * 10.0 + Math.sqrt(bot.squaredDistanceTo(target));
+        if (isCobwebbed(target)) score -= 1000.0;
+        if (holdsGoldenApple(target)) score -= 100.0;
+        return score;
+    }
+
+    private static boolean isMaceOpportunity(LivingEntity target) {
+        return target.getHealth() <= 8.0f || holdsGoldenApple(target) || isCobwebbed(target);
+    }
+
+    private static boolean holdsGoldenApple(LivingEntity target) {
+        return target.getMainHandStack().isOf(Items.GOLDEN_APPLE)
+            || target.getMainHandStack().isOf(Items.ENCHANTED_GOLDEN_APPLE)
+            || target.getOffHandStack().isOf(Items.GOLDEN_APPLE)
+            || target.getOffHandStack().isOf(Items.ENCHANTED_GOLDEN_APPLE)
+            || (target.isUsingItem() && (target.getActiveItem().isOf(Items.GOLDEN_APPLE)
+                || target.getActiveItem().isOf(Items.ENCHANTED_GOLDEN_APPLE)));
+    }
+
+    private static boolean isCobwebbed(LivingEntity target) {
+        var world = target.getEntityWorld();
+        var feet = target.getBlockPos();
+        return world.getBlockState(feet).isOf(net.minecraft.block.Blocks.COBWEB)
+            || world.getBlockState(feet.up()).isOf(net.minecraft.block.Blocks.COBWEB)
+            || world.getBlockState(net.minecraft.util.math.BlockPos.ofFloored(target.getEyePos())).isOf(net.minecraft.block.Blocks.COBWEB);
+    }
+
+    private static boolean isShielding(LivingEntity target) {
+        return target.isBlocking() || (target.isUsingItem() && target.getActiveItem().isOf(Items.SHIELD));
+    }
+
+    private static boolean has(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        for (int i = 0; i < bot.getInventory().size(); i++) if (bot.getInventory().getStack(i).isOf(item)) return true;
+        return false;
+    }
+
+    private static void equip(ServerPlayerEntity bot, net.minecraft.item.Item... items) {
+        for (net.minecraft.item.Item item : items) {
+            for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+                if (!bot.getInventory().getStack(slot).isOf(item)) continue;
+                if (slot >= 9) {
+                    bot.getInventory().swapSlotWithHotbar(slot);
+                    slot = bot.getInventory().getSelectedSlot();
+                }
+                bot.getInventory().setSelectedSlot(slot);
+                return;
+            }
+        }
+    }
+
+    private static void equip(ServerPlayerEntity bot, MinecraftServer server, net.minecraft.item.Item... items) {
+        for (net.minecraft.item.Item item : items) {
+            boolean found = has(bot, item);
+            if (found) {
+                equip(bot, item, server);
+                return;
+            }
+        }
+    }
+
+    private static void equip(ServerPlayerEntity bot, net.minecraft.item.Item item, MinecraftServer server) {
+        int slot = -1;
+        for (int i = 0; i < bot.getInventory().size(); i++) if (bot.getInventory().getStack(i).isOf(item)) { slot = i; break; }
+        if (slot < 0) return;
+        if (slot >= 9) {
+            bot.getInventory().swapSlotWithHotbar(slot);
+            slot = bot.getInventory().getSelectedSlot();
+        }
+        try {
+            server.getCommandManager().getDispatcher().execute(
+                "player " + bot.getName().getString() + " hotbar " + (slot + 1), server.getCommandSource());
+        } catch (Exception ignored) {
+            bot.getInventory().setSelectedSlot(slot);
+        }
+        bot.getInventory().setSelectedSlot(slot);
+    }
+
+    private static void heroAttack(ServerPlayerEntity bot, LivingEntity target, MinecraftServer server) {
+        boolean executed = false;
+        try {
+            executed = server.getCommandManager().getDispatcher().execute(
+                "player " + bot.getName().getString() + " attack once", server.getCommandSource()) > 0;
+        } catch (Exception ignored) { }
+        if (!executed) {
+            bot.attack(target);
+            bot.swingHand(Hand.MAIN_HAND);
+        }
+    }
+
+    private static void moveForward(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d direction = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        direction = new Vec3d(direction.x, 0.0, direction.z);
+        if (direction.lengthSquared() < 1.0E-5) return;
+        direction = direction.normalize();
+        bot.setSprinting(true);
+        // Keep vertical launch/fall velocity intact while driving horizontally toward the opponent.
+        bot.setVelocity(direction.x * 0.42, bot.getVelocity().y, direction.z * 0.42);
+    }
+
+    private static void faceDown(ServerPlayerEntity bot) {
+        bot.setPitch(90.0f);
+        bot.setHeadYaw(bot.getYaw());
+    }
+
+    private static void face(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d from = bot.getEyePos(), to = target.getEyePos();
+        double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float)(-Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * 180.0 / Math.PI);
+        bot.setYaw(MathHelper.wrapDegrees(yaw));
+        bot.setHeadYaw(bot.getYaw());
+        bot.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+    }
+
+    private static void finish(ServerPlayerEntity bot, MinecraftServer server) {
+        equipBestSword(bot, server);
+        COMBOS.remove(bot.getUuid());
+    }
+
+    private static void equipBestSword(ServerPlayerEntity bot, MinecraftServer server) {
+        int bestSlot = -1, bestScore = -1;
+        for (int i = 0; i < bot.getInventory().size(); i++) {
+            var stack = bot.getInventory().getStack(i);
+            if (stack.isEmpty()) continue;
+            String path = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (!path.endsWith("_sword")) continue;
+            int score = (path.startsWith("netherite_") ? 6 : path.startsWith("diamond_") ? 5
+                : path.startsWith("iron_") ? 4 : path.startsWith("stone_") ? 3 : 1) * 1000;
+            if (score > bestScore) { bestScore = score; bestSlot = i; }
+        }
+        if (bestSlot >= 0) equip(bot, bot.getInventory().getStack(bestSlot).getItem(), server);
+    }
+}
