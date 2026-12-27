@@ -1744,6 +1744,10 @@ public final class BotAiController {
     }
 
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (state.windHealPhase > 0 && isCobwebbed(bot)) {
+            finishWindchargeHeal(bot, state);
+            return false;
+        }
         if (state.windHealPhase == 0) {
             if (bot.getHealth() > 8.0f || bot.getHealth() > target.getHealth() - 3.0f
                 || isCobwebbed(bot) || !hasFoodInInventory(bot)) return false;
