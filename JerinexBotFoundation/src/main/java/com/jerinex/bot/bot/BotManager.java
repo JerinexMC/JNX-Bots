@@ -95,6 +95,7 @@ public final class BotManager {
         com.jerinex.bot.bot.BotAiController.removeState(name);
         ServerPlayerEntity bot = BOTS.remove(normalize(name));
         if (bot == null) return null;
+        FAKE_TAB_LATENCIES.remove(bot.getUuid());
 
         try {
             ServerWorld world = (ServerWorld) bot.getEntityWorld();
@@ -158,6 +159,7 @@ public final class BotManager {
             ServerPlayerEntity online = server.getPlayerManager().getPlayer(registered.getName().getString());
             if (online != registered) {
                 BOTS.remove(key, registered);
+                FAKE_TAB_LATENCIES.remove(registered.getUuid());
                 DIFFICULTIES.remove(key);
                 SKIN_ATTEMPTED.remove(key);
                 BotAiController.removeState(registered.getName().getString());
@@ -214,12 +216,16 @@ public final class BotManager {
             .filter(player -> get(player.getName().getString()) == null)
             .toList();
 
+        java.util.List<ServerPlayerEntity> latencySources = realPlayers.stream()
+            .filter(player -> player.networkHandler.getLatency() > 0)
+            .toList();
+
         for (ServerPlayerEntity bot : BOTS.values()) {
             if (!bot.isAlive()) continue;
             int displayedLatency = 42;
-            if (!realPlayers.isEmpty()) {
-                ServerPlayerEntity sample = realPlayers.get(ThreadLocalRandom.current().nextInt(realPlayers.size()));
-                displayedLatency = Math.max(0, sample.networkHandler.getLatency());
+            if (!latencySources.isEmpty()) {
+                ServerPlayerEntity sample = latencySources.get(ThreadLocalRandom.current().nextInt(latencySources.size()));
+                displayedLatency = Math.max(1, sample.networkHandler.getLatency());
             }
             FAKE_TAB_LATENCIES.put(bot.getUuid(), displayedLatency);
             PlayerListS2CPacket packet = new PlayerListS2CPacket(PlayerListS2CPacket.Action.UPDATE_LATENCY, bot);
