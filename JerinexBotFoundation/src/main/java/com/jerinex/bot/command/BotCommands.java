@@ -140,8 +140,12 @@ public final class BotCommands {
                                         context.getSource().sendError(Text.literal("No online player named " + botName + " was found."));
                                         return 0;
                                     }
+                                    if (!BotKitManager.exists(kit)) {
+                                        context.getSource().sendError(Text.literal("Unknown kit '" + kit + "'. Available: " + String.join(", ", BotKitManager.names())));
+                                        return 0;
+                                    }
                                     if (!BotKitManager.give(kit, recipient, context.getSource().getServer())) {
-                                        context.getSource().sendError(Text.literal("Unknown kit '" + kit + "'."));
+                                        context.getSource().sendError(Text.literal("Kit '" + kit + "' exists but could not be decoded. Check server log."));
                                         return 0;
                                     }
                                     context.getSource().sendFeedback(() -> Text.literal("Gave kit '" + kit + "' to " + botName + "."), false);
