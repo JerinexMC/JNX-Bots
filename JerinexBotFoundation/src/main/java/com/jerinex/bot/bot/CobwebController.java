@@ -256,6 +256,13 @@ public final class CobwebController {
         return true;
     }
 
+    /** Run the emergency helmet-break web bubble before ordinary escape or mining. */
+    public static boolean tickWebBubble(ServerPlayerEntity bot, String difficulty, long tick) {
+        if (bot == null || !bot.isAlive()) return false;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        return handleWebBubble(bot, difficulty, tick, brain);
+    }
+
     /** Run emergency water escape independently of cobweb placement and kit checks. */
     public static boolean tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick, boolean needsToEat) {
         if (bot == null || !bot.isAlive()) return false;
@@ -406,6 +413,13 @@ public final class CobwebController {
     public static boolean tickDefensiveMining(ServerPlayerEntity bot, long tick, boolean needsToEat) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        if (brain.waterPos != null || brain.waterReactionTicks >= 0) {
+            if (brain.miningPos != null) {
+                boolean stillWeb = bot.getEntityWorld().getBlockState(brain.miningPos).isOf(Blocks.COBWEB);
+                stopDefensiveMining(bot, brain, stillWeb);
+            }
+            return false;
+        }
         World world = bot.getEntityWorld();
         boolean headWebbed = isWebbedHead(bot);
         net.minecraft.util.hit.HitResult ray = bot.raycast(4.5, 1.0f, false);
@@ -498,7 +512,7 @@ public final class CobwebController {
             brain.waterQuickAttemptDone = true;
             brain.waterReactionTicks = 0;
             brain.nextPeriodicWaterCheckTick = tick;
-            return false;
+            return true;
         }
 
         if (!brain.helmetBroken || hasHelmet || brain.waterPos != null || bot.isUsingItem()
