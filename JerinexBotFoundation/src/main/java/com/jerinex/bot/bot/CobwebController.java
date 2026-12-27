@@ -51,7 +51,8 @@ public final class CobwebController {
         long waterPlacedTick = -1;
         int waterSlot = -1;
         int waterPreviousSlot = -1;
-        long waterCooldownUntil;\n        long nextWebCheckTick;
+        long waterCooldownUntil;
+        long nextWebCheckTick;
         int pressurePlateReactionTicks = -1;
         int successfulHitsSinceHitweb;
         int nextHitWebAt = nextHitWebThreshold();
@@ -433,7 +434,9 @@ public final class CobwebController {
     }
 
     private static boolean isSafePlacement(World world, BlockPos pos) {
-        BlockState existing = world.getBlockState(pos);\n        if (!(existing.isAir() || existing.isOf(Blocks.SHORT_GRASS) || existing.isOf(Blocks.TALL_GRASS)\n            || existing.isOf(Blocks.FERN) || existing.isOf(Blocks.LARGE_FERN))) return false;
+        BlockState existing = world.getBlockState(pos);
+        if (!(existing.isAir() || existing.isOf(Blocks.SHORT_GRASS) || existing.isOf(Blocks.TALL_GRASS)
+            || existing.isOf(Blocks.FERN) || existing.isOf(Blocks.LARGE_FERN))) return false;
         if (!hasNearbySupport(world, pos)) return false;
         BlockState state = Blocks.COBWEB.getDefaultState();
         return state.canPlaceAt(world, pos);
