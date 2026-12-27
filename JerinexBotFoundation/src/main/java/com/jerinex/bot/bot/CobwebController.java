@@ -272,9 +272,16 @@ public final class CobwebController {
             brain.nextWebCheckTick = tick + 60;
             return;
         }
-        // Re-scan a trapped bot every 3 seconds. A completed water escape never
-        // re-arms until this interval has elapsed, even if the cobweb remains.
-        if (tick < brain.nextWebCheckTick || tick < brain.waterCooldownUntil) return;
+        // A team-fight escape is only triggered when at least two other players
+        // or bots are within five blocks of the trapped bot.
+        if (tick < brain.waterCooldownUntil) return;
+        if (tick < brain.nextWebCheckTick) return;
+        if (countNearbyPlayers(bot, 5.0) < 2) {
+            brain.waterReactionTicks = -1;
+            brain.nextWebCheckTick = tick + 5;
+            return;
+        }
+        // Successful water escapes are rate-limited to three seconds.
         brain.nextWebCheckTick = tick + 60;
         brain.waterReactionTicks = 1;
         if (target != null && "medium".equals(difficulty)) {
@@ -319,6 +326,14 @@ public final class CobwebController {
             inventory.setSelectedSlot(previous);
             brain.waterReactionTicks = -1;
         }
+    }
+
+    private static int countNearbyPlayers(ServerPlayerEntity bot, double radius) {
+        double radiusSquared = radius * radius;
+        return (int) bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player.isAlive()
+                && bot.squaredDistanceTo(player) <= radiusSquared)
+            .count();
     }
 
     private static BlockPos findWaterAir(World world, BlockPos webPos) {
