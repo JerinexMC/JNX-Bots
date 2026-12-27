@@ -3,6 +3,7 @@ package com.jerinex.bot.bot;
 import com.jerinex.bot.config.CobwebConfig;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.player.PlayerInventory;
@@ -10,11 +11,13 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
@@ -62,6 +65,22 @@ public final class CobwebController {
         int nextHitWebAt = nextHitWebThreshold();
         int hitsWhileWebbed;
         int waterHitThreshold = 3 + RANDOM.nextInt(3);
+        BlockPos miningPos;
+        long miningStartedTick = -1;
+        int miningSequence;
+        float miningPreviousYaw;
+        float miningPreviousPitch;
+        boolean miningWasHeadWebbed;
+        boolean helmetWasEquipped;
+        boolean helmetTrackingStarted;
+        boolean helmetBroken;
+        long lastWebBubbleTick = -1000;
+        boolean webBubbleActive;
+        int webBubbleFoodUsesRemaining;
+        boolean webBubbleFoodActive;
+        int webBubblePreviousSlot = -1;
+        int webBubbleSourceSlot = -1;
+        boolean webBubbleWasSwapped;
     }
 
     private record Pending(BlockPos pos, int hotbarSlot, int previousSlot, long placeAtTick) {}
@@ -229,10 +248,12 @@ public final class CobwebController {
     }
 
     /** Run emergency water escape independently of cobweb placement and kit checks. */
-    public static void tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick) {
-        if (bot == null || !bot.isAlive()) return;
+    public static boolean tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick) {
+        if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        if (handleWebBubble(bot, tick, brain)) return true;
         handleWateringAway(bot, null, difficulty, tick, brain);
+        return brain.waterPos != null || brain.webBubbleActive || brain.waterReactionTicks >= 0;
     }
 
     private static void handleWateringAway(ServerPlayerEntity bot, LivingEntity target, String difficulty,
@@ -370,6 +391,210 @@ public final class CobwebController {
         }
     }
 
+    /** Defensive mining: start a real server-side block-breaking action and always cancel it safely. */
+    public static boolean tickDefensiveMining(ServerPlayerEntity bot, long tick, boolean needsToEat) {
+        if (bot == null || !bot.isAlive()) return false;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        World world = bot.getEntityWorld();
+        boolean headWebbed = isWebbedHead(bot);
+        net.minecraft.util.hit.HitResult ray = bot.raycast(4.5, 1.0f, false);
+        BlockPos crosshairWeb = ray instanceof net.minecraft.util.hit.BlockHitResult hit
+            && world.getBlockState(hit.getBlockPos()).isOf(Blocks.COBWEB) ? hit.getBlockPos().toImmutable() : null;
+
+        if (brain.miningPos != null) {
+            boolean blockStillWeb = world.getBlockState(brain.miningPos).isOf(Blocks.COBWEB);
+            boolean freed = brain.miningWasHeadWebbed ? !headWebbed : !blockStillWeb;
+            if (needsToEat || bot.getHealth() < 10.0f || freed || !blockStillWeb
+                || tick - brain.miningStartedTick >= 40) {
+                stopDefensiveMining(bot, brain, blockStillWeb);
+                return false;
+            }
+            return true;
+        }
+
+        if (bot.getHealth() < 10.0f || needsToEat || (!headWebbed && crosshairWeb == null)) return false;
+        BlockPos minePos = crosshairWeb;
+        Direction side = Direction.UP;
+        if (minePos == null) {
+            BlockPos eye = BlockPos.ofFloored(bot.getEyePos());
+            BlockPos upper = bot.getBlockPos().up();
+            minePos = world.getBlockState(eye).isOf(Blocks.COBWEB) ? eye
+                : world.getBlockState(upper).isOf(Blocks.COBWEB) ? upper : null;
+        } else if (ray instanceof net.minecraft.util.hit.BlockHitResult hit) {
+            side = hit.getSide();
+        }
+        if (minePos == null) return false;
+
+        brain.miningPreviousYaw = bot.getYaw();
+        brain.miningPreviousPitch = bot.getPitch();
+        brain.miningWasHeadWebbed = headWebbed;
+        brain.miningPos = minePos.toImmutable();
+        brain.miningStartedTick = tick;
+        if (crosshairWeb == null) aimAt(bot, minePos);
+        bot.interactionManager.processBlockBreakingAction(
+            minePos, PlayerActionC2SPacket.Action.START_DESTROY_BLOCK, side, world.getHeight(), brain.miningSequence++);
+        return true;
+    }
+
+    private static void stopDefensiveMining(ServerPlayerEntity bot, Brain brain, boolean blockStillWeb) {
+        if (brain.miningPos != null && blockStillWeb) {
+            bot.interactionManager.processBlockBreakingAction(
+                brain.miningPos, PlayerActionC2SPacket.Action.ABORT_DESTROY_BLOCK,
+                Direction.UP, bot.getEntityWorld().getHeight(), brain.miningSequence++);
+        }
+        bot.setYaw(brain.miningPreviousYaw);
+        bot.setHeadYaw(brain.miningPreviousYaw);
+        bot.setPitch(brain.miningPreviousPitch);
+        brain.miningPos = null;
+        brain.miningStartedTick = -1;
+        brain.miningWasHeadWebbed = false;
+    }
+
+    private static boolean handleWebBubble(ServerPlayerEntity bot, long tick, Brain brain) {
+        ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
+        boolean hasHelmet = !helmet.isEmpty();
+        if (hasHelmet) {
+            brain.helmetWasEquipped = true;
+            brain.helmetTrackingStarted = true;
+        } else if (!brain.helmetTrackingStarted) {
+            brain.helmetTrackingStarted = true;
+        } else if (brain.helmetWasEquipped) {
+            brain.helmetBroken = true;
+        }
+
+        if (brain.webBubbleActive) {
+            if (bot.isUsingItem() && isFood(bot.getActiveItem())) {
+                brain.webBubbleFoodActive = true;
+                moveBackwardAndJump(bot);
+                return true;
+            }
+            if (brain.webBubbleFoodActive) {
+                brain.webBubbleFoodActive = false;
+                restoreWebBubbleFoodSlot(bot, brain);
+                brain.webBubbleFoodUsesRemaining--;
+            }
+            if (brain.webBubbleFoodUsesRemaining > 0) {
+                if (startWebBubbleFood(bot, brain)) {
+                    moveBackwardAndJump(bot);
+                    return true;
+                }
+                brain.webBubbleFoodUsesRemaining = 0;
+            }
+            brain.webBubbleActive = false;
+            brain.waterWasWebbed = true;
+            brain.waterQuickAttemptDone = true;
+            brain.waterReactionTicks = 0;
+            brain.nextPeriodicWaterCheckTick = tick;
+            return false;
+        }
+
+        if (!brain.helmetBroken || brain.waterPos != null || tick - brain.lastWebBubbleTick < 40
+            || bot.getHealth() > 10.0f || countNearbyPlayers(bot, 5.0) < 2
+            || findPhysicalCobweb(bot) != null || findItem(bot, Items.COBWEB, 2) < 0
+            || findFoodSlot(bot) < 0 || findItem(bot, Items.WATER_BUCKET, 1) < 0) return false;
+
+        BlockPos feet = bot.getBlockPos();
+        BlockPos head = feet.up();
+        World world = bot.getEntityWorld();
+        if (!isSafePlacement(world, feet)) return false;
+        world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3);
+        if (!isSafePlacement(world, head)) {
+            world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
+            return false;
+        }
+        world.setBlockState(head, Blocks.COBWEB.getDefaultState(), 3);
+        consumeItems(bot, Items.COBWEB, 2);
+        world.playSound(null, feet, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        world.playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        brain.webBubbleActive = true;
+        brain.webBubbleFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+        brain.webBubbleFoodActive = false;
+        brain.lastWebBubbleTick = tick;
+        return true;
+    }
+
+    private static boolean startWebBubbleFood(ServerPlayerEntity bot, Brain brain) {
+        int foodSlot = findFoodSlot(bot);
+        if (foodSlot < 0) return false;
+        var inventory = bot.getInventory();
+        int previous = inventory.getSelectedSlot();
+        int source = foodSlot;
+        boolean swapped = foodSlot >= 9;
+        if (swapped) {
+            inventory.swapSlotWithHotbar(foodSlot);
+            foodSlot = previous;
+        }
+        inventory.setSelectedSlot(foodSlot);
+        var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
+            inventory.getStack(foodSlot), net.minecraft.util.Hand.MAIN_HAND);
+        if (!result.isAccepted()) {
+            if (swapped) inventory.swapSlotWithHotbar(source);
+            inventory.setSelectedSlot(previous);
+            return false;
+        }
+        brain.webBubblePreviousSlot = previous;
+        brain.webBubbleSourceSlot = source;
+        brain.webBubbleWasSwapped = swapped;
+        brain.webBubbleFoodActive = true;
+        return true;
+    }
+
+    private static void restoreWebBubbleFoodSlot(ServerPlayerEntity bot, Brain brain) {
+        if (brain.webBubbleWasSwapped && brain.webBubbleSourceSlot >= 9
+            && brain.webBubbleSourceSlot < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(brain.webBubbleSourceSlot);
+        }
+        if (brain.webBubblePreviousSlot >= 0) bot.getInventory().setSelectedSlot(brain.webBubblePreviousSlot);
+        brain.webBubblePreviousSlot = -1;
+        brain.webBubbleSourceSlot = -1;
+        brain.webBubbleWasSwapped = false;
+    }
+
+    private static int findFoodSlot(ServerPlayerEntity bot) {
+        for (int i = 0; i < bot.getInventory().size(); i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (!stack.isEmpty() && isFood(stack)) return i;
+        }
+        return -1;
+    }
+
+    private static int findItem(ServerPlayerEntity bot, net.minecraft.item.Item item, int needed) {
+        int count = 0;
+        int first = -1;
+        for (int i = 0; i < bot.getInventory().size(); i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (!stack.isOf(item)) continue;
+            if (first < 0) first = i;
+            count += stack.getCount();
+        }
+        return count >= needed ? first : -1;
+    }
+
+    private static void consumeItems(ServerPlayerEntity bot, net.minecraft.item.Item item, int amount) {
+        for (int i = 0; i < bot.getInventory().size() && amount > 0; i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (!stack.isOf(item)) continue;
+            int used = Math.min(amount, stack.getCount());
+            stack.decrement(used);
+            amount -= used;
+        }
+    }
+
+    private static void moveBackwardAndJump(ServerPlayerEntity bot) {
+        PlayerEntity opponent = bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player.isAlive() && !bot.isTeammate(player))
+            .min(java.util.Comparator.comparingDouble(bot::squaredDistanceTo)).orElse(null);
+        Vec3d away = opponent == null
+            ? bot.getRotationVec(1.0f).multiply(-1.0)
+            : new Vec3d(bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
+        if (away.lengthSquared() > 0.0001) away = away.normalize().multiply(0.18);
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(false);
+        bot.setVelocity(away.x, bot.getVelocity().y, away.z);
+        if (bot.isOnGround()) bot.jump();
+    }
+
     private static BlockPos findPhysicalCobweb(ServerPlayerEntity bot) {
         var box = bot.getBoundingBox();
         World world = bot.getEntityWorld();
@@ -401,7 +626,7 @@ public final class CobwebController {
     private static int countNearbyPlayers(ServerPlayerEntity bot, double radius) {
         double radiusSquared = radius * radius;
         return (int) bot.getEntityWorld().getPlayers().stream()
-            .filter(player -> player != bot && player.isAlive()
+            .filter(player -> player != bot && player.isAlive() && !bot.isTeammate(player)
                 && bot.squaredDistanceTo(player) <= radiusSquared)
             .count();
     }
@@ -426,7 +651,8 @@ public final class CobwebController {
         World world = target.getEntityWorld();
         BlockPos feet = target.getBlockPos();
         boolean headWebbed = world.getBlockState(feet.up()).isOf(Blocks.COBWEB);
-        if (!headWebbed) {
+        boolean feetWebbed = world.getBlockState(feet).isOf(Blocks.COBWEB);
+        if (!headWebbed || !feetWebbed) {
             brain.pressurePlateReactionTicks = -1;
             return false;
         }
@@ -448,6 +674,27 @@ public final class CobwebController {
                 break;
             }
         }
+        if (slot < 0) {
+            int logSlot = findItem((ServerPlayerEntity) player, Items.OAK_LOG, 1);
+            if (logSlot >= 0) {
+                ItemStack logs = player.getInventory().getStack(logSlot);
+                if (logs.getCount() == 1) {
+                    player.getInventory().setStack(logSlot, new ItemStack(Items.OAK_PRESSURE_PLATE, 2));
+                } else {
+                    logs.decrement(1);
+                    ItemStack plates = new ItemStack(Items.OAK_PRESSURE_PLATE, 2);
+                    if (!player.getInventory().insertStack(plates)) logs.increment(1);
+                }
+                for (int i = 0; i < player.getInventory().size(); i++) {
+                    ItemStack stack = player.getInventory().getStack(i);
+                    if (!stack.isEmpty() && stack.isOf(Items.OAK_PRESSURE_PLATE)) {
+                        slot = i;
+                        itemId = "oak_pressure_plate";
+                        break;
+                    }
+                }
+            }
+        }
         if (slot < 0 || itemId == null) {
             brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
             return false;
@@ -455,7 +702,9 @@ public final class CobwebController {
 
         BlockState existing = world.getBlockState(feet);
         if (existing.isOf(Blocks.COBWEB)) {
-            world.setBlockState(feet, Blocks.AIR.getDefaultState());
+            world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
+            world.playSound(null, feet, SoundEvents.BLOCK_COBWEB_BREAK,
+                SoundCategory.BLOCKS, 1.0f, 1.0f);
             existing = world.getBlockState(feet);
         }
         if (!existing.isAir()) {
