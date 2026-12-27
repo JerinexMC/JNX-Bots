@@ -76,6 +76,7 @@ public final class CobwebController {
         boolean helmetBroken;
         long lastWebBubbleTick = -1000;
         boolean webBubbleActive;
+        boolean webBubbleWaterPending;
         int webBubbleFoodUsesRemaining;
         boolean webBubbleFoodActive;
         int webBubblePreviousSlot = -1;
@@ -269,8 +270,12 @@ public final class CobwebController {
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
         if (handleWebBubble(bot, difficulty, tick, brain)) return true;
         // Let the normal food controller finish a needed meal before starting water escape.
-        if (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem()))) return false;
+        if (!brain.webBubbleWaterPending
+            && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) return false;
         handleWateringAway(bot, null, difficulty, tick, brain);
+        if (brain.webBubbleWaterPending && (brain.waterPos != null || brain.waterReactionTicks < 0)) {
+            brain.webBubbleWaterPending = false;
+        }
         return brain.waterPos != null || brain.webBubbleActive || brain.waterReactionTicks >= 0;
     }
 
@@ -511,6 +516,7 @@ public final class CobwebController {
             brain.waterWasWebbed = true;
             brain.waterQuickAttemptDone = true;
             brain.waterReactionTicks = 0;
+            brain.webBubbleWaterPending = true;
             brain.nextPeriodicWaterCheckTick = tick;
             return true;
         }
