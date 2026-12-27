@@ -121,7 +121,8 @@ public final class MaceController {
                 && bot.squaredDistanceTo(player) <= 64.0)
             .toList();
         if (nearby.size() < 2) return preferred;
-        return nearby.stream().min((a, b) -> Double.compare(vulnerability(bot, a), vulnerability(bot, b))).orElse(preferred);
+        return nearby.stream().min((a, b) -> Double.compare(vulnerability(bot, a), vulnerability(bot, b)))
+            .map(player -> (LivingEntity) player).orElse(preferred);
     }
 
     private static double vulnerability(ServerPlayerEntity bot, PlayerEntity target) {
