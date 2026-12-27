@@ -1056,10 +1056,11 @@ public final class BotAiController {
     private static boolean isFoodItem(String id) {
         return id.contains("apple") || id.contains("bread") || id.contains("beef")
             || id.contains("porkchop") || id.contains("chicken") || id.contains("mutton")
-            || id.contains("rabbit") || id.contains("cod") || id.contains("salmon")
-            || id.contains("potato") || id.contains("carrot") || id.contains("stew")
-            || id.contains("cookie") || id.contains("melon") || id.contains("chorus_fruit")
-            || id.contains("rotten_flesh") || id.contains("golden_carrot") || id.contains("honey_bottle");
+            || id.contains("rabbit") || id.contains("fish") || id.contains("potato")
+            || id.contains("carrot") || id.contains("stew") || id.contains("cookie")
+            || id.contains("melon") || id.contains("chorus_fruit") || id.contains("beetroot")
+            || id.contains("pie") || id.contains("berries") || id.contains("kelp")
+            || id.contains("honey_bottle") || id.contains("rotten_flesh") || id.contains("spider_eye");
     }
 
     private static int openingDelayTicks(ServerPlayerEntity bot, LivingEntity target) {
