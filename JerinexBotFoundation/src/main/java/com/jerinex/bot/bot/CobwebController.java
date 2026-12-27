@@ -11,7 +11,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.network.packet.c2s.play.PlayerActionC2SPacket;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
@@ -518,16 +517,13 @@ public final class CobwebController {
         brain.miningPos = minePos.toImmutable();
         brain.miningStartedTick = tick;
         if (crosshairWeb == null) aimAt(bot, minePos);
-        bot.interactionManager.processBlockBreakingAction(
-            minePos, PlayerActionC2SPacket.Action.START_DESTROY_BLOCK, side, world.getHeight(), brain.miningSequence++);
+        runPlayerCommand(bot, "attack continuous");
         return true;
     }
 
     private static void stopDefensiveMining(ServerPlayerEntity bot, Brain brain, boolean blockStillWeb) {
-        if (brain.miningPos != null && blockStillWeb) {
-            bot.interactionManager.processBlockBreakingAction(
-                brain.miningPos, PlayerActionC2SPacket.Action.ABORT_DESTROY_BLOCK,
-                Direction.UP, bot.getEntityWorld().getHeight(), brain.miningSequence++);
+        if (brain.miningPos != null) {
+            runPlayerCommand(bot, "stop");
         }
         bot.setYaw(brain.miningPreviousYaw);
         bot.setHeadYaw(brain.miningPreviousYaw);
@@ -535,6 +531,20 @@ public final class CobwebController {
         brain.miningPos = null;
         brain.miningStartedTick = -1;
         brain.miningWasHeadWebbed = false;
+    }
+
+    /**
+     * Uses the same tested /player command path as the server's fake-player controls.
+     * Deliberately never invokes the one-shot "attack" form: mining starts with
+     * "attack continuous" and is cancelled with "stop".
+     */
+    private static void runPlayerCommand(ServerPlayerEntity bot, String action) {
+        var server = bot.getServer();
+        if (server == null) return;
+        server.getCommandManager().executeWithPrefix(
+            server.getCommandSource(),
+            "player " + bot.getName().getString() + " " + action
+        );
     }
 
     private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain) {
