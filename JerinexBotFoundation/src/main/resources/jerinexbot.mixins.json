@@ -4,7 +4,8 @@
   "compatibilityLevel": "JAVA_21",
   "refmap": "jerinexbot-refmap.json",
   "mixins": [
-    "PlayerListEntryMixin"
+    "PlayerListEntryMixin",
+    "ServerPlayerEntityAccessor"
   ],
   "injectors": {
     "defaultRequire": 1
