@@ -232,7 +232,7 @@ public final class BotAiController {
             if (state != null && (shieldBlocked || state.botShielding || bot.isUsingItem()) && hasAxeOrMace(attacker)) {
                 state.botShieldDisabledTicks = Math.max(state.botShieldDisabledTicks, 100);
                 state.botShieldCooldownTicks = Math.max(state.botShieldCooldownTicks, 100);
-                bot.getItemCooldownManager().set(Items.SHIELD, 100);
+                bot.getItemCooldownManager().set(Items.SHIELD.getDefaultStack(), 100);
                 bot.clearActiveItem();
                 state.botShielding = false;
                 state.botShieldLockTicks = 0;
@@ -763,7 +763,7 @@ public final class BotAiController {
         offhand = bot.getOffHandStack();
         boolean shieldEquipped = !offhand.isEmpty()
             && Registries.ITEM.getId(offhand.getItem()).getPath().equals("shield");
-        boolean shieldCoolingDown = bot.getItemCooldownManager().isCoolingDown(Items.SHIELD);
+        boolean shieldCoolingDown = bot.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack());
         boolean skipShieldOpening = state.skipOpeningShield && state.encounterActive
             && serverTick - state.encounterTick < 20;
         String mainHandId = bot.getMainHandStack().isEmpty() ? "" : Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath();
@@ -1805,7 +1805,7 @@ public final class BotAiController {
 
         float previousPitch = bot.getPitch();
         bot.setPitch(90.0f);
-        bot.interactionManager.interactItem(bot, bot.getEntityWorld(), Hand.MAIN_HAND);
+        bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
         bot.setPitch(previousPitch);
 
         if (swappedFromMainInventory) inventory.swapSlotWithHotbar(sourceSlot);
