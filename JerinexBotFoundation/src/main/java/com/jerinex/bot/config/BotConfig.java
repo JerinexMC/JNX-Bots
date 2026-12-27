@@ -13,6 +13,7 @@ public final class BotConfig {
     private static BotConfig INSTANCE = new BotConfig();
     private static final java.util.Map<String, BotConfig> PRESETS = new java.util.concurrent.ConcurrentHashMap<>();
 
+    public boolean combatEnabled = true;
     public boolean showStatusMessages = true;
     public boolean debugLogging = false;
     public boolean showNameTags = true;
@@ -205,6 +206,7 @@ public final class BotConfig {
 
     public static void setToggle(String key, boolean enabled) {
         switch (key) {
+            case "combat" -> INSTANCE.combatEnabled = enabled;
             case "show-status-messages" -> INSTANCE.showStatusMessages = enabled;
             case "debug-logging" -> INSTANCE.debugLogging = enabled;
             case "show-name-tags" -> INSTANCE.showNameTags = enabled;
@@ -244,6 +246,7 @@ public final class BotConfig {
 
     public static boolean toggle(String key) {
         switch (key) {
+            case "combat" -> INSTANCE.combatEnabled = !INSTANCE.combatEnabled;
             case "show-status-messages" -> INSTANCE.showStatusMessages = !INSTANCE.showStatusMessages;
             case "debug-logging" -> INSTANCE.debugLogging = !INSTANCE.debugLogging;
             case "show-name-tags" -> INSTANCE.showNameTags = !INSTANCE.showNameTags;
@@ -284,6 +287,7 @@ public final class BotConfig {
 
     public static boolean value(String key) {
         return switch (key) {
+            case "combat" -> INSTANCE.combatEnabled;
             case "show-status-messages" -> INSTANCE.showStatusMessages;
             case "debug-logging" -> INSTANCE.debugLogging;
             case "show-name-tags" -> INSTANCE.showNameTags;
