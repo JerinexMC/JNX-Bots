@@ -11,6 +11,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.Hand;
@@ -539,11 +540,10 @@ public final class CobwebController {
      * "attack continuous" and is cancelled with "stop".
      */
     private static void runPlayerCommand(ServerPlayerEntity bot, String action) {
-        var server = bot.getServer();
-        if (server == null) return;
-        server.getCommandManager().executeWithPrefix(
-            server.getCommandSource(),
-            "player " + bot.getName().getString() + " " + action
+        ServerWorld world = (ServerWorld) bot.getEntityWorld();
+        world.getServer().getCommandManager().getDispatcher().execute(
+            "player " + bot.getName().getString() + " " + action,
+            world.getServer().getCommandSource()
         );
     }
 
