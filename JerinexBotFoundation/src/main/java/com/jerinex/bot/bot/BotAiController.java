@@ -309,9 +309,14 @@ public final class BotAiController {
             boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
             double priorDistance = target == null ? 0.0 : Math.sqrt(bot.squaredDistanceTo(target));
+            boolean targetEatingBeforeMining = target != null && target.isUsingItem()
+                && !target.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath())
+                && bot.getHealth() < target.getHealth();
             boolean needsFoodBeforeMining = activeFoodUse
                 || (bot.getHungerManager().getFoodLevel() < 20
                     && (bot.getHealth() <= 10.0f || (target != null && priorDistance >= 6.0)
+                        || targetEatingBeforeMining
                         || (priorState != null && priorState.armorDisadvantageMode
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
