@@ -184,7 +184,9 @@ public final class BotKitManager {
                 else {
                     JsonObject levels=new JsonObject();
                     for(var en:((Map<String,Integer>)e.getValue()).entrySet()) levels.addProperty("minecraft:"+en.getKey(),en.getValue());
-                    c.add("minecraft:enchantments",levels);
+                    JsonObject enchantments=new JsonObject();
+                    enchantments.add("levels",levels);
+                    c.add("minecraft:enchantments",enchantments);
                 }
             }
             o.add("components",c);
