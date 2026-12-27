@@ -187,6 +187,7 @@ public final class BotAiController {
         int pressureTrapStrafeTicks;
         int pressureTrapStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
         long goldenAppleAggroUntil;
+        String playstyle = "aggressive";
     }
 
     public static void setTarget(String botName, PlayerEntity target) {
@@ -548,6 +549,7 @@ public final class BotAiController {
             if (state.forwardReachCondition && state.forwardShortReach && !difficulty.equals("medium")) {
                 attackRange = 2.2;
             }
+            boolean comboerCritException = state.autoEating || bot.getMainHandStack().isFood() || bot.getOffHandStack().isFood() || bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB);
             boolean pCritEnabled = botConfig.pCrit;
             if (pCritEnabled && state.pCritWasAirborne && bot.isOnGround()) {
                 state.pCritWasAirborne = false;
@@ -565,7 +567,7 @@ public final class BotAiController {
                 case "normal" -> 0.58f;
                 default -> 0.42f;
             };
-            boolean shouldStartCrit = (state.firstEncounterAxeActive || state.critChainActive) && safeForJumpCrit
+            boolean shouldStartCrit = (state.firstEncounterAxeActive || state.critChainActive) && (!state.playstyle.equals("comboer") || comboerCritException) && safeForJumpCrit
                 && inCritSpacing && bot.isOnGround() && !state.critJumpPending;
 
             if (botConfig.uppercut && state.uppercutReady && bot.isOnGround() && !state.critJumpPending) {
@@ -976,6 +978,7 @@ public final class BotAiController {
         state.targetHealth = target.getHealth();
         state.lastCombatTick = serverTick;
         state.encounterTick = serverTick;
+        state.playstyle = switch (RANDOM.nextInt(3)) { case 0 -> "aggressive"; case 1 -> "safe"; default -> "comboer"; };
         return state;
     }
 
@@ -1374,6 +1377,19 @@ public final class BotAiController {
     }
 
     private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        if (state.playstyle.equals("safe") && !state.firstEncounterAxeActive
+            && !state.positioningForBackstab && !state.positioningForSideHit) {
+            Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+            double d = toward.length();
+            Vec3d motion = Vec3d.ZERO;
+            if (d > 2.68 && d > 0.0001) motion = toward.normalize().multiply(0.18);
+            else if (d < 2.48 && d > 0.0001) motion = toward.normalize().multiply(-0.18);
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setVelocity(motion.x, bot.getVelocity().y, motion.z);
+            bot.setSprinting(bot.isOnGround());
+            return;
+        }
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = BotManager.difficulty(bot.getName().getString());
         if (state.firstEncounterAxeActive) {
