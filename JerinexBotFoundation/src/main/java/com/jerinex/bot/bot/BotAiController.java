@@ -857,7 +857,7 @@ public final class BotAiController {
             && !comboPressure && !state.autoEating && state.botShieldCooldownTicks <= 0) shouldShield = true;
         if (hard) {
             shouldShield = config.shieldingEnabled && shieldEquipped && holdingCombatWeapon
-                && !shieldCoolingDown && !state.skipOpeningShield
+                && !shieldCoolingDown && !skipShieldOpening
                 && !state.autoEating && state.botShieldDisabledTicks <= 0
                 && state.botShieldCooldownTicks <= 0 && !shieldDurationExpired
                 && !enemyEating && !targetInCobweb && !comboPressure && !fallingCritRelease && distance <= 4.0
