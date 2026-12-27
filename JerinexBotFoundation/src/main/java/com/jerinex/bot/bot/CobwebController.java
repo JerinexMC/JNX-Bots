@@ -749,9 +749,9 @@ public final class CobwebController {
         PlayerInventory inventory = bot.getInventory();
         World world = target.getEntityWorld();
         BlockPos feet = target.getBlockPos();
+        double distanceSquared = bot.squaredDistanceTo(target);
         boolean headWebbed = world.getBlockState(feet.up()).isOf(Blocks.COBWEB);
-        boolean feetWebbed = world.getBlockState(feet).isOf(Blocks.COBWEB);
-        if (!headWebbed || !feetWebbed) {
+        if (!headWebbed || distanceSquared > 3.5 * 3.5) {
             brain.pressurePlateReactionTicks = -1;
             return false;
         }
@@ -800,6 +800,8 @@ public final class CobwebController {
         }
 
         BlockState existing = world.getBlockState(feet);
+        // Only replace the opponent's feet cell when it is air or the feet cobweb.
+        // Never overwrite solid blocks, and never place a plate at the bot's position.
         if (existing.isOf(Blocks.COBWEB)) {
             world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
             world.playSound(null, feet, SoundEvents.BLOCK_COBWEB_BREAK,
@@ -816,8 +818,25 @@ public final class CobwebController {
             brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
             return false;
         }
-        world.setBlockState(feet, plateState);
+
+        int previousSelected = inventory.getSelectedSlot();
+        boolean swappedToHotbar = slot >= 9;
+        if (swappedToHotbar) {
+            inventory.swapSlotWithHotbar(slot);
+            slot = previousSelected;
+        }
+        inventory.setSelectedSlot(slot);
+        if (!world.setBlockState(feet, plateState, 3)) {
+            if (swappedToHotbar) inventory.swapSlotWithHotbar(inventory.size() > slot ? slot : previousSelected);
+            inventory.setSelectedSlot(previousSelected);
+            brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
+            return false;
+        }
         inventory.getStack(slot).decrement(1);
+        world.playSound(null, feet, SoundEvents.BLOCK_STONE_PLACE,
+            SoundCategory.BLOCKS, 0.9f, 1.0f);
+        if (swappedToHotbar) inventory.swapSlotWithHotbar(slot == previousSelected ? slot : previousSelected);
+        inventory.setSelectedSlot(previousSelected);
         brain.pressurePlateReactionTicks = -1;
         return true;
     }
