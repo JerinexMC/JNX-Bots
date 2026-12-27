@@ -11,6 +11,9 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.minecraft.entity.projectile.WindChargeEntity;
+import com.jerinex.bot.bot.IncomingWindchargeController;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.entity.LivingEntity;
@@ -40,6 +43,11 @@ public final class JerinexBot implements ModInitializer {
                 && BotManager.get(bot.getName().getString()) != null
                 && source.getAttacker() instanceof LivingEntity attacker) {
                 BotAiController.recordDamage(bot, attacker, blocked);
+            }
+        });
+        ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
+            if (entity instanceof WindChargeEntity windCharge) {
+                IncomingWindchargeController.onWindChargeLaunched(windCharge);
             }
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
