@@ -269,14 +269,16 @@ public final class CobwebController {
     }
 
     /** Run emergency water escape independently of cobweb placement and kit checks. */
-    public static boolean tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick, boolean needsToEat) {
+    public static boolean tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick,
+                                             boolean needsToEat, boolean mediumDurabilityAdvantage) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
         if (handleWebBubble(bot, difficulty, tick, brain)) return true;
         // Let the normal food controller finish a needed meal before starting water escape.
         if (!brain.webBubbleWaterPending
             && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) return false;
-        handleWateringAway(bot, null, difficulty, tick, brain);
+        handleWateringAway(bot, null, difficulty, tick, brain,
+            "medium".equals(difficulty) && mediumDurabilityAdvantage);
         if (brain.webBubbleWaterPending && (brain.waterPos != null || brain.waterReactionTicks < 0)) {
             brain.webBubbleWaterPending = false;
         }
@@ -284,7 +286,7 @@ public final class CobwebController {
     }
 
     private static void handleWateringAway(ServerPlayerEntity bot, LivingEntity target, String difficulty,
-                                             long tick, Brain brain) {
+                                             long tick, Brain brain, boolean mediumDurabilityAdvantage) {
         if (!CobwebConfig.forDifficulty(difficulty).wateringAway) return;
         World world = bot.getEntityWorld();
         PlayerInventory inventory = bot.getInventory();
@@ -347,7 +349,9 @@ public final class CobwebController {
             brain.waterWasWebbed = true;
             if (!brain.waterQuickAttemptDone) {
                 brain.waterQuickAttemptDone = true;
-                brain.waterReactionTicks = 4 + RANDOM.nextInt(6); // after this tick's decrement: 3–8 ticks
+                // Medium waits one full second before its first water response only while ahead on durability.
+                // This timer is decremented later in this tick, so 21 produces 20 elapsed ticks.
+                brain.waterReactionTicks = mediumDurabilityAdvantage ? 21 : 4 + RANDOM.nextInt(6);
             }
         }
 
