@@ -184,13 +184,13 @@ public final class CobwebController {
         // Headweb is reserved for targets next to a wall or beneath a ceiling.
         if (profile.headweb && hasNearbySupport(bot.getEntityWorld(), head)
             && target.getVelocity().horizontalLengthSquared() > 0.015
-            && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.22f : 0.12f)
+            && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.22f : difficulty.equals("medium") ? 0.096f : 0.12f)
             && tryQueue(bot, head, tick, brain)) return true;
 
         // Web bubble: a rare emergency escape when the bot is near defeat.
         if (!reducedWebReserve && profile.webBubble && tick - brain.lastBubbleTick >= 100
             && bot.getHealth() <= 4.0f && target.getHealth() >= bot.getHealth() + 4.0f
-            && RANDOM.nextFloat() < 0.25f && tryQueue(bot, bot.getBlockPos(), tick, brain)) {
+            && RANDOM.nextFloat() < (difficulty.equals("medium") ? 0.20f : 0.25f) && tryQueue(bot, bot.getBlockPos(), tick, brain)) {
             brain.lastBubbleTick = tick;
             return true;
         }
@@ -198,7 +198,7 @@ public final class CobwebController {
         // Counterweb: if the bot is webbed, occasionally answer a nearby webbed target.
         if (!reducedWebReserve && profile.counterweb && bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB)
             && bot.getEntityWorld().getBlockState(targetFeet).isOf(Blocks.COBWEB)
-            && RANDOM.nextFloat() < 0.20f && tryQueue(bot, behind, tick, brain)) return true;
+            && RANDOM.nextFloat() < (difficulty.equals("medium") ? 0.16f : 0.20f) && tryQueue(bot, behind, tick, brain)) return true;
 
         brain.lastTargetHealth = target.getHealth();
         return false;
