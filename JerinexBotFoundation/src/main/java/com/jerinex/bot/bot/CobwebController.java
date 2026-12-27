@@ -299,7 +299,7 @@ public final class CobwebController {
             brain.waterWasWebbed = true;
             if (!brain.waterQuickAttemptDone) {
                 brain.waterQuickAttemptDone = true;
-                brain.waterReactionTicks = 3 + RANDOM.nextInt(6); // 3–8 ticks
+                brain.waterReactionTicks = 4 + RANDOM.nextInt(6); // after this tick's decrement: 3–8 ticks
             }
         }
 
@@ -381,7 +381,7 @@ public final class CobwebController {
         int maxZ = MathHelper.floor(box.maxZ - 1.0E-7);
         BlockPos closest = null;
         double closestDistance = Double.MAX_VALUE;
-        Vec3d center = bot.getPos();
+        Vec3d center = new Vec3d(bot.getX(), bot.getY(), bot.getZ());
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
