@@ -184,6 +184,14 @@ public final class BotAiController {
         int windHealTicks;
         int windHealFoodUsesRemaining;
         int windHealFoodSlot = -1;
+        int windHealFoodPreviousSlot = -1;
+        int windHealFoodSourceSlot = -1;
+        boolean windHealFoodWasSwapped;
+        int autoEatUsesRemaining;
+        boolean autoEatWasUsing;
+        int autoEatPreviousSlot = -1;
+        int autoEatSourceSlot = -1;
+        boolean autoEatWasSwapped;
         int axeBreakReadyTicks;
         int shieldBreakPlan = -1; // Hard: 0 axe, 1 wait, 2 flank, 3 pressure.
         long lastObservedTargetSwingTick = -1;
@@ -254,6 +262,7 @@ public final class BotAiController {
 
     public static void clearTarget(String botName) {
         String id = key(botName);
+        stop(BotManager.get(botName));
         TARGETS.remove(id);
         STATES.remove(id);
         KIT_CACHE.remove(id);
@@ -264,14 +273,15 @@ public final class BotAiController {
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
         RECENT_ATTACKERS.remove(id);
-        stop(BotManager.get(botName));
     }
 
     public static void resetBotState(String botName) {
+        stop(BotManager.get(botName));
         STATES.remove(key(botName));
     }
 
     public static void removeState(String botName) {
+        stop(BotManager.get(botName));
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
     }
@@ -282,6 +292,7 @@ public final class BotAiController {
             for (ServerPlayerEntity bot : BotManager.all()) {
                 if (bot == null) continue;
                 String botId = key(bot.getName().getString());
+                CobwebController.cancelTemporaryActions(bot);
                 State activeState = STATES.get(botId);
                 if (activeState != null && activeState.windHealPhase > 0) {
                     finishWindchargeHeal(bot, activeState);
@@ -296,7 +307,28 @@ public final class BotAiController {
 
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
-            CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()), serverTick);
+            LivingEntity target = getCachedTarget(bot, id);
+            State priorState = STATES.get(id);
+            boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
+            double priorDistance = target == null ? 0.0 : Math.sqrt(bot.squaredDistanceTo(target));
+            boolean targetEatingBeforeMining = target != null && target.isUsingItem()
+                && !target.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath())
+                && bot.getHealth() < target.getHealth();
+            boolean needsFoodBeforeMining = activeFoodUse
+                || (bot.getHungerManager().getFoodLevel() < 20
+                    && (bot.getHealth() <= 8.0f
+                        || (bot.getHealth() <= 10.0f && countNearbyOpponents(bot, 4.0) >= 2)
+                        || (target != null && priorDistance >= 6.0)
+                        || targetEatingBeforeMining
+                        || (priorState != null && priorState.armorDisadvantageMode
+                            && serverTick >= priorState.nextArmorEatTick
+                            && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
+            if (CobwebController.tickWebBubble(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+            if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
+            if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()),
+                serverTick, needsFoodBeforeMining && hasFoodInInventory(bot))) continue;
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
                 equipBestArmor(bot);
@@ -306,7 +338,6 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
-            LivingEntity target = getCachedTarget(bot, id);
             if (TeamFollowController.tick(bot, target)) continue;
             if (target == null || !target.isAlive()) {
                 State healingState = STATES.get(id);
@@ -563,8 +594,20 @@ public final class BotAiController {
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
+            boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
+            boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
+                && (bot.getHealth() <= 8.0f
+                    || (bot.getHealth() <= 10.0f && countNearbyOpponents(bot, 4.0) >= 2)
+                    || distance >= 6.0
+                    || (target.isUsingItem() && !target.getActiveItem().isEmpty()
+                        && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
+                    || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
+                        && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
+            if (crowdedOpponents && foodPriority && !state.autoEating
+                && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             updateAutoEat(bot, state, target, distance);
-            if (CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+            if (!state.autoEating && (!crowdedOpponents || !foodPriority)
+                && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
@@ -1027,10 +1070,11 @@ public final class BotAiController {
     private static boolean isFoodItem(String id) {
         return id.contains("apple") || id.contains("bread") || id.contains("beef")
             || id.contains("porkchop") || id.contains("chicken") || id.contains("mutton")
-            || id.contains("rabbit") || id.contains("cod") || id.contains("salmon")
-            || id.contains("potato") || id.contains("carrot") || id.contains("stew")
-            || id.contains("cookie") || id.contains("melon") || id.contains("chorus_fruit")
-            || id.contains("rotten_flesh") || id.contains("golden_carrot") || id.contains("honey_bottle");
+            || id.contains("rabbit") || id.contains("fish") || id.contains("potato")
+            || id.contains("carrot") || id.contains("stew") || id.contains("cookie")
+            || id.contains("melon") || id.contains("chorus_fruit") || id.contains("beetroot")
+            || id.contains("pie") || id.contains("berries") || id.contains("kelp")
+            || id.contains("honey_bottle") || id.contains("rotten_flesh") || id.contains("spider_eye");
     }
 
     private static int openingDelayTicks(ServerPlayerEntity bot, LivingEntity target) {
@@ -1460,6 +1504,13 @@ public final class BotAiController {
     }
 
     private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        double shieldMoveMultiplier = bot.isUsingItem()
+            && bot.getActiveItem().isOf(Items.SHIELD) ? 0.2 : 1.0;
+        if (shieldMoveMultiplier < 1.0) {
+            Vec3d velocity = bot.getVelocity();
+            bot.setVelocity(velocity.x * shieldMoveMultiplier, velocity.y, velocity.z * shieldMoveMultiplier);
+            bot.setSprinting(false);
+        }
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = BotManager.difficulty(bot.getName().getString());
         boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
@@ -1480,8 +1531,8 @@ public final class BotAiController {
             Vec3d retreat = distance < 4.5 ? away.multiply(0.24) : Vec3d.ZERO;
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
-            bot.setVelocity(retreat.x, bot.getVelocity().y, retreat.z);
-            bot.setSprinting(bot.isOnGround());
+            bot.setVelocity(retreat.x * shieldMoveMultiplier, bot.getVelocity().y, retreat.z * shieldMoveMultiplier);
+            bot.setSprinting(shieldMoveMultiplier >= 1.0 && bot.isOnGround());
             return;
         }
         if (suppressStrafe) {
@@ -1504,8 +1555,8 @@ public final class BotAiController {
             }
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
-            bot.setVelocity(desired.x, bot.getVelocity().y, desired.z);
-            bot.setSprinting(bot.isOnGround());
+            bot.setVelocity(desired.x * shieldMoveMultiplier, bot.getVelocity().y, desired.z * shieldMoveMultiplier);
+            bot.setSprinting(shieldMoveMultiplier >= 1.0 && bot.isOnGround());
             return;
         }
         if ((difficulty.equals("medium") || difficulty.equals("hard")) && bot.getHealth() <= 8.0f
@@ -1531,8 +1582,8 @@ public final class BotAiController {
                     away = away.normalize();
                     double sign = RANDOM.nextBoolean() ? 1.0 : -1.0;
                     Vec3d movement = away.multiply(0.20).add(side.normalize().multiply(sign * 0.13));
-                    bot.setVelocity(movement.x, bot.getVelocity().y, movement.z);
-                    bot.setSprinting(true);
+                    bot.setVelocity(movement.x * shieldMoveMultiplier, bot.getVelocity().y, movement.z * shieldMoveMultiplier);
+                    bot.setSprinting(shieldMoveMultiplier >= 1.0);
                     if (bot.isOnGround() && RANDOM.nextFloat() < 0.08f) bot.jump();
                     if (RANDOM.nextFloat() < 0.12f) bot.setYaw(bot.getYaw() + (RANDOM.nextBoolean() ? 90.0f : -90.0f));
                 }
@@ -1606,11 +1657,7 @@ public final class BotAiController {
         toward = toward.normalize();
         Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
         if (state.autoEating && bot.isUsingItem()) {
-            Vec3d retreat = toward.multiply(-0.18);
-            bot.setSprinting(true);
-            bot.setVelocity(retreat.x, bot.getVelocity().y, retreat.z);
-            bot.forwardSpeed = 0.0f;
-            bot.sidewaysSpeed = 0.0f;
+            moveBackwardWhileEating(bot, target);
             return;
         }
         boolean allowClosePressure = state.hitSelect || state.critChainActive || state.critJumpPending
@@ -1685,10 +1732,10 @@ public final class BotAiController {
                 int sign = state.movementMode == 5 ? -1 : 1;
                 horizontal = horizontal.add(side.multiply(sign * 0.19));
             }
-            bot.setSprinting(true);
+            bot.setSprinting(shieldMoveMultiplier >= 1.0);
         } else if (approaching || closeCommit) {
             horizontal = toward.multiply(bot.isOnGround() ? (closeCommit ? 0.30 : 0.28) : 0.25);
-            bot.setSprinting(true);
+            bot.setSprinting(shieldMoveMultiplier >= 1.0);
         } else {
             bot.setSprinting(false);
         }
@@ -1724,7 +1771,7 @@ public final class BotAiController {
                 Vec3d awayFromTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
                 if (awayFromTarget.lengthSquared() > 0.0001) awayFromTarget = awayFromTarget.normalize();
                 horizontal = awayFromTarget.multiply(distance < desiredGap - 0.30 ? 0.22 : 0.12);
-                bot.setSprinting(true);
+                bot.setSprinting(shieldMoveMultiplier >= 1.0);
             } else if (distance <= desiredGap + 0.10 && horizontal.dotProduct(toward) > 0.0) {
                 horizontal = Vec3d.ZERO;
             }
@@ -1735,7 +1782,8 @@ public final class BotAiController {
 
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
-        double maxHorizontal = backpedaling ? 0.28 : 0.31;
+        horizontal = horizontal.multiply(shieldMoveMultiplier);
+        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * shieldMoveMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
@@ -1755,8 +1803,8 @@ public final class BotAiController {
         // Sprint only on the bot while grounded; falling-sprint technique can preserve it in air.
         // Sprint on every grounded movement tick, including while a crit jump is pending.
         // The attack loop above is responsible for the brief falling-only release window.
-        bot.setSprinting(bot.isOnGround()
-            || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
+        bot.setSprinting(shieldMoveMultiplier >= 1.0 && (bot.isOnGround()
+            || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0)));
     }
 
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
@@ -1804,16 +1852,20 @@ public final class BotAiController {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
             bot.setPitch(state.windHealPreviousPitch);
             if (--state.windHealTicks <= 0) {
-                state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+                state.windHealFoodUsesRemaining = countNearbyOpponents(bot, 5.0) >= 2
+                    ? 2 + RANDOM.nextInt(2) : 1 + RANDOM.nextInt(2);
                 state.windHealPhase = 3;
             }
             return true;
         }
 
         if (state.windHealPhase == 3) {
-            if (bot.isUsingItem()) return true;
+            if (bot.isUsingItem()) {
+                moveBackwardWhileEating(bot, target);
+                return true;
+            }
             int foodSlot = -1;
-            for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
                 ItemStack stack = bot.getInventory().getStack(slot);
                 if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
                     foodSlot = slot;
@@ -1824,20 +1876,36 @@ public final class BotAiController {
                 finishWindchargeHeal(bot, state);
                 return false;
             }
-            if (foodSlot >= 9) {
+            int previousFoodSlot = bot.getInventory().getSelectedSlot();
+            int sourceFoodSlot = foodSlot;
+            boolean swappedFood = foodSlot >= 9;
+            if (swappedFood) {
                 bot.getInventory().swapSlotWithHotbar(foodSlot);
-                foodSlot = bot.getInventory().getSelectedSlot();
+                foodSlot = previousFoodSlot;
             }
             state.windHealFoodSlot = foodSlot;
+            state.windHealFoodPreviousSlot = previousFoodSlot;
+            state.windHealFoodSourceSlot = sourceFoodSlot;
+            state.windHealFoodWasSwapped = swappedFood;
             bot.getInventory().setSelectedSlot(foodSlot);
-            bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
-            state.windHealFoodUsesRemaining--;
-            state.windHealPhase = 4;
-            return true;
+            var foodResult = bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+            if (foodResult.isAccepted()) {
+                state.windHealFoodUsesRemaining--;
+                state.windHealPhase = 4;
+                moveBackwardWhileEating(bot, target);
+                return true;
+            }
+            restoreWindHealFoodSlot(bot, state);
+            finishWindchargeHeal(bot, state);
+            return false;
         }
 
         if (state.windHealPhase == 4) {
-            if (bot.isUsingItem()) return true;
+            if (bot.isUsingItem()) {
+                moveBackwardWhileEating(bot, target);
+                return true;
+            }
+            restoreWindHealFoodSlot(bot, state);
             state.windHealPhase = 3;
             return true;
         }
@@ -1845,7 +1913,22 @@ public final class BotAiController {
         return false;
     }
 
+    private static void restoreWindHealFoodSlot(ServerPlayerEntity bot, State state) {
+        if (state.windHealFoodWasSwapped && state.windHealFoodSourceSlot >= 9
+            && state.windHealFoodSourceSlot < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(state.windHealFoodSourceSlot);
+        }
+        if (state.windHealFoodPreviousSlot >= 0) {
+            bot.getInventory().setSelectedSlot(state.windHealFoodPreviousSlot);
+        }
+        state.windHealFoodPreviousSlot = -1;
+        state.windHealFoodSourceSlot = -1;
+        state.windHealFoodWasSwapped = false;
+        state.windHealFoodSlot = -1;
+    }
+
     private static void finishWindchargeHeal(ServerPlayerEntity bot, State state) {
+        restoreWindHealFoodSlot(bot, state);
         bot.setPitch(state.windHealPreviousPitch);
         bot.getInventory().setSelectedSlot(Math.max(0, Math.min(8, state.windHealPreviousSlot)));
         state.windHealPhase = 0;
@@ -1950,53 +2033,129 @@ public final class BotAiController {
         ItemStack active = bot.getActiveItem();
         boolean opponentEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        int opponentsWithinFive = countNearbyOpponents(bot, 5.0);
+        int opponentsWithinFour = countNearbyOpponents(bot, 4.0);
+        boolean crowded = opponentsWithinFive >= 2;
         boolean eatAtDistance = distance >= 6.0;
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
+        boolean crowdedEmergencyEat = bot.getHealth() <= 10.0f && opponentsWithinFour >= 2;
         boolean armorDisadvantageEat = state.armorDisadvantageMode
             && serverTick >= state.nextArmorEatTick
             && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold;
-        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat || armorDisadvantageEat)
-            && bot.getHungerManager().getFoodLevel() < 20;
+        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
+            || crowdedEmergencyEat || armorDisadvantageEat) && bot.getHungerManager().getFoodLevel() < 20;
+
         if (bot.isUsingItem() && !active.isEmpty() && isFoodItem(Registries.ITEM.getId(active.getItem()).getPath())) {
+            if (!state.autoEating) {
+                state.autoEating = true;
+                state.autoEatUsesRemaining = crowded ? 2 + RANDOM.nextInt(2) : 1;
+            }
+            state.autoEatWasUsing = true;
             if (state.armorDisadvantageMode) {
                 state.armorEatHitBaseline = state.hitsTaken.size();
                 state.armorEatHitThreshold = 1 + RANDOM.nextInt(3);
                 state.nextArmorEatTick = serverTick + 20;
             }
-            state.autoEating = true;
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
             return;
         }
-        if (state.autoEating) state.autoEating = false;
+
+        if (state.autoEating && state.autoEatWasUsing) {
+            state.autoEatWasUsing = false;
+            state.autoEatUsesRemaining--;
+            restoreAutoEatSelection(bot, state);
+        }
+
         // Keep the shield raised during normal defense. Only lower it when food is actually needed.
         if (needsToEat && state.botShielding) {
             bot.clearActiveItem();
             state.botShielding = false;
             state.botShieldLockTicks = 0;
         }
-        if (!needsToEat || bot.isUsingItem()) return;
 
+        if (state.autoEating) {
+            if (state.autoEatUsesRemaining > 0 && bot.getHungerManager().getFoodLevel() < 20
+                && startAutoEatUse(bot, state)) {
+                bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
+                return;
+            }
+            state.autoEating = false;
+            state.autoEatUsesRemaining = 0;
+            restoreAutoEatSelection(bot, state);
+        }
+
+        if (!needsToEat || bot.isUsingItem()) return;
+        state.autoEating = true;
+        state.autoEatUsesRemaining = crowded ? 2 + RANDOM.nextInt(2) : 1;
+        if (startAutoEatUse(bot, state)) {
+            bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
+        } else {
+            state.autoEating = false;
+            state.autoEatUsesRemaining = 0;
+        }
+    }
+
+    private static boolean startAutoEatUse(ServerPlayerEntity bot, State state) {
         var inventory = bot.getInventory();
         int foodSlot = -1;
-        for (int slot = 0; slot < inventory.size(); slot++) {
+        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
             ItemStack stack = inventory.getStack(slot);
             if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
                 foodSlot = slot;
                 break;
             }
         }
-        if (foodSlot < 0) return;
-        if (foodSlot >= 9) {
+        if (foodSlot < 0) return false;
+        int previous = inventory.getSelectedSlot();
+        int source = foodSlot;
+        boolean swapped = foodSlot >= 9;
+        if (swapped) {
             inventory.swapSlotWithHotbar(foodSlot);
-            foodSlot = inventory.getSelectedSlot();
+            foodSlot = previous;
         }
         inventory.setSelectedSlot(foodSlot);
-        bot.setCurrentHand(Hand.MAIN_HAND);
-        if (bot.isUsingItem()) {
-            state.autoEating = true;
-            bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
+        var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
+            inventory.getStack(foodSlot), Hand.MAIN_HAND);
+        if (!result.isAccepted()) {
+            if (swapped) inventory.swapSlotWithHotbar(source);
+            inventory.setSelectedSlot(previous);
+            return false;
         }
+        state.autoEatPreviousSlot = previous;
+        state.autoEatSourceSlot = source;
+        state.autoEatWasSwapped = swapped;
+        state.autoEatWasUsing = true;
+        return true;
+    }
+
+    private static void restoreAutoEatSelection(ServerPlayerEntity bot, State state) {
+        if (state.autoEatWasSwapped && state.autoEatSourceSlot >= 9
+            && state.autoEatSourceSlot < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(state.autoEatSourceSlot);
+        }
+        if (state.autoEatPreviousSlot >= 0) bot.getInventory().setSelectedSlot(state.autoEatPreviousSlot);
+        state.autoEatPreviousSlot = -1;
+        state.autoEatSourceSlot = -1;
+        state.autoEatWasSwapped = false;
+    }
+
+    private static void moveBackwardWhileEating(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+        if (away.lengthSquared() > 0.0001) away = away.normalize().multiply(0.18);
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(false);
+        bot.setVelocity(away.x, bot.getVelocity().y, away.z);
+        if (bot.isOnGround()) bot.jump();
+    }
+
+    private static int countNearbyOpponents(ServerPlayerEntity bot, double radius) {
+        double radiusSquared = radius * radius;
+        return (int) bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player.isAlive() && !bot.isTeammate(player)
+                && bot.squaredDistanceTo(player) <= radiusSquared)
+            .count();
     }
 
     private static boolean hasFoodInInventory(ServerPlayerEntity bot) {
@@ -2381,6 +2540,21 @@ public final class BotAiController {
 
     private static void stop(ServerPlayerEntity bot) {
         if (bot == null) return;
+        State state = STATES.get(key(bot.getName().getString()));
+        if (state != null) {
+            if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
+            if (state.autoEating) {
+                if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                    && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath())) {
+                    bot.clearActiveItem();
+                }
+                restoreAutoEatSelection(bot, state);
+                state.autoEating = false;
+                state.autoEatWasUsing = false;
+                state.autoEatUsesRemaining = 0;
+            }
+        }
+        CobwebController.cancelDefensiveMining(bot);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);

@@ -28,6 +28,8 @@ public final class MaceController {
         boolean started;
         boolean windChargeUsed;
         UUID target;
+        float previousYaw;
+        float previousPitch;
     }
 
     private MaceController() {}
@@ -46,6 +48,10 @@ public final class MaceController {
         if (bot == null || !bot.isAlive()) return false;
         UUID id = bot.getUuid();
         Combo combo = COMBOS.get(id);
+        if (isCobwebbed(bot)) {
+            if (combo != null) finish(bot, server);
+            return false;
+        }
 
         if (combo != null) {
             if (combo.phase == 1) {
@@ -125,6 +131,8 @@ public final class MaceController {
         next.phase = 1;
         next.startedAt = tick;
         next.target = target.getUuid();
+        next.previousYaw = bot.getYaw();
+        next.previousPitch = bot.getPitch();
         next.windChargeUsed = false;
         long reactionDelay = countNearbyPlayers(bot) >= 2 ? 10L + java.util.concurrent.ThreadLocalRandom.current().nextInt(31) : 0L;
         next.actionAt = tick + reactionDelay;
@@ -264,6 +272,12 @@ public final class MaceController {
     }
 
     private static void finish(ServerPlayerEntity bot, MinecraftServer server) {
+        Combo combo = COMBOS.get(bot.getUuid());
+        if (combo != null) {
+            bot.setYaw(combo.previousYaw);
+            bot.setHeadYaw(combo.previousYaw);
+            bot.setPitch(combo.previousPitch);
+        }
         equipBestSword(bot, server);
         COMBOS.remove(bot.getUuid());
     }
