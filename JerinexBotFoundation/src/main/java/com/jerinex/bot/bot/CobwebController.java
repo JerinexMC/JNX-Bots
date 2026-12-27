@@ -138,7 +138,7 @@ public final class CobwebController {
         // Queue a feet web shortly after the opponent finishes eating, then resume normal combat.
         if (!targetEating && brain.targetFinishedEatingTick >= 0
             && tick - brain.targetFinishedEatingTick <= 8
-            && tryQueue(bot, targetFeet, tick, brain)) {
+            && tryQueue(bot, target, targetFeet, tick, brain, false)) {
             brain.targetFinishedEatingTick = -1;
             brain.lastTargetEatTick = -1000;
             return true;
@@ -164,7 +164,7 @@ public final class CobwebController {
             if (!chance(profile.hitwebChance)) {
                 brain.successfulHitsSinceHitweb = 0;
                 brain.nextHitWebAt = nextHitWebThreshold();
-            } else if (tryQueue(bot, behind, tick, brain)) {
+            } else if (tryQueue(bot, target, behind, tick, brain, true)) {
                 brain.successfulHitsSinceHitweb = 0;
                 brain.nextHitWebAt = nextHitWebThreshold();
                 brain.lastHitWebTick = tick;
@@ -176,7 +176,7 @@ public final class CobwebController {
         if (profile.stunWeb && brain.targetShieldDropTicks >= 0
             && brain.targetShieldDropTicks <= 16 && target.getHealth() < brain.lastTargetHealth
             && tick - brain.lastStunWebTick >= 30
-            && tryQueue(bot, targetFeet, tick, brain)) {
+            && tryQueue(bot, target, targetFeet, tick, brain, true)) {
             brain.lastStunWebTick = tick;
             brain.targetShieldDropTicks = -1;
             return true;
@@ -186,12 +186,12 @@ public final class CobwebController {
         if (profile.headweb && hasNearbySupport(bot.getEntityWorld(), head)
             && target.getVelocity().horizontalLengthSquared() > 0.015
             && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.22f : difficulty.equals("medium") ? 0.096f : 0.12f)
-            && tryQueue(bot, head, tick, brain)) return true;
+            && tryQueue(bot, target, head, tick, brain, false)) return true;
 
         // Web bubble: a rare emergency escape when the bot is near defeat.
         if (!reducedWebReserve && profile.webBubble && tick - brain.lastBubbleTick >= 100
             && bot.getHealth() <= 4.0f && target.getHealth() >= bot.getHealth() + 4.0f
-            && RANDOM.nextFloat() < (difficulty.equals("medium") ? 0.20f : 0.25f) && tryQueue(bot, bot.getBlockPos(), tick, brain)) {
+            && RANDOM.nextFloat() < (difficulty.equals("medium") ? 0.20f : 0.25f) && tryQueue(bot, target, bot.getBlockPos(), tick, brain, false)) {
             brain.lastBubbleTick = tick;
             return true;
         }
@@ -199,13 +199,15 @@ public final class CobwebController {
         // Counterweb: if the bot is webbed, occasionally answer a nearby webbed target.
         if (!reducedWebReserve && profile.counterweb && bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB)
             && bot.getEntityWorld().getBlockState(targetFeet).isOf(Blocks.COBWEB)
-            && RANDOM.nextFloat() < (difficulty.equals("medium") ? 0.16f : 0.20f) && tryQueue(bot, behind, tick, brain)) return true;
+            && RANDOM.nextFloat() < (difficulty.equals("medium") ? 0.16f : 0.20f) && tryQueue(bot, target, behind, tick, brain, false)) return true;
 
         brain.lastTargetHealth = target.getHealth();
         return false;
     }
 
-    private static boolean tryQueue(ServerPlayerEntity bot, BlockPos pos, long tick, Brain brain) {
+    private static boolean tryQueue(ServerPlayerEntity bot, LivingEntity target, BlockPos pos, long tick, Brain brain, boolean allowCloseRange) {
+        double targetDistance = Math.sqrt(bot.squaredDistanceTo(target));
+        if (targetDistance > 3.5 || (!allowCloseRange && targetDistance < 2.4)) return false;
         World world = bot.getEntityWorld();
         if (!isSafePlacement(world, pos)) return false;
         int webSlot = findCobweb(bot);
