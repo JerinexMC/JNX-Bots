@@ -1,6 +1,7 @@
 package com.jerinex.bot.bot;
 
 import com.jerinex.bot.config.CobwebConfig;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.EquipmentSlot;
@@ -26,6 +27,8 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Server-side cobweb placement brain. All placement is support-checked,
@@ -33,6 +36,7 @@ import java.util.UUID;
  */
 public final class CobwebController {
     private static final Random RANDOM = new Random();
+    private static final Logger LOGGER = Logger.getLogger(CobwebController.class.getName());
     private static final Map<String, Brain> BRAINS = new HashMap<>();
 
     private static final class Brain {
@@ -541,10 +545,15 @@ public final class CobwebController {
      */
     private static void runPlayerCommand(ServerPlayerEntity bot, String action) {
         ServerWorld world = (ServerWorld) bot.getEntityWorld();
-        world.getServer().getCommandManager().getDispatcher().execute(
-            "player " + bot.getName().getString() + " " + action,
-            world.getServer().getCommandSource()
-        );
+        try {
+            world.getServer().getCommandManager().getDispatcher().execute(
+                "player " + bot.getName().getString() + " " + action,
+                world.getServer().getCommandSource()
+            );
+        } catch (CommandSyntaxException exception) {
+            LOGGER.log(Level.WARNING, "Failed to run player command for bot " + bot.getName().getString()
+                + ": " + action, exception);
+        }
     }
 
     private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain) {
