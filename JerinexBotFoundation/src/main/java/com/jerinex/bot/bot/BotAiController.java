@@ -1543,9 +1543,11 @@ public final class BotAiController {
             && (target.getHealth() <= 8.0f || targetHoldingFood);
         // A head-webbed opponent is a committed close-pressure target. Do not let
         // crouch-hit, backaway, juke, or reposition states leave the bot parked at range.
-        boolean targetHeadWebbed = target instanceof PlayerEntity
-            && target.getEntityWorld().getBlockState(target.getBlockPos().up()).isOf(Blocks.COBWEB);
-        if (targetHeadWebbed && distance > 2.7) {
+        boolean targetHeadWebbed = isHeadWebbed(target);
+        double horizontalTargetDistance = Math.sqrt(
+            Math.pow(target.getX() - bot.getX(), 2.0)
+                + Math.pow(target.getZ() - bot.getZ(), 2.0));
+        if (targetHeadWebbed && horizontalTargetDistance > 2.7) {
             state.movementMode = 0;
             state.movementTicks = 0;
             state.jukeStep = 0;
@@ -2591,12 +2593,18 @@ public final class BotAiController {
         return score;
     }
 
+    private static boolean isHeadWebbed(LivingEntity target) {
+        if (target == null || !target.isAlive()) return false;
+        BlockPos feet = target.getBlockPos();
+        return target.getEntityWorld().getBlockState(feet.up()).isOf(Blocks.COBWEB)
+            || target.getEntityWorld().getBlockState(BlockPos.ofFloored(target.getEyePos())).isOf(Blocks.COBWEB);
+    }
+
     private static boolean isPressurePlateWebbed(LivingEntity target) {
         if (target == null || !target.isAlive()) return false;
         var world = target.getEntityWorld();
         BlockPos feet = target.getBlockPos();
-        boolean headWeb = world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
-            || world.getBlockState(BlockPos.ofFloored(target.getEyePos())).isOf(Blocks.COBWEB);
+        boolean headWeb = isHeadWebbed(target);
         boolean plateAtFeet = isPressurePlate(world.getBlockState(feet))
             || isPressurePlate(world.getBlockState(feet.down()));
         return headWeb || plateAtFeet;
@@ -2607,6 +2615,22 @@ public final class BotAiController {
     }
 
     private static void applyPressureTrapStance(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (isHeadWebbed(target)) {
+            Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+            double horizontalDistance = toward.length();
+            if (horizontalDistance > 2.7) {
+                // Close the gap first. The trap stance must not freeze the bot
+                // at range just because the opponent is head-webbed.
+                bot.setSneaking(false);
+                state.pressureTrapStrafeTicks = 0;
+                if (toward.lengthSquared() > 0.0001) toward = toward.normalize().multiply(0.26);
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
+                bot.setVelocity(toward.x, bot.getVelocity().y, toward.z);
+                bot.setSprinting(bot.isOnGround());
+                return;
+            }
+        }
         bot.setSneaking(true);
         Vec3d from = bot.getEyePos();
         Vec3d to = Vec3d.ofCenter(target.getBlockPos());
