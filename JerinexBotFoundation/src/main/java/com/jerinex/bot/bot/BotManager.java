@@ -3,6 +3,7 @@ package com.jerinex.bot.bot;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.network.packet.s2c.play.PlayerListS2CPacket;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.Vec2f;
 import net.minecraft.util.math.Vec3d;
@@ -11,6 +12,8 @@ import java.util.Collection;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class BotManager {
     private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
@@ -19,6 +22,9 @@ public final class BotManager {
     private record PendingSpawn(String name, int ticksRemaining) {}
     private static final Map<String, PendingSpawn> PENDING = new ConcurrentHashMap<>();
     private static final int SPAWN_REGISTRATION_TIMEOUT_TICKS = 200;
+    private static final int FAKE_TAB_REFRESH_INTERVAL_TICKS = 100;
+    private static final Map<UUID, Integer> FAKE_TAB_LATENCIES = new ConcurrentHashMap<>();
+    private static long fakeTabRefreshTicks;
 
     private BotManager() {}
 
@@ -112,6 +118,7 @@ public final class BotManager {
         PENDING.remove(key);
         BOTS.put(key, player);
         applySkin(player, server);
+        refreshFakeTabLatencies(server, true);
         return player;
     }
 
@@ -169,6 +176,7 @@ public final class BotManager {
                 DIFFICULTIES.putIfAbsent(key, "default");
                 applySkin(player, server);
                 PENDING.remove(key);
+                refreshFakeTabLatencies(server, true);
                 continue;
             }
 
@@ -177,6 +185,46 @@ public final class BotManager {
                 PENDING.remove(key, pending);
             } else {
                 PENDING.replace(key, pending, new PendingSpawn(pending.name(), remaining));
+            }
+        }
+        refreshFakeTabLatencies(server, false);
+    }
+
+    /** Returns the client-visible fake TAB latency for a registered bot, or null when disabled. */
+    public static Integer fakeTabLatency(UUID playerId) {
+        return FAKE_TAB_LATENCIES.get(playerId);
+    }
+
+    /**
+     * In integrated singleplayer, make each registered bot's TAB ping imitate a randomly
+     * selected real player's current latency. This only changes player-list packets;
+     * the bot's actual network latency and every real player's latency remain untouched.
+     */
+    private static void refreshFakeTabLatencies(MinecraftServer server, boolean force) {
+        if (!server.isSingleplayer()) {
+            FAKE_TAB_LATENCIES.clear();
+            return;
+        }
+
+        fakeTabRefreshTicks++;
+        boolean missingBot = BOTS.values().stream().anyMatch(bot -> !FAKE_TAB_LATENCIES.containsKey(bot.getUuid()));
+        if (!force && !missingBot && fakeTabRefreshTicks % FAKE_TAB_REFRESH_INTERVAL_TICKS != 0) return;
+
+        java.util.List<ServerPlayerEntity> realPlayers = server.getPlayerManager().getPlayerList().stream()
+            .filter(player -> get(player.getName().getString()) == null)
+            .toList();
+
+        for (ServerPlayerEntity bot : BOTS.values()) {
+            if (!bot.isAlive()) continue;
+            int displayedLatency = 42;
+            if (!realPlayers.isEmpty()) {
+                ServerPlayerEntity sample = realPlayers.get(ThreadLocalRandom.current().nextInt(realPlayers.size()));
+                displayedLatency = Math.max(0, sample.networkHandler.getLatency());
+            }
+            FAKE_TAB_LATENCIES.put(bot.getUuid(), displayedLatency);
+            PlayerListS2CPacket packet = new PlayerListS2CPacket(PlayerListS2CPacket.Action.UPDATE_LATENCY, bot);
+            for (ServerPlayerEntity viewer : realPlayers) {
+                viewer.networkHandler.sendPacket(packet);
             }
         }
     }
@@ -207,6 +255,7 @@ public final class BotManager {
         BOTS.clear();
         DIFFICULTIES.clear();
         SKIN_ATTEMPTED.clear();
+        FAKE_TAB_LATENCIES.clear();
     }
 
     private static String normalize(String name) {
