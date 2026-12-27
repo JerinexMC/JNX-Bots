@@ -68,8 +68,16 @@ public final class BotKitManager {
                     decoded.add(ItemStack.EMPTY);
                 } else if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
                     String snbt = element.getAsString();
-                    NbtElement data = StringNbtReader.parse(snbt);
-                    decoded.add(ItemStack.CODEC.parse(ops, data).getOrThrow().copy());
+                    if (snbt.contains("minecraft:air")) {
+                        decoded.add(ItemStack.EMPTY);
+                    } else {
+                        NbtElement data = StringNbtReader.parse(snbt);
+                        decoded.add(ItemStack.CODEC.parse(ops, data).getOrThrow().copy());
+                    }
+                } else if (element.isJsonObject()
+                    && element.getAsJsonObject().has("id")
+                    && element.getAsJsonObject().get("id").getAsString().equals("minecraft:air")) {
+                    decoded.add(ItemStack.EMPTY);
                 } else {
                     NbtElement data = JsonOps.INSTANCE.convertTo(NbtOps.INSTANCE, element);
                     decoded.add(ItemStack.CODEC.parse(ops, data).getOrThrow().copy());
