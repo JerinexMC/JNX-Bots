@@ -349,7 +349,7 @@ public final class CobwebController {
 
         int cobwebCount = countNearbyCobwebBlocks(world, bot.getBlockPos());
         int slot = -1;
-        for (int i = 0; i < inventory.size(); i++) {
+        for (int i = 0; i < Math.min(36, inventory.size()); i++) {
             if (!inventory.getStack(i).isEmpty() && inventory.getStack(i).isOf(Items.WATER_BUCKET)) {
                 slot = i;
                 break;
@@ -565,7 +565,7 @@ public final class CobwebController {
     }
 
     private static int findFoodSlot(ServerPlayerEntity bot) {
-        for (int i = 0; i < bot.getInventory().size(); i++) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
             ItemStack stack = bot.getInventory().getStack(i);
             if (!stack.isEmpty() && isFood(stack)) return i;
         }
@@ -575,7 +575,7 @@ public final class CobwebController {
     private static int findItem(PlayerEntity bot, net.minecraft.item.Item item, int needed) {
         int count = 0;
         int first = -1;
-        for (int i = 0; i < bot.getInventory().size(); i++) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
             ItemStack stack = bot.getInventory().getStack(i);
             if (!stack.isOf(item)) continue;
             if (first < 0) first = i;
@@ -679,7 +679,7 @@ public final class CobwebController {
 
         int slot = -1;
         String itemId = null;
-        for (int i = 0; i < inventory.size(); i++) {
+        for (int i = 0; i < Math.min(36, inventory.size()); i++) {
             ItemStack stack = inventory.getStack(i);
             if (stack.isEmpty()) continue;
             String id = Registries.ITEM.getId(stack.getItem()).getPath();
@@ -700,7 +700,7 @@ public final class CobwebController {
                     ItemStack plates = new ItemStack(Items.OAK_PRESSURE_PLATE, 2);
                     if (!inventory.insertStack(plates)) logs.increment(1);
                 }
-                for (int i = 0; i < inventory.size(); i++) {
+                for (int i = 0; i < Math.min(36, inventory.size()); i++) {
                     ItemStack stack = inventory.getStack(i);
                     if (!stack.isEmpty() && stack.isOf(Items.OAK_PRESSURE_PLATE)) {
                         slot = i;
@@ -741,7 +741,7 @@ public final class CobwebController {
     private static boolean isSwordKit(ServerPlayerEntity bot) {
         boolean sword = false;
         var inventory = bot.getInventory();
-        for (int i = 0; i < inventory.size(); i++) {
+        for (int i = 0; i < Math.min(36, inventory.size()); i++) {
             ItemStack stack = inventory.getStack(i);
             if (stack.isEmpty()) continue;
             var item = stack.getItem();
@@ -768,7 +768,7 @@ public final class CobwebController {
 
     private static int countCobwebs(ServerPlayerEntity bot) {
         int count = 0;
-        for (int i = 0; i < bot.getInventory().size(); i++) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
             ItemStack stack = bot.getInventory().getStack(i);
             if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().equals("cobweb")) count += stack.getCount();
         }
@@ -777,7 +777,7 @@ public final class CobwebController {
 
     private static int findCobweb(ServerPlayerEntity bot) {
         PlayerInventory inventory = bot.getInventory();
-        for (int i = 0; i < inventory.size(); i++) {
+        for (int i = 0; i < Math.min(36, inventory.size()); i++) {
             ItemStack stack = inventory.getStack(i);
             if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().equals("cobweb")) return i;
         }
