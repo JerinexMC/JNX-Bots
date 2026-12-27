@@ -864,7 +864,7 @@ public final class BotAiController {
                 && (postAttackShield || hardWait || hardShieldTrap || hardRandomShield || adaptiveShield || state.botShielding);
         }
 
-        if (hard && !shieldCoolingDown && !state.skipOpeningShield
+        if (hard && !shieldCoolingDown && !skipShieldOpening
             && state.botShieldDisabledTicks <= 0 && !enemyEating && !targetInCobweb && !comboPressure && !state.botShielding
             && distance <= 4.0 && !enemyShielding && state.shieldCounterCooldownTicks <= 0
             && RANDOM.nextFloat() < 0.025f) {
@@ -880,12 +880,12 @@ public final class BotAiController {
         }
 
         // During a Hard wait-for-unshield plan, remain defensive but keep movement active.
-        if (hardWait && shieldEquipped && !shieldCoolingDown && !state.skipOpeningShield
+        if (hardWait && shieldEquipped && !shieldCoolingDown && !skipShieldOpening
             && !enemyEating && !targetInCobweb && !comboPressure
             && !state.autoEating && !state.shieldCounterReady && !shieldDurationExpired
             && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && distance <= 4.0 && !fallingCritRelease) shouldShield = true;
-        if (postAttackShield && shieldEquipped && !shieldCoolingDown && !state.skipOpeningShield
+        if (postAttackShield && shieldEquipped && !shieldCoolingDown && !skipShieldOpening
             && !enemyEating && !targetInCobweb && !state.autoEating
             && state.botShieldDisabledTicks <= 0 && state.botShieldCooldownTicks <= 0
             && distance <= 4.0 && !fallingCritRelease) shouldShield = true;
