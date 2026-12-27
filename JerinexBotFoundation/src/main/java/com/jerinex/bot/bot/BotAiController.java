@@ -307,6 +307,7 @@ public final class BotAiController {
                 continue;
             }
             LivingEntity target = getCachedTarget(bot, id);
+            if (TeamFollowController.tick(bot, target)) continue;
             if (target == null || !target.isAlive()) {
                 State healingState = STATES.get(id);
                 if (healingState != null && healingState.windHealPhase > 0) finishWindchargeHeal(bot, healingState);
@@ -314,6 +315,8 @@ public final class BotAiController {
                 STATES.remove(id);
                 continue;
             }
+
+            if (MaceController.tick(bot, target, serverTick, server)) continue;
 
             State state = STATES.computeIfAbsent(id, ignored -> newState(bot, target));
             if (!target.getUuid().equals(state.target)) {
