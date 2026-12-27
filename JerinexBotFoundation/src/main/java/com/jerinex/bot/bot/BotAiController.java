@@ -1832,7 +1832,7 @@ public final class BotAiController {
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
         boolean armorDisadvantageEat = state.armorDisadvantageMode
-            && bot.getHealth() <= 16.0f && serverTick >= state.nextArmorEatTick
+            && serverTick >= state.nextArmorEatTick
             && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold;
         boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat || armorDisadvantageEat)
             && bot.getHungerManager().getFoodLevel() < 20;
