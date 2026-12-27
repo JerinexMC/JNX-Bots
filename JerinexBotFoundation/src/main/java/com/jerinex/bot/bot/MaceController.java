@@ -50,14 +50,14 @@ public final class MaceController {
 
         if (combo != null) {
             if (combo.phase == 1) {
-                if (tick == combo.startedAt + 1) equip(bot, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE, server);
+                if (tick == combo.startedAt + 1) equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
                 Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                 LivingEntity target = entity instanceof LivingEntity living && living.isAlive() ? living : null;
                 if (!combo.bluff && target != null && !bot.isOnGround() && bot.fallDistance > 0.0f
                     && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
                     if (isShielding(target)) {
-                        equip(bot, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE, server);
+                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
                         heroAttack(bot, target, server);
                         combo.phase = 2;
                         combo.actionAt = tick + 1;
