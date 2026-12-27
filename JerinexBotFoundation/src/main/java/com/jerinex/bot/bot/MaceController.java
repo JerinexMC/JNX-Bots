@@ -27,7 +27,7 @@ public final class MaceController {
         int phase;
         long startedAt;
         long actionAt;
-        boolean bluff;
+        boolean windChargeUsed;
         UUID target;
     }
 
@@ -53,7 +53,11 @@ public final class MaceController {
                 if (tick == combo.startedAt + 1) equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
                 Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                 LivingEntity target = entity instanceof LivingEntity living && living.isAlive() ? living : null;
-                if (!combo.bluff && target != null && !bot.isOnGround() && bot.fallDistance > 0.0f
+                if (target != null && combo.windChargeUsed) {
+                    face(bot, target);
+                    moveForward(bot, target);
+                }
+                if (target != null && !bot.isOnGround() && bot.fallDistance > 0.0f
                     && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
                     if (isShielding(target)) {
@@ -73,10 +77,12 @@ public final class MaceController {
             if (combo.phase == 2) {
                 if (tick >= combo.actionAt) {
                     Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
-                    if (!combo.bluff && entity instanceof LivingEntity target && target.isAlive()) {
+                    if (entity instanceof LivingEntity target && target.isAlive() && !isOnCooldown(id)) {
                         equip(bot, Items.MACE, server);
                         face(bot, target);
+                        moveForward(bot, target);
                         heroAttack(bot, target, server);
+                        // Lock the bot immediately after its mace attempt; the damage event also records real hits.
                         recordAttack(bot);
                     }
                     combo.phase = 3;
@@ -84,6 +90,11 @@ public final class MaceController {
                 return true;
             }
             if (combo.phase == 3) {
+                Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                if (combo.windChargeUsed && entity instanceof LivingEntity target && target.isAlive()) {
+                    face(bot, target);
+                    moveForward(bot, target);
+                }
                 if (bot.isOnGround()) {
                     finish(bot, server);
                     return false;
@@ -96,22 +107,22 @@ public final class MaceController {
         LivingEntity target = chooseTarget(bot, currentTarget);
         if (target == null || !isMaceOpportunity(target)) return false;
 
-        boolean onCooldown = isOnCooldown(id);
-        boolean bluff = onCooldown && RANDOM.nextFloat() < 0.08f;
-        if (onCooldown && !bluff) return false;
+        // No bluffing through cooldown: once a mace has been used, a new combo is forbidden.
+        if (isOnCooldown(id)) return false;
         if (!onCooldown && RANDOM.nextFloat() < 0.06f) return false;
 
         Combo next = new Combo();
         next.phase = 1;
         next.startedAt = tick;
         next.target = target.getUuid();
-        next.bluff = bluff;
+        next.windChargeUsed = false;
         COMBOS.put(id, next);
 
         faceDown(bot);
         if (bot.isOnGround()) bot.jump();
         equip(bot, Items.WIND_CHARGE, server);
         bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+        next.windChargeUsed = true;
         return true;
     }
 
@@ -213,6 +224,16 @@ public final class MaceController {
             bot.attack(target);
             bot.swingHand(Hand.MAIN_HAND);
         }
+    }
+
+    private static void moveForward(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d direction = target.getPos().subtract(bot.getPos());
+        direction = new Vec3d(direction.x, 0.0, direction.z);
+        if (direction.lengthSquared() < 1.0E-5) return;
+        direction = direction.normalize();
+        bot.setSprinting(true);
+        // Keep vertical launch/fall velocity intact while driving horizontally toward the opponent.
+        bot.setVelocity(direction.x * 0.42, bot.getVelocity().y, direction.z * 0.42);
     }
 
     private static void faceDown(ServerPlayerEntity bot) {
