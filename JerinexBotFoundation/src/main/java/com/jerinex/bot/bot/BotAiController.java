@@ -262,6 +262,7 @@ public final class BotAiController {
 
     public static void clearTarget(String botName) {
         String id = key(botName);
+        stop(BotManager.get(botName));
         TARGETS.remove(id);
         STATES.remove(id);
         KIT_CACHE.remove(id);
@@ -272,14 +273,15 @@ public final class BotAiController {
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
         RECENT_ATTACKERS.remove(id);
-        stop(BotManager.get(botName));
     }
 
     public static void resetBotState(String botName) {
+        stop(BotManager.get(botName));
         STATES.remove(key(botName));
     }
 
     public static void removeState(String botName) {
+        stop(BotManager.get(botName));
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
     }
