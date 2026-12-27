@@ -1829,14 +1829,18 @@ public final class BotAiController {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
             bot.setPitch(state.windHealPreviousPitch);
             if (--state.windHealTicks <= 0) {
-                state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+                state.windHealFoodUsesRemaining = countNearbyOpponents(bot, 5.0) >= 2
+                    ? 2 + RANDOM.nextInt(2) : 1 + RANDOM.nextInt(2);
                 state.windHealPhase = 3;
             }
             return true;
         }
 
         if (state.windHealPhase == 3) {
-            if (bot.isUsingItem()) return true;
+            if (bot.isUsingItem()) {
+                moveBackwardWhileEating(bot, target);
+                return true;
+            }
             int foodSlot = -1;
             for (int slot = 0; slot < bot.getInventory().size(); slot++) {
                 ItemStack stack = bot.getInventory().getStack(slot);
@@ -1849,20 +1853,36 @@ public final class BotAiController {
                 finishWindchargeHeal(bot, state);
                 return false;
             }
-            if (foodSlot >= 9) {
+            int previousFoodSlot = bot.getInventory().getSelectedSlot();
+            int sourceFoodSlot = foodSlot;
+            boolean swappedFood = foodSlot >= 9;
+            if (swappedFood) {
                 bot.getInventory().swapSlotWithHotbar(foodSlot);
-                foodSlot = bot.getInventory().getSelectedSlot();
+                foodSlot = previousFoodSlot;
             }
             state.windHealFoodSlot = foodSlot;
+            state.windHealFoodPreviousSlot = previousFoodSlot;
+            state.windHealFoodSourceSlot = sourceFoodSlot;
+            state.windHealFoodWasSwapped = swappedFood;
             bot.getInventory().setSelectedSlot(foodSlot);
-            bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
-            state.windHealFoodUsesRemaining--;
-            state.windHealPhase = 4;
-            return true;
+            var foodResult = bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+            if (foodResult.isAccepted()) {
+                state.windHealFoodUsesRemaining--;
+                state.windHealPhase = 4;
+                moveBackwardWhileEating(bot, target);
+                return true;
+            }
+            restoreWindHealFoodSlot(bot, state);
+            finishWindchargeHeal(bot, state);
+            return false;
         }
 
         if (state.windHealPhase == 4) {
-            if (bot.isUsingItem()) return true;
+            if (bot.isUsingItem()) {
+                moveBackwardWhileEating(bot, target);
+                return true;
+            }
+            restoreWindHealFoodSlot(bot, state);
             state.windHealPhase = 3;
             return true;
         }
@@ -1870,7 +1890,22 @@ public final class BotAiController {
         return false;
     }
 
+    private static void restoreWindHealFoodSlot(ServerPlayerEntity bot, State state) {
+        if (state.windHealFoodWasSwapped && state.windHealFoodSourceSlot >= 9
+            && state.windHealFoodSourceSlot < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(state.windHealFoodSourceSlot);
+        }
+        if (state.windHealFoodPreviousSlot >= 0) {
+            bot.getInventory().setSelectedSlot(state.windHealFoodPreviousSlot);
+        }
+        state.windHealFoodPreviousSlot = -1;
+        state.windHealFoodSourceSlot = -1;
+        state.windHealFoodWasSwapped = false;
+        state.windHealFoodSlot = -1;
+    }
+
     private static void finishWindchargeHeal(ServerPlayerEntity bot, State state) {
+        restoreWindHealFoodSlot(bot, state);
         bot.setPitch(state.windHealPreviousPitch);
         bot.getInventory().setSelectedSlot(Math.max(0, Math.min(8, state.windHealPreviousSlot)));
         state.windHealPhase = 0;
