@@ -215,7 +215,7 @@ public final class BotAiController {
             State state = STATES.get(id);
             if (state != null && state.botShielding && hasAxeOrMace(attacker)) {
                 // Let Minecraft apply its normal shield-disable mechanics; do not impose a 5-second AI lockout.
-                state.botShieldDisabledTicks = 0;
+                state.botShieldDisabledTicks = 100;
             }
             if (attacker instanceof PlayerEntity && attacker.isSprinting()
                 && BotManager.difficulty(bot.getName().getString()).equals("medium") && state != null) {
@@ -611,7 +611,7 @@ public final class BotAiController {
             boolean normalAttackAllowed = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0
-                && (state.firstEncounterAxeActive ? pCritFalling : (pCritFalling || serverTick - state.lastBotDamageTick >= 8))
+                && (state.axeBreakReady || state.shieldCounterReady || (state.firstEncounterAxeActive ? pCritFalling : (pCritFalling || serverTick - state.lastBotDamageTick >= 8)))
                 && cooldown >= 0.90f && state.shieldStunDelay <= 0
                 && (!state.shieldCounterJumped || state.shieldCounterReady);
             boolean urgentFacing = urgentShieldFollowup && isFacingTarget(bot, target, 35.0f);
@@ -668,7 +668,8 @@ public final class BotAiController {
                         state.axeBreakReadyTicks = 0;
                         state.axeBreakDelay = -1;
                         state.shieldBreakWaitTicks = -1;
-                        state.shieldBreakCooldownTicks = 60;
+                        state.shieldBreakCooldownTicks = 100;
+                        state.targetShieldDisabledTicks = 100;
                         state.enemyShieldHoldTicks = 0;
                         state.targetShieldDisabledTicks = 0;
                         state.successfulHitsInCombo = 0;
