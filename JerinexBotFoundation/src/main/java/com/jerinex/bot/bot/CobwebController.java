@@ -51,7 +51,7 @@ public final class CobwebController {
         long waterPlacedTick = -1;
         int waterSlot = -1;
         int waterPreviousSlot = -1;
-        long waterCooldownUntil;
+        long waterCooldownUntil;\n        long nextWebCheckTick;
         int pressurePlateReactionTicks = -1;
         int successfulHitsSinceHitweb;
         int nextHitWebAt = nextHitWebThreshold();
@@ -266,15 +266,14 @@ public final class CobwebController {
             brain.waterReactionTicks = -1;
             brain.hitsWhileWebbed = 0;
             brain.waterHitThreshold = 3 + RANDOM.nextInt(3);
+            brain.nextWebCheckTick = tick + 60;
             return;
         }
-        // Emergency threshold: being trapped at four hearts or lower is enough;
-        // otherwise escape after the randomized 3-5 received hits while webbed.
-        if (bot.getHealth() <= 8.0f) {
-            brain.waterReactionTicks = 1;
-        } else if (brain.hitsWhileWebbed >= brain.waterHitThreshold && brain.waterReactionTicks < 0) {
-            brain.waterReactionTicks = 1;
-        }
+        // Re-scan a trapped bot every 3 seconds. A completed water escape never
+        // re-arms until this interval has elapsed, even if the cobweb remains.
+        if (tick < brain.nextWebCheckTick || tick < brain.waterCooldownUntil) return;
+        brain.nextWebCheckTick = tick + 60;
+        brain.waterReactionTicks = 1;
         if (target != null && "medium".equals(difficulty)) {
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             if (distance < 3.0 || distance > 6.0) return;
@@ -310,7 +309,7 @@ public final class CobwebController {
             brain.waterPos = waterPlacePos.toImmutable();
             brain.waterPlacedTick = tick;
             brain.waterReturnTicks = countNearbyCobwebBlocks(world, bot.getBlockPos()) >= 3 ? 12 : 6;
-            brain.waterCooldownUntil = tick + 100;
+            brain.waterCooldownUntil = tick + 60;
             brain.waterSlot = slot;
             brain.waterPreviousSlot = previous;
         } else {
@@ -434,7 +433,7 @@ public final class CobwebController {
     }
 
     private static boolean isSafePlacement(World world, BlockPos pos) {
-        if (!world.getBlockState(pos).isAir()) return false;
+        BlockState existing = world.getBlockState(pos);\n        if (!(existing.isAir() || existing.isOf(Blocks.SHORT_GRASS) || existing.isOf(Blocks.TALL_GRASS)\n            || existing.isOf(Blocks.FERN) || existing.isOf(Blocks.LARGE_FERN))) return false;
         if (!hasNearbySupport(world, pos)) return false;
         BlockState state = Blocks.COBWEB.getDefaultState();
         return state.canPlaceAt(world, pos);
@@ -443,7 +442,7 @@ public final class CobwebController {
     private static boolean hasNearbySupport(World world, BlockPos pos) {
         for (BlockPos neighbor : new BlockPos[]{pos.down(), pos.up(), pos.north(), pos.south(), pos.east(), pos.west()}) {
             BlockState support = world.getBlockState(neighbor);
-            if (!support.isAir() && !support.isOf(Blocks.COBWEB) && !support.isOf(Blocks.WATER)) return true;
+            if (support.isSolidBlock(world, neighbor) && !support.isOf(Blocks.COBWEB) && !support.isOf(Blocks.WATER)) return true;
         }
         return false;
     }
