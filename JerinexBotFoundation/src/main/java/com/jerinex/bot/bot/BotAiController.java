@@ -339,6 +339,7 @@ public final class BotAiController {
             if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
             if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()),
                 serverTick, needsFoodBeforeMining && hasFoodInInventory(bot))) continue;
+            if (IncomingWindchargeController.tick(bot, serverTick)) continue;
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
                 equipBestArmor(bot);
@@ -2452,7 +2453,8 @@ public final class BotAiController {
 
     private static boolean hasExternalPriorityAction(ServerPlayerEntity bot) {
         var tags = bot.getCommandTags();
-        return tags.contains("botrinex_action_priority")
+        return tags.contains("jnx_incoming_windcharge_emergency")
+            || tags.contains("botrinex_action_priority")
             || tags.contains("jnx_hit_select")
             || tags.contains("jnx_uppercut_windup")
             || tags.contains("jnx_p_crit_gate")
