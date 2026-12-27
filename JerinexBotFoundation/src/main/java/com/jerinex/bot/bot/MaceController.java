@@ -175,6 +175,16 @@ public final class MaceController {
         }
     }
 
+    private static void equip(ServerPlayerEntity bot, MinecraftServer server, net.minecraft.item.Item... items) {
+        for (net.minecraft.item.Item item : items) {
+            boolean found = has(bot, item);
+            if (found) {
+                equip(bot, item, server);
+                return;
+            }
+        }
+    }
+
     private static void equip(ServerPlayerEntity bot, net.minecraft.item.Item item, MinecraftServer server) {
         int slot = -1;
         for (int i = 0; i < bot.getInventory().size(); i++) if (bot.getInventory().getStack(i).isOf(item)) { slot = i; break; }
