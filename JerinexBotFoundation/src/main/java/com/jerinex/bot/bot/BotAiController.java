@@ -278,6 +278,19 @@ public final class BotAiController {
 
     public static void tick(MinecraftServer server) {
         serverTick++;
+        if (!BotConfig.get().combatEnabled) {
+            for (ServerPlayerEntity bot : BotManager.all()) {
+                if (bot == null) continue;
+                String botId = key(bot.getName().getString());
+                State activeState = STATES.get(botId);
+                if (activeState != null && activeState.windHealPhase > 0) {
+                    finishWindchargeHeal(bot, activeState);
+                }
+                stop(bot);
+                STATES.remove(botId);
+            }
+            return;
+        }
         for (ServerPlayerEntity bot : BotManager.all()) {
             if (bot == null || !bot.isAlive()) continue;
 
