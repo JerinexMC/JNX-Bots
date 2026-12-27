@@ -145,7 +145,7 @@ public final class CobwebController {
             return true;
         }
 
-        if (isWebbedHead(bot)) return false;
+        if (findCobwebTouchingHead(bot) != null) return false;
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
         if (distance > 3.5) return false;
 
