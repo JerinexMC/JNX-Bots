@@ -7,6 +7,9 @@
   "authors": ["Jerinex"],
   "license": "All-Rights-Reserved",
   "environment": "*",
+  "mixins": [
+    "jerinexbot.mixins.json"
+  ],
   "entrypoints": {
     "main": [
       "com.jerinex.bot.JerinexBot"
