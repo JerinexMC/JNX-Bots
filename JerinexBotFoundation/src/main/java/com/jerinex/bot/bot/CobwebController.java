@@ -507,7 +507,7 @@ public final class CobwebController {
         World world = bot.getEntityWorld();
         if (!isSafePlacement(world, feet)) return false;
         world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3);
-        if (!isSafePlacement(world, head)) {
+        if (!world.getBlockState(head).isAir() || !Blocks.COBWEB.getDefaultState().canPlaceAt(world, head)) {
             world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
             return false;
         }
@@ -592,7 +592,7 @@ public final class CobwebController {
     private static void moveBackwardAndJump(ServerPlayerEntity bot) {
         PlayerEntity opponent = bot.getEntityWorld().getPlayers().stream()
             .filter(player -> player != bot && player.isAlive() && !bot.isTeammate(player))
-            .min(java.util.Comparator.comparingDouble(bot::squaredDistanceTo)).orElse(null);
+            .min(java.util.Comparator.comparingDouble(player -> bot.squaredDistanceTo(player))).orElse(null);
         Vec3d away = opponent == null
             ? bot.getRotationVec(1.0f).multiply(-1.0)
             : new Vec3d(bot.getX() - opponent.getX(), 0.0, bot.getZ() - opponent.getZ());
