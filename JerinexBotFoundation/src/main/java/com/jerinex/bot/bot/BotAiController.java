@@ -335,6 +335,7 @@ public final class BotAiController {
                         || (priorState != null && priorState.armorDisadvantageMode
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
+            IncomingWindchargeController.cancelIfCobwebbed(bot);
             if (CobwebController.tickWebBubble(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
             if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()),
