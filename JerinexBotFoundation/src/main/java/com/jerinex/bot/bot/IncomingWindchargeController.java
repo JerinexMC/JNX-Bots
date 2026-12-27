@@ -72,7 +72,7 @@ public final class IncomingWindchargeController {
             brain.opponent = opponent.getUuid();
             brain.stateStartedTick = currentTick;
             brain.cooldownUntilTick = currentTick + REPEAT_COOLDOWN_TICKS;
-            brain.lastThreatPosition = projectile.getPos();
+            brain.lastThreatPosition = new Vec3d(projectile.getX(), projectile.getY(), projectile.getZ());
             brain.lastThreatVelocity = projectile.getVelocity();
             bot.getCommandTags().add(ACTION_TAG);
         }
@@ -151,7 +151,7 @@ public final class IncomingWindchargeController {
     private static void applyEvasiveMovement(ServerPlayerEntity bot, Brain brain) {
         WindChargeEntity projectile = brain.projectile;
         if (projectile != null && projectile.isAlive()) {
-            brain.lastThreatPosition = projectile.getPos();
+            brain.lastThreatPosition = new Vec3d(projectile.getX(), projectile.getY(), projectile.getZ());
             brain.lastThreatVelocity = projectile.getVelocity();
         }
 
