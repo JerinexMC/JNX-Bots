@@ -177,6 +177,13 @@ public final class BotAiController {
         int armorEatHitBaseline;
         long nextArmorEatTick;
         long nextAutoPotionTick;
+        int windHealPhase;
+        int windHealSlot = -1;
+        int windHealPreviousSlot = -1;
+        float windHealPreviousPitch;
+        int windHealTicks;
+        int windHealFoodUsesRemaining;
+        int windHealFoodSlot = -1;
         int axeBreakReadyTicks;
         int shieldBreakPlan = -1; // Hard: 0 axe, 1 wait, 2 flank, 3 pressure.
         long lastObservedTargetSwingTick = -1;
@@ -215,7 +222,7 @@ public final class BotAiController {
     }
 
     public static void recordDamage(ServerPlayerEntity bot, LivingEntity attacker, boolean shieldBlocked) {
-        if (bot != null && attacker != null && attacker != bot && attacker.isAlive()) {
+        if (bot != null && attacker != null && attacker != bot && attacker.isAlive() && !isFriendly(bot, attacker)) {
             String id = key(bot.getName().getString());
             REVENGE_TARGETS.put(id, attacker.getUuid());
             RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>()).put(attacker.getUuid(), serverTick);
@@ -299,6 +306,7 @@ public final class BotAiController {
                 STATES.put(id, state);
             }
 
+            if (tickWindchargeHeal(bot, target, state)) continue;
             updateCombatSignals(bot, target, state);
             boolean targetEatingGoldenApple = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && (Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("golden_apple")
@@ -1733,6 +1741,91 @@ public final class BotAiController {
             || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
     }
 
+    private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (state.windHealPhase == 0) {
+            if (bot.getHealth() > 8.0f || bot.getHealth() > target.getHealth() - 1.5f || isCobwebbed(bot)) return false;
+            int chargeSlot = -1;
+            for (int slot = 0; slot < 9; slot++) {
+                ItemStack stack = bot.getInventory().getStack(slot);
+                if (!stack.isEmpty() && stack.isOf(Items.WIND_CHARGE)) { chargeSlot = slot; break; }
+            }
+            if (chargeSlot < 0) return false;
+            state.windHealPreviousSlot = bot.getInventory().getSelectedSlot();
+            state.windHealPreviousPitch = bot.getPitch();
+            state.windHealSlot = chargeSlot;
+            bot.getInventory().setSelectedSlot(chargeSlot);
+            bot.setPitch(90.0f);
+            if (bot.isOnGround()) bot.jump();
+            state.windHealPhase = 1;
+            state.windHealTicks = 2;
+            return true;
+        }
+
+        if (state.windHealPhase == 1) {
+            bot.getInventory().setSelectedSlot(state.windHealSlot);
+            bot.setPitch(90.0f);
+            if (--state.windHealTicks <= 0) {
+                ItemStack charge = bot.getMainHandStack();
+                if (!charge.isEmpty() && charge.isOf(Items.WIND_CHARGE)) {
+                    bot.interactionManager.interactItem(bot, bot.getEntityWorld(), charge, Hand.MAIN_HAND);
+                }
+                state.windHealPhase = 2;
+                state.windHealTicks = 1;
+            }
+            return true;
+        }
+
+        if (state.windHealPhase == 2) {
+            bot.getInventory().setSelectedSlot(state.windHealSlot);
+            bot.setPitch(state.windHealPreviousPitch);
+            if (--state.windHealTicks <= 0) {
+                state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+                state.windHealPhase = 3;
+            }
+            return true;
+        }
+
+        if (state.windHealPhase == 3) {
+            if (bot.isUsingItem()) return true;
+            int foodSlot = -1;
+            for (int slot = 0; slot < 9; slot++) {
+                ItemStack stack = bot.getInventory().getStack(slot);
+                if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
+                    foodSlot = slot;
+                    break;
+                }
+            }
+            if (foodSlot < 0 || state.windHealFoodUsesRemaining <= 0) {
+                finishWindchargeHeal(bot, state);
+                return false;
+            }
+            state.windHealFoodSlot = foodSlot;
+            bot.getInventory().setSelectedSlot(foodSlot);
+            bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+            state.windHealFoodUsesRemaining--;
+            state.windHealPhase = 4;
+            return true;
+        }
+
+        if (state.windHealPhase == 4) {
+            if (bot.isUsingItem()) return true;
+            state.windHealPhase = 3;
+            return true;
+        }
+        finishWindchargeHeal(bot, state);
+        return false;
+    }
+
+    private static void finishWindchargeHeal(ServerPlayerEntity bot, State state) {
+        bot.setPitch(state.windHealPreviousPitch);
+        bot.getInventory().setSelectedSlot(Math.max(0, Math.min(8, state.windHealPreviousSlot)));
+        state.windHealPhase = 0;
+        state.windHealSlot = -1;
+        state.windHealFoodSlot = -1;
+        state.windHealTicks = 0;
+        state.windHealFoodUsesRemaining = 0;
+    }
+
     private static boolean updateAutoPotions(ServerPlayerEntity bot, State state, LivingEntity target,
                                                double distance, BotConfig config) {
         if (!config.autoPotsEnabled || serverTick < state.nextAutoPotionTick
@@ -2034,7 +2127,7 @@ public final class BotAiController {
         UUID cachedId = TARGET_CACHE.get(id);
         Entity cachedEntity = cachedId == null ? null : bot.getEntityWorld().getEntity(cachedId);
         boolean cachedTargetValid = cachedEntity instanceof LivingEntity living
-            && living.isAlive() && living != bot;
+            && living.isAlive() && living != bot && !isFriendly(bot, living);
         boolean cachedAttacker = cachedId != null && RECENT_ATTACKERS.getOrDefault(id, Map.of()).containsKey(cachedId);
         boolean releasePressureTarget = cachedAttacker && cachedEntity instanceof PlayerEntity attacker
             && (bot.squaredDistanceTo(attacker) >= 9.0 || isCobwebbed(attacker));
@@ -2059,7 +2152,7 @@ public final class BotAiController {
             for (UUID attackerId : attackers.keySet()) {
                 Entity entity = bot.getEntityWorld().getEntity(attackerId);
                 boolean attackerIsBot = entity instanceof PlayerEntity p && BotManager.get(p.getName().getString()) != null;
-                if (entity instanceof PlayerEntity living && living.isAlive() && living != bot
+                if (entity instanceof PlayerEntity living && living.isAlive() && living != bot && !isFriendly(bot, living)
                     && (!attackerIsBot || BotConfig.forBot(bot.getName().getString()).targetBots)
                     && bot.squaredDistanceTo(living) < 9.0 && !isCobwebbed(living)) nearbyAttackers.add(living);
             }
@@ -2076,21 +2169,21 @@ public final class BotAiController {
             UUID revengeId = REVENGE_TARGETS.get(id);
             if (revengeId != null) {
                 Entity found = bot.getEntityWorld().getEntity(revengeId);
-                if (found instanceof PlayerEntity living && living.isAlive() && living != bot
+                if (found instanceof PlayerEntity living && living.isAlive() && living != bot && !isFriendly(bot, living)
                     && bot.squaredDistanceTo(living) < 9.0 && !isCobwebbed(living)) return living;
             }
         }
         UUID explicitId = TARGETS.get(id);
         if (explicitId != null) {
             Entity found = bot.getEntityWorld().getEntity(explicitId);
-            if (found instanceof LivingEntity living && living.isAlive() && living != bot) return living;
+            if (found instanceof LivingEntity living && living.isAlive() && living != bot && !isFriendly(bot, living)) return living;
             TARGETS.remove(id);
             BASE_TARGETS.remove(id);
         }
         UUID baseId = BASE_TARGETS.get(id);
         if (baseId != null) {
             Entity baseEntity = bot.getEntityWorld().getEntity(baseId);
-            if (baseEntity instanceof PlayerEntity basePlayer && basePlayer.isAlive() && basePlayer != bot
+            if (baseEntity instanceof PlayerEntity basePlayer && basePlayer.isAlive() && basePlayer != bot && !isFriendly(bot, basePlayer)
                 && bot.squaredDistanceTo(basePlayer) <= BotConfig.forBot(bot.getName().getString()).maxTargetDistance
                     * BotConfig.forBot(bot.getName().getString()).maxTargetDistance) return basePlayer;
             BASE_TARGETS.remove(id);
@@ -2101,7 +2194,7 @@ public final class BotAiController {
         double maxSq = profile.maxTargetDistance * profile.maxTargetDistance;
         for (PlayerEntity player : bot.getEntityWorld().getPlayers()) {
             boolean isBot = BotManager.get(player.getName().getString()) != null;
-            if (player == bot || !player.isAlive() || (isBot && !profile.targetBots)) continue;
+            if (player == bot || !player.isAlive() || isFriendly(bot, player) || (isBot && !profile.targetBots)) continue;
             double distanceSq = bot.squaredDistanceTo(player);
             if (distanceSq > maxSq) continue;
             double score = weaknessScore(player) + Math.sqrt(distanceSq) * 0.35;
@@ -2114,12 +2207,16 @@ public final class BotAiController {
     private static void recordNearbyAttackers(ServerPlayerEntity bot, String id) {
         Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
         for (PlayerEntity player : bot.getEntityWorld().getPlayers()) {
-            if (player == bot || !player.isAlive() || !player.handSwinging) continue;
+            if (player == bot || !player.isAlive() || isFriendly(bot, player) || !player.handSwinging) continue;
             if (bot.squaredDistanceTo(player) > 16.0) continue;
             Vec3d towardBot = bot.getEyePos().subtract(player.getEyePos()).normalize();
             if (player.getRotationVec(1.0f).normalize().dotProduct(towardBot) < 0.45) continue;
             attackers.put(player.getUuid(), serverTick);
         }
+    }
+
+    private static boolean isFriendly(LivingEntity first, LivingEntity second) {
+        return first != null && second != null && first != second && first.isTeammate(second);
     }
 
     private static boolean isCobwebbed(LivingEntity entity) {
