@@ -286,12 +286,16 @@ public final class BotAiController {
     }
 
     public static void resetBotState(String botName) {
-        stop(BotManager.get(botName));
+        ServerPlayerEntity bot = BotManager.get(botName);
+        stop(bot);
+        IncomingWindchargeController.reset(bot);
         STATES.remove(key(botName));
     }
 
     public static void removeState(String botName) {
-        stop(BotManager.get(botName));
+        ServerPlayerEntity bot = BotManager.get(botName);
+        stop(bot);
+        IncomingWindchargeController.reset(bot);
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
     }
@@ -303,6 +307,7 @@ public final class BotAiController {
                 if (bot == null) continue;
                 String botId = key(bot.getName().getString());
                 CobwebController.cancelTemporaryActions(bot);
+                IncomingWindchargeController.reset(bot);
                 State activeState = STATES.get(botId);
                 if (activeState != null && activeState.windHealPhase > 0) {
                     finishWindchargeHeal(bot, activeState);
