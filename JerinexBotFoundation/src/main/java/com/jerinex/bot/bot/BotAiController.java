@@ -11,6 +11,8 @@ import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.block.Blocks;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.world.ServerWorld;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
@@ -28,6 +30,8 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public final class BotAiController {
     private static final Map<String, UUID> TARGETS = new HashMap<>();
@@ -41,6 +45,7 @@ public final class BotAiController {
     private static final Map<String, Long> TARGET_SCAN_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
     private static final Random RANDOM = new Random();
+    private static final Logger LOGGER = Logger.getLogger(BotAiController.class.getName());
     private static long serverTick;
 
     private BotAiController() {}
@@ -187,6 +192,11 @@ public final class BotAiController {
         int windHealFoodPreviousSlot = -1;
         int windHealFoodSourceSlot = -1;
         boolean windHealFoodWasSwapped;
+        boolean windHealThenEat;
+        int windHealSourceSlot = -1;
+        boolean windHealChargeWasSwapped;
+        boolean windChargeAttackPending;
+        long nextWindchargeAttackTick;
         int autoEatUsesRemaining;
         boolean autoEatWasUsing;
         int autoEatPreviousSlot = -1;
@@ -1224,6 +1234,11 @@ public final class BotAiController {
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
+            if (state.successfulHitsInCombo == 2 && hasArmorPieceAtOrBelowDurability(bot, 0.20)
+                && target.getHealth() > bot.getHealth() && !isCobwebbed(target)
+                && hasWindChargeInInventory(bot)) {
+                state.windChargeAttackPending = true;
+            }
             if (BotManager.difficulty(bot.getName().getString()).equals("medium")) {
                 state.mediumSuccessfulHits++;
                 if (state.mediumSuccessfulHits >= 3) {
@@ -1808,54 +1823,75 @@ public final class BotAiController {
     }
 
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
-        // Never start or continue wind-charge healing while webbed; the regular
-        // food routine later in this tick remains free to handle normal eating.
+        // Wind charges are never used while the bot is trapped in a cobweb.
         if (isCobwebbed(bot)) {
             if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
+            state.windChargeAttackPending = false;
             return false;
         }
+
         if (state.windHealPhase == 0) {
-            if (bot.getHealth() > 8.0f || bot.getHealth() > target.getHealth() - 3.0f
-                || isCobwebbed(bot) || !hasFoodInInventory(bot)) return false;
-            int chargeSlot = -1;
-            for (int slot = 0; slot < 9; slot++) {
-                ItemStack stack = bot.getInventory().getStack(slot);
-                if (!stack.isEmpty() && stack.isOf(Items.WIND_CHARGE)) { chargeSlot = slot; break; }
-            }
+            double distance = Math.sqrt(bot.squaredDistanceTo(target));
+            boolean needsFood = shouldEatBeforeWindcharge(bot, target, state, distance);
+            boolean lowArmor = hasArmorPieceAtOrBelowDurability(bot, 0.20);
+            boolean preEatCharge = needsFood && hasWindChargeInInventory(bot)
+                && (lowArmor || RANDOM.nextFloat() < getWindchargeEatChance(bot));
+            boolean comboCharge = state.windChargeAttackPending && !isCobwebbed(target)
+                && target.getHealth() > bot.getHealth() && hasWindChargeInInventory(bot);
+            boolean spacingCharge = !needsFood && distance >= 3.1 && distance <= 4.0
+                && serverTick >= state.nextWindchargeAttackTick && !isCobwebbed(target)
+                && hasWindChargeInInventory(bot) && RANDOM.nextFloat() < (lowArmor ? 0.035f : 0.012f);
+
+            if (!preEatCharge && !comboCharge && !spacingCharge) return false;
+            int chargeSlot = findWindChargeSlot(bot);
             if (chargeSlot < 0) return false;
+
             state.windHealPreviousSlot = bot.getInventory().getSelectedSlot();
             state.windHealPreviousPitch = bot.getPitch();
+            state.windHealSourceSlot = chargeSlot;
+            state.windHealChargeWasSwapped = chargeSlot >= 9;
+            if (state.windHealChargeWasSwapped) {
+                bot.getInventory().swapSlotWithHotbar(chargeSlot);
+                chargeSlot = state.windHealPreviousSlot;
+            }
             state.windHealSlot = chargeSlot;
+            state.windHealThenEat = preEatCharge;
+            state.windChargeAttackPending = false;
+            state.nextWindchargeAttackTick = serverTick + (lowArmor ? 24 : 60);
             bot.getInventory().setSelectedSlot(chargeSlot);
-            bot.setPitch(90.0f);
-            if (bot.isOnGround()) bot.jump();
+            bot.setYaw(yawToTarget(bot, target));
+            bot.setHeadYaw(bot.getYaw());
+            bot.setPitch(pitchToTarget(bot, target));
+            runBotPlayerCommand(bot, "hotbar " + (chargeSlot + 1));
             state.windHealPhase = 1;
-            state.windHealTicks = 2;
+            state.windHealTicks = 1;
             return true;
         }
 
         if (state.windHealPhase == 1) {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
-            bot.setPitch(90.0f);
+            bot.setYaw(yawToTarget(bot, target));
+            bot.setHeadYaw(bot.getYaw());
+            bot.setPitch(pitchToTarget(bot, target));
             if (--state.windHealTicks <= 0) {
-                ItemStack charge = bot.getMainHandStack();
-                if (!charge.isEmpty() && charge.isOf(Items.WIND_CHARGE)) {
-                    bot.interactionManager.interactItem(bot, bot.getEntityWorld(), charge, Hand.MAIN_HAND);
-                }
+                runBotPlayerCommand(bot, "use once");
                 state.windHealPhase = 2;
-                state.windHealTicks = 1;
+                state.windHealTicks = 2;
             }
             return true;
         }
 
         if (state.windHealPhase == 2) {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
+            if (--state.windHealTicks > 0) return true;
             bot.setPitch(state.windHealPreviousPitch);
-            if (--state.windHealTicks <= 0) {
-                state.windHealFoodUsesRemaining = countNearbyOpponents(bot, 5.0) >= 2
-                    ? 2 + RANDOM.nextInt(2) : 1 + RANDOM.nextInt(2);
-                state.windHealPhase = 3;
+            if (!state.windHealThenEat) {
+                finishWindchargeHeal(bot, state);
+                return false;
             }
+            state.windHealFoodUsesRemaining = countNearbyOpponents(bot, 5.0) >= 2
+                ? 2 + RANDOM.nextInt(2) : 1 + RANDOM.nextInt(2);
+            state.windHealPhase = 3;
             return true;
         }
 
@@ -1913,6 +1949,83 @@ public final class BotAiController {
         return false;
     }
 
+    private static boolean shouldEatBeforeWindcharge(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        if (bot.getHungerManager().getFoodLevel() >= 20 || !hasFoodInInventory(bot)) return false;
+        boolean opponentEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
+            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        int opponentsWithinFive = countNearbyOpponents(bot, 5.0);
+        int opponentsWithinFour = countNearbyOpponents(bot, 4.0);
+        boolean armorDisadvantageEat = state.armorDisadvantageMode
+            && serverTick >= state.nextArmorEatTick
+            && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold;
+        return distance >= 6.0 || (opponentEating && bot.getHealth() < target.getHealth())
+            || bot.getHealth() <= 8.0f
+            || (bot.getHealth() <= 10.0f && opponentsWithinFour >= 2)
+            || armorDisadvantageEat;
+    }
+
+    private static float getWindchargeEatChance(ServerPlayerEntity bot) {
+        double lowestRemaining = 1.0;
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
+        }) {
+            ItemStack armor = bot.getEquippedStack(slot);
+            if (armor.isEmpty() || !armor.isDamageable()) continue;
+            double remaining = (double) (armor.getMaxDamage() - armor.getDamage()) / armor.getMaxDamage();
+            lowestRemaining = Math.min(lowestRemaining, remaining);
+        }
+        return (float) Math.max(0.08, 0.45 * (1.0 - lowestRemaining));
+    }
+
+    private static boolean hasArmorPieceAtOrBelowDurability(ServerPlayerEntity bot, double threshold) {
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
+        }) {
+            ItemStack armor = bot.getEquippedStack(slot);
+            if (armor.isEmpty() || !armor.isDamageable()) continue;
+            double remaining = (double) (armor.getMaxDamage() - armor.getDamage()) / armor.getMaxDamage();
+            if (remaining <= threshold) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasWindChargeInInventory(ServerPlayerEntity bot) {
+        return findWindChargeSlot(bot) >= 0;
+    }
+
+    private static int findWindChargeSlot(ServerPlayerEntity bot) {
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            if (bot.getInventory().getStack(slot).isOf(Items.WIND_CHARGE)) return slot;
+        }
+        return -1;
+    }
+
+    private static float yawToTarget(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d delta = target.getEyePos().subtract(bot.getEyePos());
+        return (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
+    }
+
+    private static float pitchToTarget(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d delta = target.getEyePos().subtract(bot.getEyePos());
+        double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
+        return (float) -Math.toDegrees(Math.atan2(delta.y, horizontal));
+    }
+
+    private static void runBotPlayerCommand(ServerPlayerEntity bot, String action) {
+        ServerWorld world = (ServerWorld) bot.getEntityWorld();
+        try {
+            world.getServer().getCommandManager().getDispatcher().execute(
+                "player " + bot.getName().getString() + " " + action,
+                world.getServer().getCommandSource()
+            );
+        } catch (CommandSyntaxException exception) {
+            LOGGER.log(Level.WARNING, "Failed to run player command for bot "
+                + bot.getName().getString() + ": " + action, exception);
+        }
+    }
+
     private static void restoreWindHealFoodSlot(ServerPlayerEntity bot, State state) {
         if (state.windHealFoodWasSwapped && state.windHealFoodSourceSlot >= 9
             && state.windHealFoodSourceSlot < bot.getInventory().size()) {
@@ -1929,10 +2042,19 @@ public final class BotAiController {
 
     private static void finishWindchargeHeal(ServerPlayerEntity bot, State state) {
         restoreWindHealFoodSlot(bot, state);
+        if (state.windHealChargeWasSwapped && state.windHealSourceSlot >= 9
+            && state.windHealSourceSlot < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(state.windHealSourceSlot);
+        }
+        if (state.windHealPreviousSlot >= 0) {
+            bot.getInventory().setSelectedSlot(Math.max(0, Math.min(8, state.windHealPreviousSlot)));
+        }
         bot.setPitch(state.windHealPreviousPitch);
-        bot.getInventory().setSelectedSlot(Math.max(0, Math.min(8, state.windHealPreviousSlot)));
         state.windHealPhase = 0;
         state.windHealSlot = -1;
+        state.windHealSourceSlot = -1;
+        state.windHealChargeWasSwapped = false;
+        state.windHealThenEat = false;
         state.windHealFoodSlot = -1;
         state.windHealTicks = 0;
         state.windHealFoodUsesRemaining = 0;
