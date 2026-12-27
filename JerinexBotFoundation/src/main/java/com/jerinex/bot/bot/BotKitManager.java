@@ -72,7 +72,7 @@ public final class BotKitManager {
                     if (snbt.contains("minecraft:air")) {
                         decoded.add(ItemStack.EMPTY);
                     } else {
-                        NbtElement data = StringNbtReader.parse(new StringReader(snbt));
+                        NbtElement data = StringNbtReader.fromOps(NbtOps.INSTANCE).read(new StringReader(snbt));
                         decoded.add(ItemStack.CODEC.parse(ops, data).getOrThrow().copy());
                     }
                 } else if (element.isJsonObject()
