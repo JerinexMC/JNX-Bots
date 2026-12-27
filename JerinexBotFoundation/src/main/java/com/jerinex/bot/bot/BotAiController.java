@@ -6,6 +6,8 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.Entity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.component.DataComponentTypes;
+import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.block.Blocks;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -205,6 +207,10 @@ public final class BotAiController {
     }
 
     public static void recordDamage(ServerPlayerEntity bot, LivingEntity attacker) {
+        recordDamage(bot, attacker, false);
+    }
+
+    public static void recordDamage(ServerPlayerEntity bot, LivingEntity attacker, boolean shieldBlocked) {
         if (bot != null && attacker != null && attacker != bot && attacker.isAlive()) {
             String id = key(bot.getName().getString());
             REVENGE_TARGETS.put(id, attacker.getUuid());
@@ -219,7 +225,7 @@ public final class BotAiController {
             CobwebController.recordDamage(bot);
             TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after taking damage.
             State state = STATES.get(id);
-            if (state != null && (state.botShielding || bot.isUsingItem()) && hasAxeOrMace(attacker)) {
+            if (state != null && (shieldBlocked || state.botShielding || bot.isUsingItem()) && hasAxeOrMace(attacker)) {
                 state.botShieldDisabledTicks = Math.max(state.botShieldDisabledTicks, 100);
                 state.botShieldCooldownTicks = Math.max(state.botShieldCooldownTicks, 100);
                 bot.getItemCooldownManager().set(Items.SHIELD, 100);
@@ -526,6 +532,7 @@ public final class BotAiController {
             else state.pressureTrapStrafeTicks = 0;
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
+            if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             updateAutoEat(bot, state, target, distance);
             if (CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
@@ -1699,6 +1706,97 @@ public final class BotAiController {
         // The attack loop above is responsible for the brief falling-only release window.
         bot.setSprinting(bot.isOnGround()
             || (BotConfig.forBot(bot.getName().getString()).fallingSprintHitTech && bot.getVelocity().y < 0.0));
+    }
+
+    private static boolean updateAutoPotions(ServerPlayerEntity bot, State state, LivingEntity target,
+                                               double distance, BotConfig config) {
+        if (!config.autoPotsEnabled || serverTick < state.nextAutoPotionTick
+            || bot.isUsingItem() || state.autoEating || hasExternalPriorityAction(bot)) return false;
+        state.nextAutoPotionTick = serverTick + 10;
+
+        // Healing potions are reserved for a bot missing armor and close to defeat.
+        // If the opponent is webbed, let the food routine handle recovery instead.
+        if (isMissingArmor(bot) && bot.getHealth() <= 6.0f && distance <= 4.0 && !isCobwebbed(target)) {
+            int healingSlot = findPotionSlot(bot, true);
+            if (healingSlot >= 0) return throwSplashPotion(bot, healingSlot);
+        }
+
+        for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || !stack.isOf(Items.SPLASH_POTION)) continue;
+            PotionContentsComponent contents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            if (contents == null) continue;
+            boolean hasBeneficialEffect = false;
+            boolean effectMissing = false;
+            for (StatusEffectInstance effect : contents.getEffects()) {
+                if (!effect.getEffectType().value().isBeneficial()) continue;
+                hasBeneficialEffect = true;
+                if (!bot.hasStatusEffect(effect.getEffectType())) effectMissing = true;
+            }
+            if (hasBeneficialEffect && effectMissing) return throwSplashPotion(bot, slot);
+        }
+        return false;
+    }
+
+    private static int findPotionSlot(ServerPlayerEntity bot, boolean healingOnly) {
+        for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || !stack.isOf(Items.SPLASH_POTION)) continue;
+            PotionContentsComponent contents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            if (contents == null) continue;
+            for (StatusEffectInstance effect : contents.getEffects()) {
+                if (healingOnly && effect.getEffectType().equals(StatusEffects.INSTANT_HEALTH)) return slot;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean throwSplashPotion(ServerPlayerEntity bot, int sourceSlot) {
+        var inventory = bot.getInventory();
+        int previousSelected = inventory.getSelectedSlot();
+        int previousHotbar = previousSelected;
+        boolean swappedFromMainInventory = sourceSlot >= 9;
+        if (swappedFromMainInventory) {
+            int temporarySlot = -1;
+            for (int slot = 0; slot < 9; slot++) {
+                if (inventory.getStack(slot).isEmpty()) { temporarySlot = slot; break; }
+            }
+            if (temporarySlot < 0) {
+                for (int slot = 0; slot < 9; slot++) {
+                    ItemStack candidate = inventory.getStack(slot);
+                    if (candidate.isEmpty()) { temporarySlot = slot; break; }
+                    String id = Registries.ITEM.getId(candidate.getItem()).getPath();
+                    if (id.equals("dirt") || id.equals("cobblestone") || id.equals("stone")
+                        || id.equals("experience_bottle") || id.equals("torch") || id.equals("arrow")
+                        || id.equals("oak_log") || id.equals("stick")) { temporarySlot = slot; break; }
+                }
+            }
+            if (temporarySlot < 0) temporarySlot = previousSelected;
+            inventory.setSelectedSlot(temporarySlot);
+            inventory.swapSlotWithHotbar(sourceSlot);
+        } else {
+            inventory.setSelectedSlot(sourceSlot);
+        }
+
+        float previousPitch = bot.getPitch();
+        bot.setPitch(90.0f);
+        bot.interactionManager.interactItem(bot, bot.getEntityWorld(), Hand.MAIN_HAND);
+        bot.setPitch(previousPitch);
+
+        if (swappedFromMainInventory) inventory.swapSlotWithHotbar(sourceSlot);
+        inventory.setSelectedSlot(previousHotbar);
+        inventory.markDirty();
+        return true;
+    }
+
+    private static boolean isMissingArmor(ServerPlayerEntity bot) {
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
+        }) {
+            if (bot.getEquippedStack(slot).isEmpty()) return true;
+        }
+        return false;
     }
 
     private static void updateAutoEat(ServerPlayerEntity bot, State state, LivingEntity target, double distance) {
