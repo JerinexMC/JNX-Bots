@@ -304,6 +304,18 @@ public final class BotAiController {
 
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
+            LivingEntity target = getCachedTarget(bot, id);
+            State priorState = STATES.get(id);
+            boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
+            double priorDistance = target == null ? 0.0 : Math.sqrt(bot.squaredDistanceTo(target));
+            boolean needsFoodBeforeMining = activeFoodUse
+                || (bot.getHungerManager().getFoodLevel() < 20
+                    && (bot.getHealth() <= 10.0f || (target != null && priorDistance >= 6.0)
+                        || (priorState != null && priorState.armorDisadvantageMode
+                            && serverTick >= priorState.nextArmorEatTick
+                            && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
+            if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
             if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
@@ -314,18 +326,6 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
-            LivingEntity target = getCachedTarget(bot, id);
-            State priorState = STATES.get(id);
-            boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
-                && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
-            double priorDistance = target == null ? Double.POSITIVE_INFINITY : Math.sqrt(bot.squaredDistanceTo(target));
-            boolean needsFoodBeforeMining = activeFoodUse
-                || (bot.getHungerManager().getFoodLevel() < 20
-                    && (bot.getHealth() <= 10.0f || priorDistance >= 6.0
-                        || (priorState != null && priorState.armorDisadvantageMode
-                            && serverTick >= priorState.nextArmorEatTick
-                            && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
-            if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
             if (TeamFollowController.tick(bot, target)) continue;
             if (target == null || !target.isAlive()) {
                 State healingState = STATES.get(id);
