@@ -12,8 +12,10 @@ base {
 
 repositories {}
 
-mixin {
-    defaultRefmapName = "jerinexbot-refmap.json"
+loom {
+    mixin {
+        defaultRefmapName = "jerinexbot-refmap.json"
+    }
 }
 
 dependencies {
