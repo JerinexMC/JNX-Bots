@@ -260,7 +260,7 @@ public final class CobwebController {
     public static boolean tickWateringAway(ServerPlayerEntity bot, String difficulty, long tick) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
-        if (handleWebBubble(bot, tick, brain)) return true;
+        if (handleWebBubble(bot, difficulty, tick, brain)) return true;
         // Never let the periodic water fallback cancel a normal food-use action.
         if (bot.isUsingItem() && isFood(bot.getActiveItem())) return false;
         handleWateringAway(bot, null, difficulty, tick, brain);
@@ -461,7 +461,9 @@ public final class CobwebController {
         brain.miningWasHeadWebbed = false;
     }
 
-    private static boolean handleWebBubble(ServerPlayerEntity bot, long tick, Brain brain) {
+    private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain) {
+        CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
+        if (!profile.webBubble || !profile.wateringAway) return false;
         ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
         boolean hasHelmet = !helmet.isEmpty();
         if (hasHelmet) {
