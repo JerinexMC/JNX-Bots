@@ -179,16 +179,15 @@ public final class BotKitManager {
         JsonObject o=new JsonObject(); o.addProperty("id","minecraft:"+item); o.addProperty("count",count);
         if(components!=null) {
             JsonObject c=new JsonObject();
+            JsonObject enchantments=new JsonObject();
             for(var e:components.entrySet()) {
-                if(e.getKey().equals("potion_contents")) c.add("minecraft:potion_contents",GSON.toJsonTree(e.getValue()));
-                else {
-                    JsonObject levels=new JsonObject();
-                    for(var en:components.entrySet()) levels.addProperty("minecraft:"+en.getKey(),((Number)en.getValue()).intValue());
-                    JsonObject enchantments=new JsonObject();
-                    enchantments.add("levels",levels);
-                    c.add("minecraft:enchantments",enchantments);
+                if(e.getKey().equals("potion_contents")) {
+                    c.add("minecraft:potion_contents",GSON.toJsonTree(e.getValue()));
+                } else if(e.getValue() instanceof Number level) {
+                    enchantments.addProperty(e.getKey(),level.intValue());
                 }
             }
+            if(enchantments.size()>0) c.add("minecraft:enchantments",enchantments);
             o.add("components",c);
         }
         a.set(slot,o);
