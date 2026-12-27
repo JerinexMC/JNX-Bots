@@ -59,7 +59,7 @@ public final class TeamFollowController {
         Vec3d delta = desired.subtract(new Vec3d(bot.getX(), bot.getY(), bot.getZ()));
         double distance = delta.horizontalLength();
 
-        Vec3d lookPoint = player.getPos().add(player.getVelocity().multiply(2.0)).add(0.0, 1.0, 0.0);
+        Vec3d lookPoint = new Vec3d(player.getX(), player.getY(), player.getZ()).add(player.getVelocity().multiply(2.0)).add(0.0, 1.0, 0.0);
         Vec3d look = lookPoint.subtract(bot.getEyePos());
         float targetYaw = (float)(Math.atan2(look.z, look.x) * 180.0 / Math.PI) - 90.0f;
         float targetPitch = (float)(-Math.atan2(look.y, Math.max(0.001, look.horizontalLength())) * 180.0 / Math.PI);
