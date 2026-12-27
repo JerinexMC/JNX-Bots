@@ -3,6 +3,8 @@ package com.jerinex.bot.bot;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.network.ServerPlayNetworkHandler;
+import com.jerinex.bot.mixin.ServerPlayerEntityAccessor;
 import net.minecraft.network.packet.s2c.play.PlayerListS2CPacket;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.Vec2f;
@@ -217,7 +219,7 @@ public final class BotManager {
             .toList();
 
         java.util.List<ServerPlayerEntity> latencySources = realPlayers.stream()
-            .filter(player -> player.networkHandler.getLatency() > 0)
+            .filter(player -> networkHandler(player).getLatency() > 0)
             .toList();
 
         for (ServerPlayerEntity bot : BOTS.values()) {
@@ -225,14 +227,18 @@ public final class BotManager {
             int displayedLatency = 42;
             if (!latencySources.isEmpty()) {
                 ServerPlayerEntity sample = latencySources.get(ThreadLocalRandom.current().nextInt(latencySources.size()));
-                displayedLatency = Math.max(1, sample.networkHandler.getLatency());
+                displayedLatency = Math.max(1, networkHandler(sample).getLatency());
             }
             FAKE_TAB_LATENCIES.put(bot.getUuid(), displayedLatency);
             PlayerListS2CPacket packet = new PlayerListS2CPacket(PlayerListS2CPacket.Action.UPDATE_LATENCY, bot);
             for (ServerPlayerEntity viewer : realPlayers) {
-                viewer.networkHandler.sendPacket(packet);
+                networkHandler(viewer).sendPacket(packet);
             }
         }
+    }
+
+    private static ServerPlayNetworkHandler networkHandler(ServerPlayerEntity player) {
+        return ((ServerPlayerEntityAccessor) (Object) player).jerinexbot$getNetworkHandler();
     }
 
     private static void applySkin(ServerPlayerEntity bot, MinecraftServer server) {
