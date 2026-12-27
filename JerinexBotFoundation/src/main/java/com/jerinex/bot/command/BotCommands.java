@@ -50,6 +50,10 @@ public final class BotCommands {
                                 })))))
                 .then(literal("register")
                     .then(argument("name", StringArgumentType.word())
+                        .suggests((context, builder) -> {
+                            context.getSource().getServer().getPlayerManager().getPlayerList().forEach(p -> builder.suggest(p.getName().getString()));
+                            return builder.buildFuture();
+                        })
                         .executes(context -> {
                             String name = StringArgumentType.getString(context, "name");
                             ServerPlayerEntity player = BotManager.registerExisting(name, context.getSource().getServer());
@@ -64,6 +68,7 @@ public final class BotCommands {
                 )
                 .then(literal("despawn")
                     .then(argument("name", StringArgumentType.word())
+                        .suggests((context, builder) -> { BotManager.all().forEach(p -> builder.suggest(p.getName().getString())); return builder.buildFuture(); })
                         .executes(context -> {
                             String name = StringArgumentType.getString(context, "name");
                             try {
@@ -124,6 +129,11 @@ public final class BotCommands {
                     )
                     .then(literal("give")
                         .then(argument("bot", StringArgumentType.word())
+                            .suggests((context, builder) -> {
+                                BotManager.all().forEach(p -> builder.suggest(p.getName().getString()));
+                                context.getSource().getServer().getPlayerManager().getPlayerList().forEach(p -> builder.suggest(p.getName().getString()));
+                                return builder.buildFuture();
+                            })
                             .then(argument("kit", StringArgumentType.word())
                                 .suggests((context, builder) -> {
                                     BotKitManager.names().forEach(builder::suggest);
@@ -365,6 +375,7 @@ public final class BotCommands {
                     })
                 )
         );
+        BotTeamCommands.register(dispatcher);
     }
 
     private static int spawn(ServerCommandSource source, String name, String difficulty) {
