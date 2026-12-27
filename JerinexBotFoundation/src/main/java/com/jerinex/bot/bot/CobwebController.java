@@ -487,15 +487,12 @@ public final class CobwebController {
             return false;
         }
         World world = bot.getEntityWorld();
-        boolean headWebbed = isWebbedHead(bot);
-        net.minecraft.util.hit.HitResult ray = bot.raycast(4.5, 1.0f, false);
-        BlockPos crosshairWeb = ray instanceof net.minecraft.util.hit.BlockHitResult hit
-            && world.getBlockState(hit.getBlockPos()).isOf(Blocks.COBWEB) ? hit.getBlockPos().toImmutable() : null;
+        BlockPos headCobweb = findCobwebTouchingHead(bot);
 
         if (brain.miningPos != null) {
             boolean blockStillWeb = world.getBlockState(brain.miningPos).isOf(Blocks.COBWEB);
-            boolean freed = brain.miningWasHeadWebbed ? !headWebbed : !blockStillWeb;
-            if (needsToEat || bot.getHealth() < 10.0f || freed || !blockStillWeb
+            boolean headStillWebbed = headCobweb != null;
+            if (needsToEat || bot.getHealth() < 10.0f || !headStillWebbed || !blockStillWeb
                 || tick - brain.miningStartedTick >= 40) {
                 stopDefensiveMining(bot, brain, blockStillWeb);
                 return false;
@@ -503,25 +500,16 @@ public final class CobwebController {
             return true;
         }
 
-        if (bot.getHealth() < 10.0f || needsToEat || (!headWebbed && crosshairWeb == null)) return false;
-        BlockPos minePos = crosshairWeb;
-        Direction side = Direction.UP;
-        if (minePos == null) {
-            BlockPos eye = BlockPos.ofFloored(bot.getEyePos());
-            BlockPos upper = bot.getBlockPos().up();
-            minePos = world.getBlockState(eye).isOf(Blocks.COBWEB) ? eye
-                : world.getBlockState(upper).isOf(Blocks.COBWEB) ? upper : null;
-        } else if (ray instanceof net.minecraft.util.hit.BlockHitResult hit) {
-            side = hit.getSide();
-        }
-        if (minePos == null) return false;
+        // Defensive mining is strictly limited to a cobweb intersecting the bot's head hitbox.
+        // Crosshair, feet, legs, and nearby cobwebs must never trigger this behavior.
+        if (bot.getHealth() < 10.0f || needsToEat || headCobweb == null) return false;
 
         brain.miningPreviousYaw = bot.getYaw();
         brain.miningPreviousPitch = bot.getPitch();
-        brain.miningWasHeadWebbed = headWebbed;
-        brain.miningPos = minePos.toImmutable();
+        brain.miningWasHeadWebbed = true;
+        brain.miningPos = headCobweb.toImmutable();
         brain.miningStartedTick = tick;
-        if (crosshairWeb == null) aimAt(bot, minePos);
+        aimAt(bot, headCobweb);
         runPlayerCommand(bot, "attack continuous");
         return true;
     }
@@ -897,9 +885,37 @@ public final class CobwebController {
         return false;
     }
 
-    private static boolean isWebbedHead(ServerPlayerEntity bot) {
-        return bot.getEntityWorld().getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)
-            || bot.getEntityWorld().getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
+    /**
+     * Returns a cobweb whose block volume intersects only the upper 0.3 blocks
+     * of the bot's bounding box (the head-contact region). Feet/legs and adjacent
+     * cobwebs are intentionally excluded.
+     */
+    private static BlockPos findCobwebTouchingHead(ServerPlayerEntity bot) {
+        net.minecraft.util.math.Box body = bot.getBoundingBox();
+        double headMinY = Math.max(body.minY, body.maxY - 0.3);
+        net.minecraft.util.math.Box head = new net.minecraft.util.math.Box(
+            body.minX, headMinY, body.minZ, body.maxX, body.maxY, body.maxZ
+        );
+        int minX = MathHelper.floor(head.minX);
+        int minY = MathHelper.floor(head.minY);
+        int minZ = MathHelper.floor(head.minZ);
+        int maxX = MathHelper.floor(head.maxX - 1.0E-7);
+        int maxY = MathHelper.floor(head.maxY - 1.0E-7);
+        int maxZ = MathHelper.floor(head.maxZ - 1.0E-7);
+        World world = bot.getEntityWorld();
+
+        for (int x = minX; x <= maxX; x++) {
+            for (int y = minY; y <= maxY; y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (world.getBlockState(pos).isOf(Blocks.COBWEB)
+                        && head.intersects(x, y, z, x + 1.0, y + 1.0, z + 1.0)) {
+                        return pos;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private static boolean worldBlockIsCobweb(LivingEntity entity, BlockPos pos) {
