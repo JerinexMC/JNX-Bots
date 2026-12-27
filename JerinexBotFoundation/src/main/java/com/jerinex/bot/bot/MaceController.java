@@ -57,7 +57,7 @@ public final class MaceController {
                     face(bot, target);
                     moveForward(bot, target);
                 }
-                if (target != null && !bot.isOnGround() && bot.fallDistance > 0.0f
+                if (combo.windChargeUsed && target != null && !bot.isOnGround() && bot.fallDistance > 0.0f
                     && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
                     if (isShielding(target)) {
@@ -121,8 +121,8 @@ public final class MaceController {
         faceDown(bot);
         if (bot.isOnGround()) bot.jump();
         equip(bot, Items.WIND_CHARGE, server);
-        bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
-        next.windChargeUsed = true;
+        var windChargeResult = bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+        next.windChargeUsed = windChargeResult.isAccepted();
         return true;
     }
 
