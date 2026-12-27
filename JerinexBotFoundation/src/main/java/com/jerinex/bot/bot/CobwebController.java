@@ -558,7 +558,7 @@ public final class CobwebController {
         return -1;
     }
 
-    private static int findItem(ServerPlayerEntity bot, net.minecraft.item.Item item, int needed) {
+    private static int findItem(PlayerEntity bot, net.minecraft.item.Item item, int needed) {
         int count = 0;
         int first = -1;
         for (int i = 0; i < bot.getInventory().size(); i++) {
@@ -675,7 +675,7 @@ public final class CobwebController {
             }
         }
         if (slot < 0) {
-            int logSlot = findItem((ServerPlayerEntity) player, Items.OAK_LOG, 1);
+            int logSlot = findItem(player, Items.OAK_LOG, 1);
             if (logSlot >= 0) {
                 ItemStack logs = player.getInventory().getStack(logSlot);
                 if (logs.getCount() == 1) {
