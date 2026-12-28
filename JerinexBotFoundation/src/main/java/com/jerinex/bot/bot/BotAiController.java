@@ -391,7 +391,6 @@ public final class BotAiController {
 
             EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
-            if (MaceController.tick(bot, target, serverTick, server)) continue;
 
             State state = STATES.computeIfAbsent(id, ignored -> newState(bot, target));
             if (!target.getUuid().equals(state.target)) {
@@ -399,6 +398,14 @@ public final class BotAiController {
                 STATES.put(id, state);
             }
 
+            // A needed vertical healing launch takes priority over starting a fresh
+            // mace combo. Existing wind-heal sequences also retain ownership until done.
+            double preMaceDistance = Math.sqrt(bot.squaredDistanceTo(target));
+            if (state.windHealPhase > 0
+                || shouldEatBeforeWindcharge(bot, target, state, preMaceDistance)) {
+                if (tickWindchargeHeal(bot, target, state)) continue;
+            }
+            if (MaceController.tick(bot, target, serverTick, server)) continue;
             if (tickWindchargeHeal(bot, target, state)) continue;
             updateCombatSignals(bot, target, state);
             boolean targetEatingGoldenApple = target.isUsingItem() && !target.getActiveItem().isEmpty()
