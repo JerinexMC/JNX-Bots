@@ -70,7 +70,10 @@ public final class JerinexBot implements ModInitializer {
         });
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
             if (entity instanceof ServerPlayerEntity player
-                && BotManager.get(player.getName().getString()) == null) {
+                && BotManager.get(player.getName().getString()) == null
+                && player.getScoreboardTeam() != null
+                && ("TeamPlayer".equals(player.getScoreboardTeam().getName())
+                    || "TeamBot".equals(player.getScoreboardTeam().getName()))) {
                 BotSpawnCommands.clearTeamColors(player.getEntityWorld().getServer());
             }
         });
