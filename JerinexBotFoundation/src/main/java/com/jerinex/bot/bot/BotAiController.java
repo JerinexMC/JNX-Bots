@@ -339,6 +339,8 @@ public final class BotAiController {
         for (ServerPlayerEntity bot : BotManager.all()) {
             if (bot == null || !bot.isAlive()) continue;
 
+            // Keep reusable combat supplies in the hotbar as stacks run low or empty.
+            InventoryRefillController.tick(bot);
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
