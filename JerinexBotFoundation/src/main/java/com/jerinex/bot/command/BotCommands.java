@@ -412,6 +412,7 @@ public final class BotCommands {
                 )
         );
         BotTeamCommands.register(dispatcher);
+        BotSpawnCommands.register(dispatcher);
     }
 
     private static int spawn(ServerCommandSource source, String name, String difficulty) {
