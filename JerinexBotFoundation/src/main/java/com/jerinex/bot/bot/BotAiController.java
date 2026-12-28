@@ -45,6 +45,7 @@ public final class BotAiController {
     private static final Map<String, UUID> BASE_TARGETS = new HashMap<>();
     private static final Map<String, Long> TARGET_SCAN_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
+    private static final Map<UUID, BoostAssignment> ACTIVE_BOOSTS = new HashMap<>();
     private static final Map<String, DurabilityComparison> DURABILITY_COMPARISONS = new HashMap<>();
     private static final long DURABILITY_REFRESH_TICKS = 10;
     private static final Random RANDOM = new Random();
@@ -52,6 +53,8 @@ public final class BotAiController {
     private static long serverTick;
 
     private BotAiController() {}
+
+    private record BoostAssignment(UUID boostedBot, UUID opponent) {}
 
     private record DurabilityComparison(UUID targetId, long checkedTick, int botRemaining, int targetRemaining) {
         boolean botHasAdvantage() {
@@ -880,6 +883,27 @@ public final class BotAiController {
     }
 
     private static boolean tickBoosting(ServerPlayerEntity bot, LivingEntity target) {
+        BoostAssignment active = ACTIVE_BOOSTS.get(bot.getUuid());
+        if (active != null) {
+            Entity boostedEntity = bot.getEntityWorld().getEntity(active.boostedBot());
+            boolean validActiveBoost = target != null && target.isAlive()
+                && target.getUuid().equals(active.opponent())
+                && boostedEntity instanceof ServerPlayerEntity boosted
+                && boosted.isAlive() && isFriendly(bot, boosted);
+            if (!validActiveBoost) {
+                ACTIVE_BOOSTS.remove(bot.getUuid());
+            } else {
+                ServerPlayerEntity boosted = (ServerPlayerEntity) boostedEntity;
+                double boostedDistance = Math.sqrt(boosted.squaredDistanceTo(target));
+                double helperDistance = Math.sqrt(bot.squaredDistanceTo(target));
+                if (boostedDistance <= 4.0 && helperDistance <= 4.0) {
+                    ACTIVE_BOOSTS.remove(bot.getUuid());
+                    return false;
+                }
+                return BoostingController.tick(bot, boosted, target);
+            }
+        }
+
         if (target == null || !target.isAlive()) return false;
 
         java.util.List<ServerPlayerEntity> teammatesOnTarget = new java.util.ArrayList<>();
@@ -911,6 +935,7 @@ public final class BotAiController {
         double helperDistance = Math.sqrt(helper.squaredDistanceTo(target));
         if (boostedDistance <= 4.0 && helperDistance <= 4.0) return false;
 
+        ACTIVE_BOOSTS.put(bot.getUuid(), new BoostAssignment(boosted.getUuid(), target.getUuid()));
         return BoostingController.tick(helper, boosted, target);
     }
 
