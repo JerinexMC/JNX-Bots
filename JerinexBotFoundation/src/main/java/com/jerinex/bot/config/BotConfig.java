@@ -14,6 +14,7 @@ public final class BotConfig {
     private static final java.util.Map<String, BotConfig> PRESETS = new java.util.concurrent.ConcurrentHashMap<>();
 
     public boolean combatEnabled = true;
+    public boolean moleEnabled = false;
     public boolean showStatusMessages = true;
     public boolean debugLogging = false;
     public boolean showNameTags = true;

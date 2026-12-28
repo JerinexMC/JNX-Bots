@@ -358,6 +358,7 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
+            if (MoleController.tick(bot, target, serverTick)) continue;
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
             State priorState = STATES.get(id);
             boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()

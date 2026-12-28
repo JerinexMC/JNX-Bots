@@ -252,6 +252,16 @@ public final class BotCommands {
                         )
                     )
                 )
+                .then(literal("mole")
+                    .then(argument("enabled", BoolArgumentType.bool())
+                        .executes(context -> {
+                            boolean enabled = BoolArgumentType.getBool(context, "enabled");
+                            BotConfig.get().moleEnabled = enabled;
+                            BotConfig.save();
+                            com.jerinex.bot.bot.MoleController.resetAll();
+                            context.getSource().sendFeedback(() -> Text.literal("Global Mole PvP = " + enabled + " (all registered bots)."), false);
+                            return 1;
+                        })))
                 .then(literal("macecd")
                     .then(argument("seconds", IntegerArgumentType.integer(0, 3600))
                         .executes(context -> {
