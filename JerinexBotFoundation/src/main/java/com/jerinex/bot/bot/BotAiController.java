@@ -399,6 +399,7 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
+            if (target != null && target.isAlive() && MountainChaseController.tick(bot, target)) continue;
             if (TeamFollowController.tick(bot, target)) continue;
             if (tickBoosting(bot, target)) continue;
             if (target == null || !target.isAlive()) {
@@ -410,9 +411,6 @@ public final class BotAiController {
                 STATES.remove(id);
                 continue;
             }
-
-            // Climb tall terrain that blocks the direct pursuit route before resuming combat.
-            if (MountainChaseController.tick(bot, target)) continue;
 
             EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
