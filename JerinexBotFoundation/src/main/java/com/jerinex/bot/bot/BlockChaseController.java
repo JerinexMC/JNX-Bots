@@ -1,0 +1,167 @@
+package com.jerinex.bot.bot;
+
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.BlockItem;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Emergency block-chase for Medium and Hard bots against weakened opponents.
+ * Blocks are consumed directly from any inventory slot; they do not need to be
+ * moved to the hotbar first.
+ */
+public final class BlockChaseController {
+    private static final Map<UUID, ChaseState> STATES = new HashMap<>();
+
+    private BlockChaseController() {}
+
+    private static final class ChaseState {
+        double takeoffY;
+        boolean active;
+        boolean placedThisJump;
+        int lookDownTicks;
+        float previousPitch;
+    }
+
+    public static void reset(ServerPlayerEntity bot) {
+        if (bot == null) return;
+        ChaseState state = STATES.remove(bot.getUuid());
+        if (state != null && state.lookDownTicks > 0) bot.setPitch(state.previousPitch);
+    }
+
+    public static void tick(ServerPlayerEntity bot, LivingEntity target) {
+        String difficulty = BotManager.difficulty(bot.getName().getString());
+        if (!"medium".equals(difficulty) && !"hard".equals(difficulty)) {
+            reset(bot);
+            return;
+        }
+
+        double dx = target.getX() - bot.getX();
+        double dz = target.getZ() - bot.getZ();
+        double distance = Math.sqrt(dx * dx + dz * dz);
+        boolean eligible = bot.isAlive() && target.isAlive()
+            && target.getHealth() <= 10.0f && bot.getHealth() > target.getHealth()
+            && distance >= 4.0 && !bot.isUsingItem()
+            && !bot.isTouchingWater() && !bot.isInLava()
+            && !bot.hasVehicle() && !isCobwebbed(bot);
+
+        ChaseState state = STATES.get(bot.getUuid());
+        if (!eligible) {
+            reset(bot);
+            return;
+        }
+
+        if (state == null) {
+            if (!bot.isOnGround() || findBlockSlot(bot, bot.getBlockPos().down()) < 0) return;
+            state = new ChaseState();
+            state.active = true;
+            state.takeoffY = bot.getY();
+            STATES.put(bot.getUuid(), state);
+            bot.setSprinting(true);
+            bot.jump();
+        } else if (bot.isOnGround()) {
+            if (!state.placedThisJump) {
+                reset(bot);
+                return;
+            }
+            state.placedThisJump = false;
+            state.takeoffY = bot.getY();
+            bot.setSprinting(true);
+            bot.jump();
+        }
+
+        if (state.lookDownTicks > 0) {
+            bot.setPitch(90.0f);
+            state.lookDownTicks--;
+            if (state.lookDownTicks == 0) bot.setPitch(state.previousPitch);
+        }
+
+        if (!state.placedThisJump && bot.getVelocity().y < 0.0
+            && bot.getY() - state.takeoffY >= 1.0) {
+            BlockPos placePos = new BlockPos(MathHelper.floor(bot.getX()),
+                MathHelper.floor(bot.getY()) - 1, MathHelper.floor(bot.getZ()));
+            int slot = findBlockSlot(bot, placePos);
+            if (slot < 0) {
+                reset(bot);
+                return;
+            }
+            PlayerInventory inventory = bot.getInventory();
+            ItemStack stack = inventory.getStack(slot);
+            BlockState blockState = ((BlockItem) stack.getItem()).getBlock().getDefaultState();
+            ServerWorld world = bot.getEntityWorld();
+            if (world.getBlockState(placePos).isReplaceable()
+                && world.getBlockState(placePos.down()).isSolidBlock(world, placePos.down())
+                && blockState.isFullCube(world, placePos)
+                && world.setBlockState(placePos, blockState, 3)) {
+                boolean ice = stack.isOf(Items.ICE) || stack.isOf(Items.PACKED_ICE)
+                    || stack.isOf(Items.BLUE_ICE);
+                state.previousPitch = bot.getPitch();
+                state.lookDownTicks = 2;
+                bot.setPitch(90.0f);
+                stack.decrement(1);
+                inventory.markDirty();
+                bot.playerScreenHandler.sendContentUpdates();
+                world.playSound(null, placePos,
+                    ice ? SoundEvents.BLOCK_GLASS_PLACE : SoundEvents.BLOCK_STONE_PLACE,
+                    SoundCategory.BLOCKS, 0.9f, ice ? 1.15f : 0.95f);
+                state.placedThisJump = true;
+            }
+        }
+
+        Vec3d toward = new Vec3d(dx, 0.0, dz);
+        if (toward.lengthSquared() > 0.0001) {
+            toward = toward.normalize();
+            float yaw = (float) (Math.atan2(-toward.x, toward.z) * 180.0 / Math.PI);
+            bot.setYaw(yaw);
+            bot.setHeadYaw(yaw);
+            Vec3d current = bot.getVelocity();
+            bot.setVelocity(toward.x * 0.30, current.y, toward.z * 0.30);
+        }
+        bot.setSprinting(true);
+    }
+
+    private static int findBlockSlot(ServerPlayerEntity bot, BlockPos pos) {
+        PlayerInventory inventory = bot.getInventory();
+        int bestSlot = -1;
+        int bestPriority = Integer.MAX_VALUE;
+        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem blockItem)) continue;
+            BlockState state = blockItem.getBlock().getDefaultState();
+            if (!state.isFullCube(bot.getEntityWorld(), pos)) continue;
+            if (blockItem.getBlock() == Blocks.TNT || blockItem.getBlock() == Blocks.MAGMA_BLOCK
+                || blockItem.getBlock() == Blocks.CACTUS || blockItem.getBlock() == Blocks.SLIME_BLOCK
+                || blockItem.getBlock() == Blocks.HONEY_BLOCK) continue;
+
+            int priority = stack.isOf(Items.BLUE_ICE) ? 0
+                : stack.isOf(Items.PACKED_ICE) ? 1
+                : stack.isOf(Items.ICE) ? 2 : 3;
+            if (priority < bestPriority) {
+                bestPriority = priority;
+                bestSlot = slot;
+                if (priority == 0) break;
+            }
+        }
+        return bestSlot;
+    }
+
+    private static boolean isCobwebbed(ServerPlayerEntity bot) {
+        BlockPos feet = bot.getBlockPos();
+        return bot.getEntityWorld().getBlockState(feet).isOf(Blocks.COBWEB)
+            || bot.getEntityWorld().getBlockState(feet.up()).isOf(Blocks.COBWEB);
+    }
+}
