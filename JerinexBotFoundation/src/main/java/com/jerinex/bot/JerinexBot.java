@@ -40,7 +40,7 @@ public final class JerinexBot implements ModInitializer {
         // Record mace cooldown as soon as a player attempts a mace attack, including
         // swings that are blocked or do not produce a damage callback.
         AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {
-            if (!world.isClient && player.getStackInHand(hand).isOf(Items.MACE)) {
+            if (!world.isClient() && player.getStackInHand(hand).isOf(Items.MACE)) {
                 MaceController.recordAttack(player);
             }
             return ActionResult.PASS;
