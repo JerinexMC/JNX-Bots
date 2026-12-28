@@ -128,7 +128,12 @@ public final class MaceController {
 
         if (currentTarget == null || !currentTarget.isAlive() || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)) return false;
         LivingEntity target = chooseTarget(bot, currentTarget);
-        if (target == null || !isMaceOpportunity(target)) return false;
+        if (target == null) return false;
+        // A zero-second cooldown means continuous eligible mace pressure, not just
+        // the low-health / cobweb / golden-apple opportunity windows.
+        boolean noCooldownSpam = BotConfig.get().maceCooldownSeconds == 0
+            && bot.squaredDistanceTo(target) <= 64.0;
+        if (!isMaceOpportunity(target) && !noCooldownSpam) return false;
 
         // No bluffing through cooldown: once a mace has been used, a new combo is forbidden.
         if (isOnCooldown(id)) return false;
