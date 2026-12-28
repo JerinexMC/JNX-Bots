@@ -100,6 +100,7 @@ public final class BotManager {
     public static ServerPlayerEntity remove(String name) {
         String key = normalize(name);
         PENDING.remove(key);
+        PENDING_KITS.remove(key);
         DIFFICULTIES.remove(key);
         com.jerinex.bot.bot.BotAiController.removeState(name);
         ServerPlayerEntity bot = BOTS.remove(normalize(name));
@@ -207,6 +208,7 @@ public final class BotManager {
             int remaining = pending.ticksRemaining() - 1;
             if (remaining <= 0) {
                 PENDING.remove(key, pending);
+                PENDING_KITS.remove(key);
             } else {
                 PENDING.replace(key, pending, new PendingSpawn(pending.name(), remaining));
             }
@@ -285,6 +287,8 @@ public final class BotManager {
             }
         }
         BOTS.clear();
+        PENDING.clear();
+        PENDING_KITS.clear();
         DIFFICULTIES.clear();
         SKIN_ATTEMPTED.clear();
         FAKE_TAB_LATENCIES.clear();
