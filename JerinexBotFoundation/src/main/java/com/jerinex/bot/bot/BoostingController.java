@@ -50,7 +50,11 @@ public final class BoostingController {
         helper.forwardSpeed = 0.0f;
         helper.sidewaysSpeed = 0.0f;
 
-        Vec3d helperToBoosted = boosted.getPos().subtract(helper.getPos());
+        Vec3d helperToBoosted = new Vec3d(
+            boosted.getX() - helper.getX(),
+            boosted.getY() - helper.getY(),
+            boosted.getZ() - helper.getZ()
+        );
         boolean behindAndAligned = helperToBoosted.horizontalLengthSquared() > 1.0E-6
             && helperToBoosted.normalize().dotProduct(towardOpponent) >= 0.55;
         double hitDistance = Math.sqrt(helper.squaredDistanceTo(boosted));
