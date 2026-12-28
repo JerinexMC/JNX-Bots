@@ -81,7 +81,7 @@ public final class CartPvpController {
         Vec3d railAim = new Vec3d(ground.getX() + 0.5, ground.getY() + 1.0, ground.getZ() + 0.5);
         if (bot.getEyePos().distanceTo(railAim) > 4.5) return false;
         // Keep the bot at least three blocks from the blast location.
-        if (bot.getPos().squaredDistanceTo(Vec3d.ofCenter(rail)) < 9.0) return false;
+        if (new Vec3d(bot.getX(), bot.getY(), bot.getZ()).squaredDistanceTo(Vec3d.ofCenter(rail)) < 9.0) return false;
         if (!bot.getEntityWorld().getBlockState(rail).isAir()) return false;
 
         Sequence next = new Sequence();
@@ -207,7 +207,7 @@ public final class CartPvpController {
     }
 
     private static BlockPos findTargetGround(ServerPlayerEntity bot, LivingEntity target) {
-        Vec3d predicted = target.getPos().add(target.getVelocity().multiply(2.0));
+        Vec3d predicted = new Vec3d(target.getX(), target.getY(), target.getZ()).add(target.getVelocity().multiply(2.0));
         World world = bot.getEntityWorld();
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
