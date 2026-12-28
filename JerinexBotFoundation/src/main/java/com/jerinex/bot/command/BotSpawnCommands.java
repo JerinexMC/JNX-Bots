@@ -169,15 +169,16 @@ public final class BotSpawnCommands {
                 spawned++;
                 Team team = ally ? playerTeam : botTeam;
                 source.getServer().getScoreboard().addScoreHolderToTeam(name, team);
-                if (bot != null && BotKitManager.give(kit, bot, source.getServer())) kitsGiven++;
+                if (BotManager.giveKitWhenRegistered(name, kit, source.getServer())) kitsGiven++;
                 if (bot != null) joined++;
             }
 
             int totalSpawned = spawned;
             int totalKits = kitsGiven;
-            source.sendFeedback(() -> Text.literal("5v5 started: you + " + Math.min(4, joinedCount(allyNames, used))
-                + " TeamPlayer bots versus up to 5 TeamBot bots. Spawn requests: " + totalSpawned
-                + ", kits applied immediately: " + totalKits + ". TeamPlayer and TeamBot are ready."), false);
+            int immediatelyRegistered = joined;
+            source.sendFeedback(() -> Text.literal("5v5 started: you + 4 TeamPlayer bots versus 5 TeamBot bots. "
+                + "Spawn requests: " + totalSpawned + ", bots registered immediately: " + immediatelyRegistered
+                + ", kits applied or queued: " + totalKits + ". TeamPlayer and TeamBot are ready."), false);
             return totalSpawned;
         } catch (Exception exception) {
             source.sendError(Text.literal("Could not start 5v5: " + exception.getMessage()));
@@ -185,9 +186,6 @@ public final class BotSpawnCommands {
         }
     }
 
-    private static int joinedCount(List<String> names, Set<String> used) {
-        return names.size();
-    }
 
     private static int spawnRandom(ServerCommandSource source, String mode) {
         if (!validMode(mode)) {
