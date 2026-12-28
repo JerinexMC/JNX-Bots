@@ -145,7 +145,8 @@ public final class MaceController {
         next.previousYaw = bot.getYaw();
         next.previousPitch = bot.getPitch();
         next.windChargeUsed = false;
-        long reactionDelay = countNearbyPlayers(bot) >= 2 ? 10L + java.util.concurrent.ThreadLocalRandom.current().nextInt(31) : 0L;
+        long reactionDelay = BotConfig.get().maceCooldownSeconds == 0 ? 0L
+            : countNearbyPlayers(bot) >= 2 ? 10L + java.util.concurrent.ThreadLocalRandom.current().nextInt(31) : 0L;
         next.actionAt = tick + reactionDelay;
         COMBOS.put(id, next);
         return true;
