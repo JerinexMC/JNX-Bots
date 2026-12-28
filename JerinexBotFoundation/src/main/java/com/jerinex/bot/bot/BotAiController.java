@@ -22,6 +22,7 @@ import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.GameMode;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -236,7 +237,17 @@ public final class BotAiController {
         long goldenAppleAggroUntil;
     }
 
+    public static boolean isCombatTargetAllowed(LivingEntity target) {
+        if (target == null || !target.isAlive()) return false;
+        if (target instanceof ServerPlayerEntity player) {
+            GameMode mode = player.interactionManager.getGameMode();
+            return mode != GameMode.CREATIVE && mode != GameMode.SPECTATOR;
+        }
+        return true;
+    }
+
     public static void setTarget(String botName, PlayerEntity target) {
+        if (!isCombatTargetAllowed(target)) return;
         String id = key(botName);
         TARGETS.put(id, target.getUuid());
         BASE_TARGETS.put(id, target.getUuid());
@@ -250,7 +261,7 @@ public final class BotAiController {
     }
 
     public static void recordDamage(ServerPlayerEntity bot, LivingEntity attacker, boolean shieldBlocked) {
-        if (bot != null && attacker != null && attacker != bot && attacker.isAlive() && !isFriendly(bot, attacker)) {
+        if (bot != null && attacker != null && attacker != bot && isCombatTargetAllowed(attacker) && !isFriendly(bot, attacker)) {
             String id = key(bot.getName().getString());
             REVENGE_TARGETS.put(id, attacker.getUuid());
             RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>()).put(attacker.getUuid(), serverTick);
@@ -2547,7 +2558,7 @@ public final class BotAiController {
         UUID cachedId = TARGET_CACHE.get(id);
         Entity cachedEntity = cachedId == null ? null : bot.getEntityWorld().getEntity(cachedId);
         boolean cachedTargetValid = cachedEntity instanceof LivingEntity living
-            && living.isAlive() && living != bot && !isFriendly(bot, living);
+            && isCombatTargetAllowed(living) && living != bot && !isFriendly(bot, living);
         if (!cachedTargetValid) {
             LivingEntity rescueTarget = findLowHealthTeammateThreat(bot);
             if (rescueTarget != null) {
@@ -2591,7 +2602,7 @@ public final class BotAiController {
         if (allyIndex < 0) return null;
 
         java.util.List<ServerPlayerEntity> enemyCandidates = bot.getEntityWorld().getPlayers().stream()
-            .filter(player -> player != bot && player.isAlive() && player.getScoreboardTeam() != null
+            .filter(player -> player != bot && isCombatTargetAllowed(player) && player.getScoreboardTeam() != null
                 && player.getScoreboardTeam() != team && bot.squaredDistanceTo(player) <= maxDistanceSquared)
             .toList();
         if (enemyCandidates.size() < 2) return null;
@@ -2620,7 +2631,7 @@ public final class BotAiController {
                 || ally.getHealth() > 6.0f || bot.squaredDistanceTo(ally) > 25.0) continue;
             Map<UUID, Long> recentHits = RECENT_ATTACKERS.getOrDefault(key(ally.getName().getString()), Map.of());
             for (PlayerEntity enemy : bot.getEntityWorld().getPlayers()) {
-                if (enemy == bot || enemy == ally || !enemy.isAlive() || isFriendly(bot, enemy)
+                if (enemy == bot || enemy == ally || !isCombatTargetAllowed(enemy) || isFriendly(bot, enemy)
                     || ally.squaredDistanceTo(enemy) > 25.0) continue;
                 long lastHit = recentHits.getOrDefault(enemy.getUuid(), -1000L);
                 boolean recentlyAttackedAlly = serverTick - lastHit <= 60;
@@ -2643,7 +2654,7 @@ public final class BotAiController {
             for (UUID attackerId : attackers.keySet()) {
                 Entity entity = bot.getEntityWorld().getEntity(attackerId);
                 boolean attackerIsBot = entity instanceof PlayerEntity p && BotManager.get(p.getName().getString()) != null;
-                if (entity instanceof PlayerEntity living && living.isAlive() && living != bot && !isFriendly(bot, living)
+                if (entity instanceof PlayerEntity living && isCombatTargetAllowed(living) && living != bot && !isFriendly(bot, living)
                     && (!attackerIsBot || BotConfig.forBot(bot.getName().getString()).targetBots)
                     && bot.squaredDistanceTo(living) < 9.0 && !isCobwebbed(living)) nearbyAttackers.add(living);
             }
@@ -2660,7 +2671,7 @@ public final class BotAiController {
             UUID revengeId = REVENGE_TARGETS.get(id);
             if (revengeId != null) {
                 Entity found = bot.getEntityWorld().getEntity(revengeId);
-                if (found instanceof PlayerEntity living && living.isAlive() && living != bot && !isFriendly(bot, living)
+                if (found instanceof PlayerEntity living && isCombatTargetAllowed(living) && living != bot && !isFriendly(bot, living)
                     && bot.squaredDistanceTo(living) < 9.0 && !isCobwebbed(living)) return living;
             }
         }
@@ -2674,7 +2685,7 @@ public final class BotAiController {
         UUID baseId = BASE_TARGETS.get(id);
         if (baseId != null) {
             Entity baseEntity = bot.getEntityWorld().getEntity(baseId);
-            if (baseEntity instanceof PlayerEntity basePlayer && basePlayer.isAlive() && basePlayer != bot && !isFriendly(bot, basePlayer)
+            if (baseEntity instanceof PlayerEntity basePlayer && isCombatTargetAllowed(basePlayer) && basePlayer != bot && !isFriendly(bot, basePlayer)
                 && bot.squaredDistanceTo(basePlayer) <= BotConfig.forBot(bot.getName().getString()).maxTargetDistance
                     * BotConfig.forBot(bot.getName().getString()).maxTargetDistance) return basePlayer;
             BASE_TARGETS.remove(id);
@@ -2685,7 +2696,7 @@ public final class BotAiController {
         double maxSq = profile.maxTargetDistance * profile.maxTargetDistance;
         for (PlayerEntity player : bot.getEntityWorld().getPlayers()) {
             boolean isBot = BotManager.get(player.getName().getString()) != null;
-            if (player == bot || !player.isAlive() || isFriendly(bot, player) || (isBot && !profile.targetBots)) continue;
+            if (player == bot || !isCombatTargetAllowed(player) || isFriendly(bot, player) || (isBot && !profile.targetBots)) continue;
             double distanceSq = bot.squaredDistanceTo(player);
             if (distanceSq > maxSq) continue;
             double score = weaknessScore(player) + Math.sqrt(distanceSq) * 0.35;
@@ -2698,7 +2709,7 @@ public final class BotAiController {
     private static void recordNearbyAttackers(ServerPlayerEntity bot, String id) {
         Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
         for (PlayerEntity player : bot.getEntityWorld().getPlayers()) {
-            if (player == bot || !player.isAlive() || isFriendly(bot, player) || !player.handSwinging) continue;
+            if (player == bot || !isCombatTargetAllowed(player) || isFriendly(bot, player) || !player.handSwinging) continue;
             if (bot.squaredDistanceTo(player) > 16.0) continue;
             Vec3d towardBot = bot.getEyePos().subtract(player.getEyePos()).normalize();
             if (player.getRotationVec(1.0f).normalize().dotProduct(towardBot) < 0.45) continue;
