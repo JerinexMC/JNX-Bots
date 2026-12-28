@@ -84,8 +84,7 @@ public final class MaceThreatController {
                 int[] choices = {0, 2, 3};
                 mode = choices[java.util.concurrent.ThreadLocalRandom.current().nextInt(choices.length)];
                 if (mode == 0 && !hasItem(bot, Items.SHIELD)) mode = 2;
-                if (mode == 2 && (!hasItem(bot, Items.COBWEB) || !hasItem(bot, Items.GOLDEN_APPLE)
-                    && !hasItem(bot, Items.ENCHANTED_GOLDEN_APPLE))) mode = 3;
+                if (mode == 2 && !hasItem(bot, Items.COBWEB)) mode = 3;
             }
             DEFENSE_MODES.put(botId, mode);
         }
