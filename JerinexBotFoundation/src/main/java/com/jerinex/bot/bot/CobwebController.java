@@ -93,6 +93,8 @@ public final class CobwebController {
         boolean lowHealthHeadWebPlaced;
         long lowHealthFoodStartTick = -1;
         boolean lowHealthEscapeReady;
+        boolean lowHealthWebKnockbackBubblePending;
+        long lowHealthWebKnockbackAtMs;
         boolean lowHealthFoodActive;
         boolean lowHealthFoodAdopted;
         int lowHealthFoodUsesRemaining;
@@ -118,6 +120,8 @@ public final class CobwebController {
         if (!webbed) return;
         brain.hitsWhileWebbed++;
         if (bot.getHealth() <= 8.0f) {
+            brain.lowHealthWebKnockbackBubblePending = true;
+            brain.lowHealthWebKnockbackAtMs = System.currentTimeMillis();
             brain.waterReactionTicks = 6;
         } else if (brain.hitsWhileWebbed >= brain.waterHitThreshold) {
             brain.waterReactionTicks = 6;
@@ -809,7 +813,14 @@ public final class CobwebController {
 
     private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain, boolean maceThreat) {
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
-        if (!maceThreat && (!profile.webBubble || !profile.wateringAway)) return false;
+        boolean lowHealthKnockbackBubble = brain.lowHealthWebKnockbackBubblePending
+            && bot.getHealth() <= 8.0f
+            && System.currentTimeMillis() - brain.lowHealthWebKnockbackAtMs <= 1500L
+            && findPhysicalCobweb(bot) == null;
+        if (brain.lowHealthWebKnockbackBubblePending && !lowHealthKnockbackBubble) {
+            brain.lowHealthWebKnockbackBubblePending = false;
+        }
+        if (!maceThreat && !lowHealthKnockbackBubble && (!profile.webBubble || !profile.wateringAway)) return false;
         ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
         boolean hasHelmet = !helmet.isEmpty();
         if (hasHelmet) {
@@ -848,7 +859,7 @@ public final class CobwebController {
             return true;
         }
 
-        if ((!maceThreat && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
+        if ((!maceThreat && !lowHealthKnockbackBubble && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
                 || countNearbyPlayers(bot, 5.0) < 2))
             || brain.webBubbleWaterPending || brain.waterPos != null || bot.isUsingItem()
             || tick - brain.lastWebBubbleTick < 40
@@ -871,6 +882,7 @@ public final class CobwebController {
         world.playSound(null, feet, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
         world.playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
         brain.webBubbleActive = true;
+        brain.lowHealthWebKnockbackBubblePending = false;
         brain.webBubbleFoodUsesRemaining = 1 + RANDOM.nextInt(2);
         brain.webBubbleFoodActive = false;
         brain.lastWebBubbleTick = tick;
