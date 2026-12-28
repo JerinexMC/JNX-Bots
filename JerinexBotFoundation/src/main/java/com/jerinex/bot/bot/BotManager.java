@@ -20,6 +20,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class BotManager {
     private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
     private static final Map<String, String> DIFFICULTIES = new ConcurrentHashMap<>();
+    private static final Map<String, String> PENDING_KITS = new ConcurrentHashMap<>();
     private static final java.util.Set<String> SKIN_ATTEMPTED = ConcurrentHashMap.newKeySet();
     private record PendingSpawn(String name, int ticksRemaining) {}
     private static final Map<String, PendingSpawn> PENDING = new ConcurrentHashMap<>();
@@ -135,6 +136,17 @@ public final class BotManager {
         return BOTS.get(normalize(name));
     }
 
+    /** Apply a kit now, or defer it until HeroBot finishes registering the spawned player. */
+    public static boolean giveKitWhenRegistered(String name, String kit, MinecraftServer server) {
+        ServerPlayerEntity bot = get(name);
+        if (bot != null) return BotKitManager.give(kit, bot, server);
+        if (PENDING.containsKey(normalize(name))) {
+            PENDING_KITS.put(normalize(name), kit);
+            return true;
+        }
+        return false;
+    }
+
     public static String difficulty(String name) {
         return DIFFICULTIES.getOrDefault(normalize(name), "default");
     }
@@ -186,6 +198,8 @@ public final class BotManager {
                 DIFFICULTIES.putIfAbsent(key, "default");
                 applySkin(player, server);
                 PENDING.remove(key);
+                String pendingKit = PENDING_KITS.remove(key);
+                if (pendingKit != null) BotKitManager.give(pendingKit, player, server);
                 refreshFakeTabLatencies(server, true);
                 continue;
             }
