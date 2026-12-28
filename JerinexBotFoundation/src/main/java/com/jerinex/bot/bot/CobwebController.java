@@ -113,10 +113,7 @@ public final class CobwebController {
         if (bot == null || !bot.isAlive()) return;
         String key = bot.getUuidAsString();
         Brain brain = BRAINS.computeIfAbsent(key, ignored -> new Brain());
-        World world = bot.getEntityWorld();
-        boolean webbed = world.getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB)
-            || world.getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)
-            || world.getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB);
+        boolean webbed = findPhysicalCobweb(bot) != null;
         if (!webbed) return;
         brain.hitsWhileWebbed++;
         if (bot.getHealth() <= 8.0f) {
