@@ -26,6 +26,12 @@ public final class EmergencyTotemController {
         if (bot.getHealth() > 6.0f) POPPED.remove(id);
 
         if (bot.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
+            if (bot.getHealth() > 6.0f && ARMED.remove(id)) {
+                // The bot survived without popping and has recovered above the
+                // emergency threshold; return to shield-based defense.
+                equipOffhand(bot, Items.SHIELD);
+                return;
+            }
             ARMED.add(id);
             return;
         }
