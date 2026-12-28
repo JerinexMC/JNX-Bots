@@ -1,8 +1,8 @@
 package com.jerinex.bot.bot;
 
 import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
-import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Hand;
@@ -121,7 +121,7 @@ public final class MoleController {
             return true;
         }
 
-        boolean targetHeadWebbed = world.getBlockState(targetFeet.up()).isOf(Items.COBWEB.getBlock());
+        boolean targetHeadWebbed = world.getBlockState(targetFeet.up()).isOf(Blocks.COBWEB);
         boolean noCobwebAboveBot = !hasCobwebAbove(bot, world);
         boolean critAllowed = targetHeadWebbed || noCobwebAboveBot;
         float cooldown = bot.getAttackCooldownProgress(0.5f);
@@ -173,7 +173,7 @@ public final class MoleController {
         for (int y = 1; y <= 3; y++) {
             for (int x = -1; x <= 1; x++) {
                 for (int z = -1; z <= 1; z++) {
-                    if (world.getBlockState(feet.add(x, y, z)).isOf(Items.COBWEB.getBlock())) return true;
+                    if (world.getBlockState(feet.add(x, y, z)).isOf(Blocks.COBWEB)) return true;
                 }
             }
         }
