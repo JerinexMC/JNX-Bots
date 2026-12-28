@@ -873,11 +873,12 @@ public final class CobwebController {
         if (!isSafePlacement(world, feet)) return false;
         if (!world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3)) return false;
         BotPlacedBlockTracker.record(world, feet);
-        if (!world.getBlockState(head).isAir() || !Blocks.COBWEB.getDefaultState().canPlaceAt(world, head)) {
+        if (!world.getBlockState(head).isAir() || !Blocks.COBWEB.getDefaultState().canPlaceAt(world, head)
+            || !world.setBlockState(head, Blocks.COBWEB.getDefaultState(), 3)) {
             world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
             return false;
         }
-        if (world.setBlockState(head, Blocks.COBWEB.getDefaultState(), 3)) BotPlacedBlockTracker.record(world, head);
+        BotPlacedBlockTracker.record(world, head);
         consumeItems(bot, Items.COBWEB, 2);
         world.playSound(null, feet, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
         world.playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
