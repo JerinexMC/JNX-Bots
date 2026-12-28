@@ -292,7 +292,7 @@ public final class CartPvpController {
     }
 
     private static void finish(ServerPlayerEntity bot, Sequence sequence) {
-        if (bot.isUsingItem() && bot.getActiveItem().isOf(Items.BOW)) bot.stopUsingItem();
+        if (bot.isUsingItem() && bot.getActiveItem().isOf(Items.BOW)) bot.clearActiveItem();
         var inventory = bot.getInventory();
         for (int i = sequence.swappedMainInventorySlots.size() - 1; i >= 0; i--) {
             int slot = sequence.swappedMainInventorySlots.get(i);
