@@ -160,7 +160,7 @@ public final class CartPvpController {
                 finish(bot, sequence);
                 return false;
             }
-            face(bot, new Vec3d(cart.getX(), cart.getY() + 0.35, cart.getZ()));
+            faceCartForBow(bot, cart);
             var bowResult = bot.interactionManager.interactItem(
                 bot, world, bot.getMainHandStack(), Hand.MAIN_HAND);
             if (!bowResult.isAccepted()) {
@@ -179,7 +179,7 @@ public final class CartPvpController {
                 finish(bot, sequence);
                 return false;
             }
-            face(bot, new Vec3d(cart.getX(), cart.getY() + 0.35, cart.getZ()));
+            faceCartForBow(bot, cart);
             Vec3d away = new Vec3d(bot.getX() - cart.getX(), 0.0, bot.getZ() - cart.getZ());
             if (away.lengthSquared() > 1.0E-5) {
                 away = away.normalize().multiply(0.12);
@@ -315,6 +315,14 @@ public final class CartPvpController {
         return world.getBlockState(feet).isOf(Blocks.COBWEB)
             || world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
             || world.getBlockState(BlockPos.ofFloored(target.getEyePos())).isOf(Blocks.COBWEB);
+    }
+
+    private static void faceCartForBow(ServerPlayerEntity bot, TntMinecartEntity cart) {
+        // At very close range, bias the bow aim just a touch above the cart.
+        // Keep the normal aim unchanged outside the requested 2-3 block window.
+        double distance = bot.getPos().distanceTo(cart.getPos());
+        double verticalBias = distance >= 2.0 && distance <= 3.0 ? 0.10 : 0.0;
+        face(bot, new Vec3d(cart.getX(), cart.getY() + 0.35 + verticalBias, cart.getZ()));
     }
 
     private static void face(ServerPlayerEntity bot, Vec3d point) {
