@@ -533,6 +533,13 @@ public final class CobwebController {
 
         // Physical collision-box detection works even with no combat target nearby.
         BlockPos webPos = findPhysicalCobweb(bot);
+        // During the low-health sequence, the head web sits directly above the
+        // feet web. Use that upper web as the water reference so the source is
+        // placed above it instead of trying to place water into the occupied head cell.
+        if (brain.lowHealthEscapeReady) {
+            BlockPos headPos = BlockPos.ofFloored(bot.getEyePos());
+            if (world.getBlockState(headPos).isOf(Blocks.COBWEB)) webPos = headPos;
+        }
         boolean webbed = webPos != null;
 
         if (!webbed) {
