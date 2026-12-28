@@ -143,6 +143,11 @@ public final class CobwebController {
         PlayerInventory inventory = bot.getInventory();
         if (brain.pending != null) {
             Pending pending = brain.pending;
+            if (!bot.canSee(target) || !isTargetInFront(bot, target)) {
+                inventory.setSelectedSlot(pending.previousSlot());
+                brain.pending = null;
+                return false;
+            }
             if (tick < pending.placeAtTick()) {
                 inventory.setSelectedSlot(pending.hotbarSlot());
                 return true;
