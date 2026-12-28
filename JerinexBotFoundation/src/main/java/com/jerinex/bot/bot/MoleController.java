@@ -4,6 +4,9 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Hand;
@@ -36,6 +39,10 @@ public final class MoleController {
         int eatSourceSlot = -1;
         boolean eatSwapped;
         boolean eating;
+        long lastHeadwebTick = -100L;
+        long lastLeverTick = -100L;
+        int molePhase;
+        BlockPos opponentWebPos;
     }
 
     private MoleController() {}
@@ -110,11 +117,19 @@ public final class MoleController {
             state.closeRangeSince = -1L;
         }
 
-        // Mole movement is mostly stationary. Only make a tiny retreat when
-        // the opponent crowds inside two blocks; stop once that small gap is restored.
+        // Mole closes the gap until it reaches headweb range (3 blocks).
+        // Inside 3 blocks it becomes mostly stationary; only a tiny retreat
+        // is allowed when the opponent is closer than 2 blocks.
         boolean acceptCloseRange = state.closeRangeSince >= 0L
             && tick - state.closeRangeSince >= 40L;
-        if (!acceptCloseRange && distance < 2.0) {
+        if (distance > 3.0) {
+            Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+            if (toward.lengthSquared() > 0.0001) {
+                toward = toward.normalize().multiply(0.20);
+                bot.setVelocity(toward.x, bot.getVelocity().y, toward.z);
+            }
+            bot.setSprinting(false);
+        } else if (!acceptCloseRange && distance < 2.0) {
             Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
             if (away.lengthSquared() > 0.0001) {
                 away = away.normalize().multiply(0.035);
@@ -122,6 +137,57 @@ public final class MoleController {
             }
         } else {
             haltHorizontal(bot);
+        }
+
+        // First Mole objective: headweb the opponent at 3 blocks or nearer.
+        // Require visibility and a clear head cell; never place through a wall,
+        // ground obstruction, or an obstructed view.
+        BlockPos targetFeetForWeb = target.getBlockPos();
+        BlockPos targetHead = targetFeetForWeb.up();
+        boolean targetAlreadyHeadwebbed = world.getBlockState(targetHead).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(target.getEyePos())).isOf(Blocks.COBWEB);
+        if (distance <= 3.0 && !targetAlreadyHeadwebbed && tick - state.lastHeadwebTick >= 1
+            && bot.canSee(target) && isLookingAtTarget(bot, target, 30.0f)
+            && world.getBlockState(targetHead).isAir() && hasCobweb(bot)) {
+            int webSlot = findItemSlot(bot, Items.COBWEB);
+            if (webSlot >= 0) {
+                selectSlot(bot, webSlot);
+                if (world.setBlockState(targetHead, Blocks.COBWEB.getDefaultState(), 3)) {
+                    bot.getInventory().getStack(bot.getInventory().getSelectedSlot()).decrement(1);
+                    world.playSound(null, targetHead, SoundEvents.BLOCK_COBWEB_PLACE,
+                        SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    state.lastHeadwebTick = tick;
+                    state.opponentWebPos = targetHead.toImmutable();
+                    state.molePhase = 1;
+                }
+            }
+        }
+
+        // While the opponent is headwebbed, keep the bot sneaking and refresh
+        // an exposed headweb every 1-3 ticks. This also keeps normal PvP
+        // techniques suppressed until the web breaks.
+        if (targetAlreadyHeadwebbed || state.molePhase >= 1) {
+            bot.setSneaking(true);
+            if (world.getBlockState(targetHead).isAir() && distance <= 3.0
+                && tick - state.lastHeadwebTick >= 1 + (tick % 3)
+                && bot.canSee(target) && isLookingAtTarget(bot, target, 25.0f)
+                && hasCobweb(bot)) {
+                int webSlot = findItemSlot(bot, Items.COBWEB);
+                if (webSlot >= 0) {
+                    selectSlot(bot, webSlot);
+                    if (world.setBlockState(targetHead, Blocks.COBWEB.getDefaultState(), 3)) {
+                        bot.getInventory().getStack(bot.getInventory().getSelectedSlot()).decrement(1);
+                        world.playSound(null, targetHead, SoundEvents.BLOCK_COBWEB_PLACE,
+                            SoundCategory.BLOCKS, 1.0f, 1.0f);
+                        state.lastHeadwebTick = tick;
+                    }
+                }
+            }
+            if (!world.getBlockState(targetHead).isOf(Blocks.COBWEB)) {
+                state.molePhase = 0;
+                state.opponentWebPos = null;
+                bot.setSneaking(false);
+            }
         }
 
         // If the opponent stands on a pressure plate while below the bot,
@@ -176,6 +242,34 @@ public final class MoleController {
             }
         }
         return true;
+    }
+
+    private static boolean hasCobweb(ServerPlayerEntity bot) {
+        return findItemSlot(bot, Items.COBWEB) >= 0;
+    }
+
+    private static int findItemSlot(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            if (bot.getInventory().getStack(slot).isOf(item)) return slot;
+        }
+        return -1;
+    }
+
+    private static void selectSlot(ServerPlayerEntity bot, int slot) {
+        if (slot < 9) {
+            bot.getInventory().setSelectedSlot(slot);
+        } else {
+            int selected = bot.getInventory().getSelectedSlot();
+            bot.getInventory().swapSlotWithHotbar(slot);
+            bot.getInventory().setSelectedSlot(selected);
+        }
+    }
+
+    private static boolean isLookingAtTarget(ServerPlayerEntity bot, LivingEntity target, float maxAngle) {
+        Vec3d look = bot.getRotationVec(1.0f).normalize();
+        Vec3d toTarget = target.getEyePos().subtract(bot.getEyePos()).normalize();
+        double dot = MathHelper.clamp(look.dotProduct(toTarget), -1.0, 1.0);
+        return Math.toDegrees(Math.acos(dot)) <= maxAngle;
     }
 
     private static boolean startFoodUse(ServerPlayerEntity bot, State state) {
