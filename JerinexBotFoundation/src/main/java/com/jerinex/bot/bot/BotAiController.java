@@ -1937,7 +1937,7 @@ public final class BotAiController {
         // Account for ice's high slipperiness when steering the bot's horizontal velocity.
         // Vanilla applies ground friction after travel; the controller scales its target
         // and steering step so retained ice momentum does not make it overshoot.
-        float groundSlipperiness = bot.getWorld().getBlockState(bot.getBlockPos().down())
+        float groundSlipperiness = bot.getEntityWorld().getBlockState(bot.getBlockPos().down())
             .getBlock().getSlipperiness();
         double surfaceSpeedScale = groundSlipperiness >= 0.98f
             ? 0.60 / groundSlipperiness : 1.0;
