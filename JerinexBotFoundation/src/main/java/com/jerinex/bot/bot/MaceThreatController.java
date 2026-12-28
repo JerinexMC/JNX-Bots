@@ -50,6 +50,10 @@ public final class MaceThreatController {
     public static boolean tick(ServerPlayerEntity bot, LivingEntity currentTarget, long tick) {
         if (bot == null || !bot.isAlive()) return false;
         UUID botId = bot.getUuid();
+        if (isInsideCobweb(bot)) {
+            if (ACTIVE_THREATS.containsKey(botId)) finishThreat(bot);
+            return false;
+        }
         UUID opponentId = ACTIVE_THREATS.get(botId);
         PlayerEntity opponent = null;
         if (opponentId != null) {
