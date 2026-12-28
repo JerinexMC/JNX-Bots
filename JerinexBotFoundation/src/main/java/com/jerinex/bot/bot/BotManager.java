@@ -41,6 +41,12 @@ public final class BotManager {
     }
 
     public static ServerPlayerEntity spawn(String name, ServerCommandSource source, String difficulty) throws Exception {
+        Vec3d defaultPosition = source.getPosition().add(1.5, 0.0, 1.5);
+        return spawnAt(name, source, difficulty, defaultPosition);
+    }
+
+    /** Spawn at an explicit, pre-validated feet position. */
+    public static ServerPlayerEntity spawnAt(String name, ServerCommandSource source, String difficulty, Vec3d spawnPosition) throws Exception {
         String key = normalize(name);
         String normalizedDifficulty = difficulty == null ? "default" : difficulty.toLowerCase(Locale.ROOT);
         if (normalizedDifficulty.equals("normal")) normalizedDifficulty = "easy";
@@ -56,7 +62,7 @@ public final class BotManager {
             throw new IllegalArgumentException("A player or bot named " + name + " is already online.");
         }
 
-        Vec3d pos = source.getPosition();
+        Vec3d pos = spawnPosition;
         Vec2f rotation = source.getRotation();
 
         // Place the bot slightly beside the command source, using the same
@@ -65,9 +71,9 @@ public final class BotManager {
             Locale.US,
             "playerspawn %s at %.2f %.2f %.2f facing %.2f %.2f in survival",
             name,
-            pos.x + 1.5,
+            pos.x,
             pos.y,
-            pos.z + 1.5,
+            pos.z,
             rotation.y,
             rotation.x
         );
