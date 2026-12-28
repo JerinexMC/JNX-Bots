@@ -4,6 +4,8 @@ import com.jerinex.bot.config.BotConfig;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -58,6 +60,7 @@ public final class MaceController {
                 if (!combo.started) {
                     if (tick < combo.actionAt) return true;
                     faceDown(bot);
+                    bot.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 6, 2, true, false, false));
                     if (bot.isOnGround()) bot.jump();
                     equip(bot, Items.WIND_CHARGE, server);
                     var windChargeResult = bot.interactionManager.interactItem(
@@ -67,7 +70,10 @@ public final class MaceController {
                     combo.startedAt = tick;
                     return true;
                 }
-                if (tick == combo.startedAt + 1) equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                if (tick == combo.startedAt + 1 && hasAnyAxe(bot)) {
+                    equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                    bot.removeStatusEffect(StatusEffects.JUMP_BOOST);
+                }
                 Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                 LivingEntity target = entity instanceof LivingEntity living && living.isAlive() ? living : null;
                 if (target != null && combo.windChargeUsed) {
@@ -188,6 +194,11 @@ public final class MaceController {
         return target.isBlocking() || (target.isUsingItem() && target.getActiveItem().isOf(Items.SHIELD));
     }
 
+    private static boolean hasAnyAxe(ServerPlayerEntity bot) {
+        return has(bot, Items.WOODEN_AXE) || has(bot, Items.STONE_AXE) || has(bot, Items.IRON_AXE)
+            || has(bot, Items.GOLDEN_AXE) || has(bot, Items.DIAMOND_AXE) || has(bot, Items.NETHERITE_AXE);
+    }
+
     private static boolean has(ServerPlayerEntity bot, net.minecraft.item.Item item) {
         for (int i = 0; i < bot.getInventory().size(); i++) if (bot.getInventory().getStack(i).isOf(item)) return true;
         return false;
@@ -272,6 +283,7 @@ public final class MaceController {
     }
 
     private static void finish(ServerPlayerEntity bot, MinecraftServer server) {
+        bot.removeStatusEffect(StatusEffects.JUMP_BOOST);
         Combo combo = COMBOS.get(bot.getUuid());
         if (combo != null) {
             bot.setYaw(combo.previousYaw);
