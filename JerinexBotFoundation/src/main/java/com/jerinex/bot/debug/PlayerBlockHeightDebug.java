@@ -11,13 +11,12 @@ import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
 import net.minecraft.util.ActionResult;
 import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.Direction;
 
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Reports the vertical height of blocks placed by real players, not just bots. */
+/** Reports how far above the nearest ground a real player was when placing a block. */
 public final class PlayerBlockHeightDebug {
     private record Pending(ServerWorld world, BlockPos pos, net.minecraft.block.Block block,
                            int playerFeetY, BlockPos playerFeetPos, long checkAtTick) {}
@@ -29,7 +28,7 @@ public final class PlayerBlockHeightDebug {
         UseBlockCallback.EVENT.register((PlayerEntity player, net.minecraft.world.World world,
                                          net.minecraft.util.Hand hand,
                                          net.minecraft.util.hit.BlockHitResult hit) -> {
-            if (!(player instanceof ServerPlayerEntity serverPlayer)
+            if (!(player instanceof ServerPlayerEntity)
                 || !(world instanceof ServerWorld serverWorld)) return ActionResult.PASS;
             ItemStack held = player.getStackInHand(hand);
             if (!(held.getItem() instanceof BlockItem blockItem)) return ActionResult.PASS;
