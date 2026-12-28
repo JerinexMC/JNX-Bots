@@ -381,6 +381,7 @@ public final class BotAiController {
                 continue;
             }
 
+            EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
             if (MaceController.tick(bot, target, serverTick, server)) continue;
 
@@ -856,7 +857,8 @@ public final class BotAiController {
             }
         }
         boolean targetThreat = hasAxeOrMace(target);
-        boolean totemPreferred = hasTotem && bot.getHealth() <= 4.0f && !hasShield;
+        boolean totemPreferred = hasTotem && bot.getHealth() <= 6.0f
+            && !EmergencyTotemController.hasPopped(bot);
         String offhandId = offhand.isEmpty() ? "" : Registries.ITEM.getId(offhand.getItem()).getPath();
         if (totemPreferred) {
             if (!offhandId.equals("totem_of_undying")) equipOffhandFromInventory(bot, "totem_of_undying");
