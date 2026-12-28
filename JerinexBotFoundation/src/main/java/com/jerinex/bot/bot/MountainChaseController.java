@@ -187,7 +187,8 @@ public final class MountainChaseController {
                 }
             }
         }
-        if (!blocked || target.getY() <= bot.getY() + 1.0) return Integer.MIN_VALUE;
+        if (!blocked || highest < bot.getBlockPos().getY() + 2
+            || target.getY() <= bot.getY() + 1.0) return Integer.MIN_VALUE;
         return highest;
     }
 
