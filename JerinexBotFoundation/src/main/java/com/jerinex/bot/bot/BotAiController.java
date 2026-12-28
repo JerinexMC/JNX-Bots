@@ -644,6 +644,7 @@ public final class BotAiController {
             else state.pressureTrapStrafeTicks = 0;
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
+            if (MaceThreatController.tick(bot, target, serverTick)) continue;
             if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
             boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
@@ -2580,7 +2581,7 @@ public final class BotAiController {
         if (team == null) return null;
         double maxDistance = BotConfig.forBot(bot.getName().getString()).maxTargetDistance;
         double maxDistanceSquared = maxDistance * maxDistance;
-        java.util.List<PlayerEntity> allies = bot.getEntityWorld().getPlayers().stream()
+        java.util.List<ServerPlayerEntity> allies = bot.getEntityWorld().getPlayers().stream()
             .filter(player -> player.isAlive() && player.getScoreboardTeam() == team
                 && BotManager.get(player.getName().getString()) != null)
             .sorted(java.util.Comparator.comparing(player -> player.getUuid().toString()))
@@ -2589,16 +2590,16 @@ public final class BotAiController {
         int allyIndex = allies.indexOf(bot);
         if (allyIndex < 0) return null;
 
-        java.util.List<PlayerEntity> enemyCandidates = bot.getEntityWorld().getPlayers().stream()
+        java.util.List<ServerPlayerEntity> enemyCandidates = bot.getEntityWorld().getPlayers().stream()
             .filter(player -> player != bot && player.isAlive() && player.getScoreboardTeam() != null
                 && player.getScoreboardTeam() != team && bot.squaredDistanceTo(player) <= maxDistanceSquared)
             .toList();
         if (enemyCandidates.size() < 2) return null;
-        PlayerEntity nearestEnemy = enemyCandidates.stream()
+        ServerPlayerEntity nearestEnemy = enemyCandidates.stream()
             .min(java.util.Comparator.comparingDouble(bot::squaredDistanceTo)).orElse(null);
         if (nearestEnemy == null) return null;
         var enemyTeam = nearestEnemy.getScoreboardTeam();
-        java.util.List<PlayerEntity> enemies = enemyCandidates.stream()
+        java.util.List<ServerPlayerEntity> enemies = enemyCandidates.stream()
             .filter(player -> player.getScoreboardTeam() == enemyTeam)
             .sorted(java.util.Comparator.comparing(player -> player.getUuid().toString()))
             .toList();
@@ -2869,6 +2870,7 @@ public final class BotAiController {
             default -> distance < 3.0 ? 14.0f : 11.0f;
         };
         turnRate *= BotConfig.forBot(bot.getName().getString()).aimTurnMultiplier / 100.0f;
+        if (MaceThreatController.isActive(bot)) turnRate *= 0.33333334f;
         bot.setYaw(approachAngle(bot.getYaw(), yaw, turnRate));
         bot.setHeadYaw(approachAngle(bot.getHeadYaw(), yaw, turnRate + 2.0f));
         bot.setPitch(approachAngle(bot.getPitch(), pitch, 11.0f));
