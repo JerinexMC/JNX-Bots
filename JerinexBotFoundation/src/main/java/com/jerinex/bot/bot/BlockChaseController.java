@@ -116,6 +116,16 @@ public final class BlockChaseController {
                     SoundCategory.BLOCKS, 0.9f, ice ? 1.15f : 0.95f);
                 state.placedThisJump = true;
                 state.lastPlacedBlockTopY = placePos.getY() + 1;
+                int groundTopY = findGroundTopY(world, placePos.down());
+                if (groundTopY != Integer.MIN_VALUE) {
+                    int blocksAboveGround = Math.max(0, placePos.getY() - groundTopY);
+                    String message = String.format(java.util.Locale.ROOT,
+                        "[BlockChase] %s placed a block %d blocks above ground",
+                        bot.getName().getString(), blocksAboveGround);
+                    for (ServerPlayerEntity viewer : world.getPlayers()) {
+                        if (viewer != bot) viewer.sendMessage(Text.literal(message), false);
+                    }
+                }
             }
         }
 
@@ -142,6 +152,17 @@ public final class BlockChaseController {
                 if (viewer != bot) viewer.sendMessage(Text.literal(message), false);
             }
         }
+    }
+
+    private static int findGroundTopY(net.minecraft.world.World world, BlockPos start) {
+        for (int offset = 0; offset < 128; offset++) {
+            BlockPos candidate = start.down(offset);
+            if (candidate.getY() <= world.getBottomY()) break;
+            BlockState state = world.getBlockState(candidate);
+            if (!state.getCollisionShape(world, candidate).isEmpty()
+                && state.isSolidBlock(world, candidate)) return candidate.getY() + 1;
+        }
+        return Integer.MIN_VALUE;
     }
 
     private static int findBlockSlot(ServerPlayerEntity bot, BlockPos pos) {
