@@ -16,6 +16,8 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.entity.projectile.WindChargeEntity;
 import com.jerinex.bot.bot.IncomingWindchargeController;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.minecraft.util.ActionResult;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.entity.LivingEntity;
 import org.slf4j.Logger;
@@ -34,6 +36,15 @@ public final class JerinexBot implements ModInitializer {
             (dispatcher, registryAccess, environment) ->
                 BotCommands.register(dispatcher)
         );
+
+        // Record mace cooldown as soon as a player attempts a mace attack, including
+        // swings that are blocked or do not produce a damage callback.
+        AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {
+            if (!world.isClient() && player.getStackInHand(hand).isOf(Items.MACE)) {
+                MaceController.recordAttack(player);
+            }
+            return ActionResult.PASS;
+        });
 
         ServerLivingEntityEvents.AFTER_DAMAGE.register((entity, source, baseDamage, damageTaken, blocked) -> {
             if (source.getAttacker() instanceof LivingEntity attacker
