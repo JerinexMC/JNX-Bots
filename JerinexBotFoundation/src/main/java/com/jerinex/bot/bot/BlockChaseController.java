@@ -1,5 +1,7 @@
 package com.jerinex.bot.bot;
 
+import com.jerinex.bot.bot.BotPlacedBlockTracker;
+
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
@@ -109,6 +111,7 @@ public final class BlockChaseController {
                 && world.getBlockState(placePos.down()).isSolidBlock(world, placePos.down())
                 && blockState.isFullCube(world, placePos)
                 && world.setBlockState(placePos, blockState, 3)) {
+            BotPlacedBlockTracker.record(world, placePos);
                 boolean ice = stack.isOf(Items.ICE) || stack.isOf(Items.PACKED_ICE)
                     || stack.isOf(Items.BLUE_ICE);
                 state.previousPitch = bot.getPitch();

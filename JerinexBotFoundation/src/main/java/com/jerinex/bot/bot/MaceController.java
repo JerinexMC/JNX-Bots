@@ -49,6 +49,10 @@ public final class MaceController {
         }
     }
 
+    public static boolean isComboActive(ServerPlayerEntity bot) {
+        return bot != null && COMBOS.containsKey(bot.getUuid());
+    }
+
     public static boolean isOnCooldown(UUID attacker) {
         return COOLDOWNS.getOrDefault(attacker, 0L) > System.currentTimeMillis();
     }

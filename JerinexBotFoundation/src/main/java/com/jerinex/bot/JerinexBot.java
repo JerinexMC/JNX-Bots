@@ -6,6 +6,7 @@ import com.jerinex.bot.bot.MaceThreatController;
 import net.minecraft.item.Items;
 import com.jerinex.bot.bot.BotAiController;
 import com.jerinex.bot.command.BotCommands;
+import com.jerinex.bot.command.BotSpawnCommands;
 import com.jerinex.bot.config.BotConfig;
 import com.jerinex.bot.config.CobwebConfig;
 import net.fabricmc.api.ModInitializer;
@@ -21,6 +22,7 @@ import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import com.jerinex.bot.debug.PlayerBlockHeightDebug;
 import net.minecraft.util.ActionResult;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.entity.LivingEntity;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -65,6 +67,15 @@ public final class JerinexBot implements ModInitializer {
             if (entity instanceof WindChargeEntity windCharge) {
                 IncomingWindchargeController.onWindChargeLaunched(windCharge);
                 MaceThreatController.onWindChargeLaunched(windCharge);
+            }
+        });
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+            if (entity instanceof ServerPlayerEntity player
+                && BotManager.get(player.getName().getString()) == null
+                && player.getScoreboardTeam() != null
+                && ("TeamPlayer".equals(player.getScoreboardTeam().getName())
+                    || "TeamBot".equals(player.getScoreboardTeam().getName()))) {
+                BotSpawnCommands.clearTeamColors(((ServerWorld) player.getEntityWorld()).getServer());
             }
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());

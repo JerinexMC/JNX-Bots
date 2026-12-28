@@ -8,6 +8,7 @@ import net.minecraft.item.Items;
 import net.minecraft.item.ItemStack;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
@@ -22,6 +23,9 @@ public final class MaceThreatController {
     private static final long WIND_CHARGE_MEMORY_MS = 4_000L;
     private static final Map<UUID, Long> LAST_WIND_CHARGE = new HashMap<>();
     private static final Map<UUID, UUID> ACTIVE_THREATS = new HashMap<>();
+    private static final Map<UUID, Integer> DEFENSE_MODES = new HashMap<>();
+    private static final Map<UUID, Integer> CHARGE_SOURCE_SLOTS = new HashMap<>();
+    private static final Map<UUID, Integer> PREVIOUS_HOTBAR_SLOTS = new HashMap<>();
 
     private MaceThreatController() {}
 
@@ -39,15 +43,17 @@ public final class MaceThreatController {
         if (opponentId == null) return false;
         Entity entity = bot.getEntityWorld().getEntity(opponentId);
         return entity instanceof PlayerEntity opponent && isEligibleOpponent(opponent)
-            && opponent.getY() - bot.getY() > 4.0
-            && !MaceController.isOnCooldown(opponentId);
+            && !opponent.isOnGround() && !MaceController.isOnCooldown(opponentId);
     }
 
-    /** Returns true while the emergency shield or web-bubble sequence owns the bot. */
+    /** Returns true while an opponent's recent wind-charge launch is a credible mace threat. */
     public static boolean tick(ServerPlayerEntity bot, LivingEntity currentTarget, long tick) {
         if (bot == null || !bot.isAlive()) return false;
-
         UUID botId = bot.getUuid();
+        if (isInsideCobweb(bot)) {
+            if (ACTIVE_THREATS.containsKey(botId)) finishThreat(bot);
+            return false;
+        }
         UUID opponentId = ACTIVE_THREATS.get(botId);
         PlayerEntity opponent = null;
         if (opponentId != null) {
@@ -57,50 +63,155 @@ public final class MaceThreatController {
 
         if (opponent == null) {
             ACTIVE_THREATS.remove(botId);
-            if (!(currentTarget instanceof PlayerEntity candidate) || !isEligibleOpponent(candidate)
-                || candidate.getHealth() < 10.0f || bot.getHealth() > 12.0f
-                || candidate.getY() - bot.getY() < 5.0
-                || MaceController.isOnCooldown(candidate.getUuid())
-                || !hasMace(candidate)) return false;
-            long launchedAt = LAST_WIND_CHARGE.getOrDefault(candidate.getUuid(), 0L);
-            if (System.currentTimeMillis() - launchedAt > WIND_CHARGE_MEMORY_MS) return false;
-            opponent = candidate;
-            opponentId = candidate.getUuid();
+            opponent = bot.getEntityWorld().getPlayers().stream()
+                .filter(MaceThreatController::isEligibleOpponent)
+                .filter(player -> !bot.isTeammate(player))
+                .filter(player -> horizontalDistanceSquared(bot, player) <= 36.0)
+                .filter(player -> !MaceController.isOnCooldown(player.getUuid()))
+                .filter(player -> System.currentTimeMillis() - LAST_WIND_CHARGE.getOrDefault(player.getUuid(), 0L)
+                    <= WIND_CHARGE_MEMORY_MS)
+                // A launched charge plus the opponent being airborne is the threat signal.
+                // Do not require a mace in hand: the opponent may swap to it mid-flight.
+                .filter(player -> !player.isOnGround())
+                .min(java.util.Comparator.comparingDouble(player -> horizontalDistanceSquared(bot, player)))
+                .orElse(null);
+            if (opponent == null) return false;
+            opponentId = opponent.getUuid();
             ACTIVE_THREATS.put(botId, opponentId);
+            int mode;
+            if (bot.getHealth() >= 12.0f) {
+                // Six hearts or more: shield, upward wind-charge, or retreat if neither is available.
+                mode = hasItem(bot, Items.SHIELD) && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.70f
+                    ? 0 : hasItem(bot, Items.WIND_CHARGE) && !isInsideCobweb(bot) ? 1 : 3;
+            } else {
+                // Six hearts or lower: choose shield, web bubble, or emergency retreat.
+                int[] choices = {0, 2, 3};
+                mode = choices[java.util.concurrent.ThreadLocalRandom.current().nextInt(choices.length)];
+                if (mode == 0 && !hasItem(bot, Items.SHIELD)) mode = 2;
+                if (mode == 2 && !hasItem(bot, Items.COBWEB)) mode = 3;
+            }
+            DEFENSE_MODES.put(botId, mode);
         }
 
-        // Stop guarding as soon as the opponent is within four vertical blocks,
-        // or as soon as their mace is known to be cooling down.
-        if (opponent.getY() - bot.getY() <= 4.0 || MaceController.isOnCooldown(opponentId)
-            || !hasMace(opponent)) {
-            ACTIVE_THREATS.remove(botId);
+        // Keep defending until the opponent lands, the launch window expires, or the mace is cooling down.
+        long launchedAt = LAST_WIND_CHARGE.getOrDefault(opponentId, 0L);
+        if (opponent.isOnGround() || System.currentTimeMillis() - launchedAt > WIND_CHARGE_MEMORY_MS
+            || MaceController.isOnCooldown(opponentId)
+            || horizontalDistanceSquared(bot, opponent) > 36.0) {
+            finishThreat(bot);
             return false;
         }
 
         faceThreatSlowly(bot, opponent);
-        boolean shieldEnabled = BotConfig.forBot(bot.getName().getString()).shieldingEnabled;
-        boolean shieldReady = shieldEnabled && equipShieldInOffhand(bot)
-            && !bot.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack());
-        if (shieldReady) {
-            if (bot.isUsingItem() && !bot.getActiveItem().isOf(Items.SHIELD)) bot.clearActiveItem();
-            if (!bot.isUsingItem()) bot.setCurrentHand(Hand.OFF_HAND);
-            bot.setSprinting(false);
-            bot.forwardSpeed = 0.0f;
-            bot.sidewaysSpeed = 0.0f;
-            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+        int mode = DEFENSE_MODES.getOrDefault(botId, 0);
+        if (mode == 0 && hasItem(bot, Items.SHIELD)) {
+            if (bot.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack())
+                || !equipShieldInOffhand(bot)) {
+                mode = hasItem(bot, Items.WIND_CHARGE) && !isInsideCobweb(bot) ? 1 : 3;
+                DEFENSE_MODES.put(botId, mode);
+            } else {
+                if (!bot.isUsingItem() || !bot.getActiveItem().isOf(Items.SHIELD)) {
+                    bot.clearActiveItem();
+                    bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getOffHandStack(), Hand.OFF_HAND);
+                    if (!bot.isUsingItem() || !bot.getActiveItem().isOf(Items.SHIELD)) runPlayerCommand(bot, "use continuous");
+                }
+                bot.setSprinting(false);
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
+                bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+                return true;
+            }
+        }
+        if (mode == 1 && hasItem(bot, Items.WIND_CHARGE) && !isInsideCobweb(bot)) {
+            int slot = findItemSlot(bot, Items.WIND_CHARGE);
+            if (slot >= 0) {
+                int previous = bot.getInventory().getSelectedSlot();
+                PREVIOUS_HOTBAR_SLOTS.put(botId, previous);
+                if (slot >= 9) {
+                    CHARGE_SOURCE_SLOTS.put(botId, slot);
+                    bot.getInventory().swapSlotWithHotbar(slot);
+                    slot = previous;
+                }
+                bot.getInventory().setSelectedSlot(slot);
+                bot.setPitch(90.0f);
+                bot.setHeadYaw(bot.getYaw());
+                if (bot.isOnGround()) bot.jump();
+                bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+                DEFENSE_MODES.put(botId, hasItem(bot, Items.SHIELD) ? 0 : 3);
+                return true;
+            }
+        }
+        if (mode == 2) {
+            if (CobwebController.tickMaceThreatBubble(bot, BotManager.difficulty(bot.getName().getString()), tick)) {
+                bot.setSprinting(false);
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
+                bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+                return true;
+            }
+            DEFENSE_MODES.put(botId, 3);
+            mode = 3;
+        }
+        if (mode == 3) {
+            // User-tested HeroBot controls: look behind, run forward, and keep jumping.
+            runPlayerCommand(bot, "look back");
+            runPlayerCommand(bot, "move forward");
+            runPlayerCommand(bot, "jump continuous");
             return true;
         }
+        return true;
+    }
 
-        // If shielding is disabled, unavailable, or cooling down, attempt the
-        // emergency bubble. Keep control of the bot for the entire threat window
-        // even if the kit lacks supplies, rather than letting normal attacks resume.
-        CobwebController.tickMaceThreatBubble(
-            bot, BotManager.difficulty(bot.getName().getString()), tick);
-        bot.setSprinting(false);
+    private static double horizontalDistanceSquared(Entity first, Entity second) {
+        double dx = first.getX() - second.getX();
+        double dz = first.getZ() - second.getZ();
+        return dx * dx + dz * dz;
+    }
+
+    private static boolean hasItem(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        return findItemSlot(bot, item) >= 0;
+    }
+
+    private static int findItemSlot(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            if (bot.getInventory().getStack(slot).isOf(item)) return slot;
+        }
+        return -1;
+    }
+
+    private static boolean isInsideCobweb(ServerPlayerEntity bot) {
+        var box = bot.getBoundingBox();
+        for (int x = MathHelper.floor(box.minX); x <= MathHelper.floor(box.maxX - 1.0E-7); x++)
+            for (int y = MathHelper.floor(box.minY); y <= MathHelper.floor(box.maxY - 1.0E-7); y++)
+                for (int z = MathHelper.floor(box.minZ); z <= MathHelper.floor(box.maxZ - 1.0E-7); z++)
+                    if (bot.getEntityWorld().getBlockState(new net.minecraft.util.math.BlockPos(x, y, z)).isOf(net.minecraft.block.Blocks.COBWEB))
+                        return true;
+        return false;
+    }
+
+    private static void runPlayerCommand(ServerPlayerEntity bot, String action) {
+        try {
+            ServerWorld world = (ServerWorld) bot.getEntityWorld();
+            world.getServer().getCommandManager().getDispatcher().execute(
+                "player " + bot.getName().getString() + " " + action,
+                world.getServer().getCommandSource());
+        } catch (Exception ignored) { }
+    }
+
+    private static void finishThreat(ServerPlayerEntity bot) {
+        ACTIVE_THREATS.remove(bot.getUuid());
+        DEFENSE_MODES.remove(bot.getUuid());
+        Integer chargeSource = CHARGE_SOURCE_SLOTS.remove(bot.getUuid());
+        Integer previousSlot = PREVIOUS_HOTBAR_SLOTS.remove(bot.getUuid());
+        if (chargeSource != null && chargeSource >= 9 && chargeSource < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(chargeSource);
+        }
+        if (previousSlot != null && previousSlot >= 0) bot.getInventory().setSelectedSlot(previousSlot);
+        if (bot.isUsingItem() && bot.getActiveItem().isOf(Items.SHIELD)) bot.clearActiveItem();
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
-        bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
-        return true;
+        bot.setSprinting(false);
+        runPlayerCommand(bot, "stop");
     }
 
     private static boolean isEligibleOpponent(PlayerEntity player) {
@@ -118,8 +229,9 @@ public final class MaceThreatController {
             ItemStack candidate = bot.getInventory().getStack(slot);
             if (!candidate.isOf(Items.SHIELD)) continue;
             ItemStack previous = bot.getOffHandStack().copy();
+            ItemStack shield = candidate.copy();
             bot.getInventory().setStack(slot, previous);
-            bot.equipStack(EquipmentSlot.OFFHAND, candidate.copy());
+            bot.equipStack(EquipmentSlot.OFFHAND, shield);
             return true;
         }
         return false;

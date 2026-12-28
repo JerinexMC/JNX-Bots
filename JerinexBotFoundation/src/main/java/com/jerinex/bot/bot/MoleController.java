@@ -1,5 +1,7 @@
 package com.jerinex.bot.bot;
 
+import com.jerinex.bot.bot.BotPlacedBlockTracker;
+
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
@@ -102,7 +104,9 @@ public final class MoleController {
                 world.playSound(null, state.selfWaterPos, SoundEvents.ITEM_BUCKET_EMPTY,
                     SoundCategory.BLOCKS, 1.0f, 1.0f);
                 if (world.getBlockState(state.selfWaterPos).isAir()) {
-                    world.setBlockState(state.selfWaterPos, Blocks.COBWEB.getDefaultState(), 3);
+                    if (world.setBlockState(state.selfWaterPos, Blocks.COBWEB.getDefaultState(), 3)) {
+                        BotPlacedBlockTracker.record(world, state.selfWaterPos);
+                    }
                     world.playSound(null, state.selfWaterPos, SoundEvents.BLOCK_COBWEB_PLACE,
                         SoundCategory.BLOCKS, 1.0f, 1.0f);
                 }
@@ -129,7 +133,8 @@ public final class MoleController {
             && world.getBlockState(bot.getBlockPos().up()).isAir()
             && hasItem(bot, Items.WATER_BUCKET)) {
             BlockPos selfHead = bot.getBlockPos().up();
-            world.setBlockState(selfHead, Blocks.WATER.getDefaultState(), 3);
+            if (!world.setBlockState(selfHead, Blocks.WATER.getDefaultState(), 3)) return false;
+            BotPlacedBlockTracker.record(world, selfHead);
             world.playSound(null, selfHead, SoundEvents.ITEM_BUCKET_EMPTY,
                 SoundCategory.BLOCKS, 1.0f, 1.0f);
             consumeOne(bot, Items.WATER_BUCKET);
@@ -191,6 +196,7 @@ public final class MoleController {
             if (webSlot >= 0) {
                 selectSlot(bot, webSlot);
                 if (world.setBlockState(targetHead, Blocks.COBWEB.getDefaultState(), 3)) {
+                    BotPlacedBlockTracker.record(world, targetHead);
                     bot.getInventory().getStack(bot.getInventory().getSelectedSlot()).decrement(1);
                     world.playSound(null, targetHead, SoundEvents.BLOCK_COBWEB_PLACE,
                         SoundCategory.BLOCKS, 1.0f, 1.0f);
@@ -214,6 +220,7 @@ public final class MoleController {
                 if (webSlot >= 0) {
                     selectSlot(bot, webSlot);
                     if (world.setBlockState(targetHead, Blocks.COBWEB.getDefaultState(), 3)) {
+                        BotPlacedBlockTracker.record(world, targetHead);
                         bot.getInventory().getStack(bot.getInventory().getSelectedSlot()).decrement(1);
                         world.playSound(null, targetHead, SoundEvents.BLOCK_COBWEB_PLACE,
                             SoundCategory.BLOCKS, 1.0f, 1.0f);

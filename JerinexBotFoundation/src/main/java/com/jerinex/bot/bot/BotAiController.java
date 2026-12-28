@@ -358,6 +358,8 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
+            // Detect mace launches before Mole, incoming-windcharge dodges, or other action owners.
+            if (MaceThreatController.tick(bot, target, serverTick)) continue;
             if (MoleController.tick(bot, target, serverTick)) continue;
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
             State priorState = STATES.get(id);
@@ -415,6 +417,10 @@ public final class BotAiController {
             // A needed vertical healing launch takes priority over starting a fresh
             // mace combo. Existing wind-heal sequences also retain ownership until done.
             double preMaceDistance = Math.sqrt(bot.squaredDistanceTo(target));
+            // Once the bot has committed to a mace attack, healing must never steal the combo.
+            if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) {
+                if (MaceController.tick(bot, target, serverTick, server)) continue;
+            }
             if (state.windHealPhase > 0
                 || shouldEatBeforeWindcharge(bot, target, state, preMaceDistance)) {
                 if (tickWindchargeHeal(bot, target, state)) continue;
@@ -660,9 +666,6 @@ public final class BotAiController {
             if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
             else state.pressureTrapStrafeTicks = 0;
             equipCombatWeapon(bot, target, state);
-            // Handle an incoming mace slam before ordinary shield logic can swap
-            // the offhand shield for a totem or lower the shield.
-            if (MaceThreatController.tick(bot, target, serverTick)) continue;
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
@@ -676,7 +679,9 @@ public final class BotAiController {
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
             if (crowdedOpponents && foodPriority && !state.autoEating
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
-            updateAutoEat(bot, state, target, distance);
+            if (!MaceController.isComboActive(bot) && !bot.getMainHandStack().isOf(Items.MACE)) {
+                updateAutoEat(bot, state, target, distance);
+            }
             if (!state.autoEating && (!crowdedOpponents || !foodPriority)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
@@ -1967,6 +1972,8 @@ public final class BotAiController {
     }
 
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
+        // Never start or continue a healing launch while an offensive mace combo is committed.
+        if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) return false;
         // Wind charges are never used while the bot is trapped in a cobweb.
         if (isCobwebbed(bot)) {
             if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
@@ -2123,6 +2130,7 @@ public final class BotAiController {
     }
 
     private static boolean shouldEatBeforeWindcharge(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) return false;
         if (bot.getHungerManager().getFoodLevel() >= 20 || !hasFoodInInventory(bot)) return false;
         boolean opponentEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
