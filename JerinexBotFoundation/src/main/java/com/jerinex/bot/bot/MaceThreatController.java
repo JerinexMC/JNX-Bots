@@ -75,7 +75,7 @@ public final class MaceThreatController {
             opponentId = opponent.getUuid();
             ACTIVE_THREATS.put(botId, opponentId);
             int mode;
-            if (bot.getHealth() > 12.0f) {
+            if (bot.getHealth() >= 12.0f) {
                 // Six hearts or more: shield, upward wind-charge, or retreat if neither is available.
                 mode = hasItem(bot, Items.SHIELD) && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.70f
                     ? 0 : hasItem(bot, Items.WIND_CHARGE) && !isInsideCobweb(bot) ? 1 : 3;
@@ -101,13 +101,13 @@ public final class MaceThreatController {
         faceThreatSlowly(bot, opponent);
         int mode = DEFENSE_MODES.getOrDefault(botId, 0);
         if (mode == 0 && hasItem(bot, Items.SHIELD)) {
-            if (!equipShieldInOffhand(bot)) {
-                mode = 1;
+            if (bot.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack())
+                || !equipShieldInOffhand(bot)) {
+                mode = hasItem(bot, Items.WIND_CHARGE) && !isInsideCobweb(bot) ? 1 : 3;
                 DEFENSE_MODES.put(botId, mode);
             } else {
                 if (!bot.isUsingItem() || !bot.getActiveItem().isOf(Items.SHIELD)) {
                     bot.clearActiveItem();
-                    bot.setCurrentHand(Hand.OFF_HAND);
                     bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getOffHandStack(), Hand.OFF_HAND);
                 }
                 bot.setSprinting(false);
