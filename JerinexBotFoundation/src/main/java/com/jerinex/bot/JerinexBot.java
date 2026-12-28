@@ -48,6 +48,7 @@ public final class JerinexBot implements ModInitializer {
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
             if (entity instanceof WindChargeEntity windCharge) {
                 IncomingWindchargeController.onWindChargeLaunched(windCharge);
+                MaceThreatController.onWindChargeLaunched(windCharge);
             }
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
