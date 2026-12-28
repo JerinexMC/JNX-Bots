@@ -6,6 +6,7 @@ import com.jerinex.bot.bot.MaceThreatController;
 import net.minecraft.item.Items;
 import com.jerinex.bot.bot.BotAiController;
 import com.jerinex.bot.command.BotCommands;
+import com.jerinex.bot.command.BotSpawnCommands;
 import com.jerinex.bot.config.BotConfig;
 import com.jerinex.bot.config.CobwebConfig;
 import net.fabricmc.api.ModInitializer;
@@ -65,6 +66,12 @@ public final class JerinexBot implements ModInitializer {
             if (entity instanceof WindChargeEntity windCharge) {
                 IncomingWindchargeController.onWindChargeLaunched(windCharge);
                 MaceThreatController.onWindChargeLaunched(windCharge);
+            }
+        });
+        ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+            if (entity instanceof ServerPlayerEntity player
+                && BotManager.get(player.getName().getString()) == null) {
+                BotSpawnCommands.clearTeamColors(player.getEntityWorld().getServer());
             }
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
