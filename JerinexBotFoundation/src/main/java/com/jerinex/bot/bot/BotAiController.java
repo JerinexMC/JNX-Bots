@@ -344,6 +344,7 @@ public final class BotAiController {
                 EmergencyTotemController.reset(bot);
                 IncomingWindchargeController.reset(bot);
                 BlockChaseController.reset(bot);
+                MountainChaseController.reset(bot);
                 State activeState = STATES.get(botId);
                 if (activeState != null && activeState.windHealPhase > 0) {
                     finishWindchargeHeal(bot, activeState);
@@ -398,9 +399,11 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
+            if (target != null && target.isAlive() && MountainChaseController.tick(bot, target)) continue;
             if (TeamFollowController.tick(bot, target)) continue;
             if (tickBoosting(bot, target)) continue;
             if (target == null || !target.isAlive()) {
+                MountainChaseController.reset(bot);
                 BlockChaseController.reset(bot);
                 State healingState = STATES.get(id);
                 if (healingState != null && healingState.windHealPhase > 0) finishWindchargeHeal(bot, healingState);
