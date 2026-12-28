@@ -476,7 +476,10 @@ public final class BotAiController {
                 state.critChainActive = true;
                 state.goldenAppleAggroUntil = Math.max(state.goldenAppleAggroUntil, serverTick + 20);
             }
-            if (BotConfig.forBot(bot.getName().getString()).bunnyhopEnabled
+            boolean hardBunnyhopAllowed = !BotManager.difficulty(bot.getName().getString()).equals("hard")
+                || distance >= 10.0
+                || (target.getHealth() <= 10.0f && bot.getHealth() > target.getHealth());
+            if (BotConfig.forBot(bot.getName().getString()).bunnyhopEnabled && hardBunnyhopAllowed
                 && bot.isOnGround() && !isCobwebbed(bot) && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
                 && (distance >= 4.5 || (distance <= 3.5 && (target.getHealth() <= 8.0f || (targetEatingFood && distance <= 4.0))))) {
                 bot.jump();
@@ -1930,6 +1933,7 @@ public final class BotAiController {
             boolean comboCharge = state.windChargeAttackPending && !isCobwebbed(target)
                 && target.getHealth() > bot.getHealth() && hasWindChargeInInventory(bot);
             boolean spacingCharge = !needsFood && distance >= 3.1 && distance <= 4.0
+                && target.getHealth() > bot.getHealth()
                 && serverTick >= state.nextWindchargeAttackTick && !isCobwebbed(target)
                 && hasWindChargeInInventory(bot) && RANDOM.nextFloat() < (lowArmor ? 0.035f : 0.012f);
 
