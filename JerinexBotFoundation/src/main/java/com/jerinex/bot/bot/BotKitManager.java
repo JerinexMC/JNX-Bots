@@ -72,11 +72,14 @@ public final class BotKitManager {
                         // Compatibility with kits saved by older versions as SNBT strings.
                         NbtElement legacyNbt = StringNbtReader.fromOps(NbtOps.INSTANCE)
                             .read(new StringReader(element.getAsString()));
-                        parsed = ItemStack.CODEC.parse(nbtOps, legacyNbt).getOrThrow().copy();
-                    } else if (element.isJsonObject()
-                        && element.getAsJsonObject().has("id")
-                        && element.getAsJsonObject().get("id").isJsonPrimitive()
-                        && "minecraft:air".equals(element.getAsJsonObject().get("id").getAsString())) {
+                        JsonElement legacyJson = NbtOps.INSTANCE.convertTo(JsonOps.INSTANCE, legacyNbt);
+                        // Older kit files store empty inventory slots as SNBT ItemStacks
+                        // with id=minecraft:air. ItemStack.CODEC rejects air instead of
+                        // decoding it as an empty stack, so recognize it before parsing.
+                        parsed = isAirStackElement(legacyJson)
+                            ? ItemStack.EMPTY
+                            : ItemStack.CODEC.parse(nbtOps, legacyNbt).getOrThrow().copy();
+                    } else if (isAirStackElement(element)) {
                         parsed = ItemStack.EMPTY;
                     } else {
                         // New kits use the registry-aware JSON codec. Fall back to the
@@ -105,6 +108,19 @@ public final class BotKitManager {
             exception.printStackTrace(System.err);
             return false;
         }
+    }
+
+    private static boolean isAirStackElement(JsonElement element) {
+        if (element == null || !element.isJsonObject()) return false;
+        JsonObject object = element.getAsJsonObject();
+        JsonElement id = object.get("id");
+        if (id != null && id.isJsonPrimitive() && id.getAsJsonPrimitive().isString()) {
+            String itemId = id.getAsString();
+            if ("air".equals(itemId) || "minecraft:air".equals(itemId)) return true;
+        }
+        JsonElement count = object.get("count");
+        return count != null && count.isJsonPrimitive()
+            && count.getAsJsonPrimitive().isNumber() && count.getAsInt() <= 0;
     }
 
     private static JsonElement custom(String key) { ensureLoaded(); return CUSTOM_KITS.get(key); }
