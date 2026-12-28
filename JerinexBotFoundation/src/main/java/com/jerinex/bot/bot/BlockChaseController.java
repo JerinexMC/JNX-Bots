@@ -1,5 +1,7 @@
 package com.jerinex.bot.bot;
 
+import com.jerinex.bot.bot.BotPlacedBlockTracker;
+
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
