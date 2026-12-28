@@ -68,7 +68,7 @@ public final class MaceThreatController {
                     <= WIND_CHARGE_MEMORY_MS)
                 // A launched charge plus the opponent being airborne is the threat signal.
                 // Do not require a mace in hand: the opponent may swap to it mid-flight.
-                .filter(player -> !player.isOnGround() && player.getVelocity().y > -0.15)
+                .filter(player -> !player.isOnGround())
                 .min(java.util.Comparator.comparingDouble(player -> horizontalDistanceSquared(bot, player)))
                 .orElse(null);
             if (opponent == null) return false;
@@ -109,6 +109,7 @@ public final class MaceThreatController {
                 if (!bot.isUsingItem() || !bot.getActiveItem().isOf(Items.SHIELD)) {
                     bot.clearActiveItem();
                     bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getOffHandStack(), Hand.OFF_HAND);
+                    if (!bot.isUsingItem() || !bot.getActiveItem().isOf(Items.SHIELD)) runPlayerCommand(bot, "use continuous");
                 }
                 bot.setSprinting(false);
                 bot.forwardSpeed = 0.0f;
