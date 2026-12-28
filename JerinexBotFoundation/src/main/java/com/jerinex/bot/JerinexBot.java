@@ -2,6 +2,7 @@ package com.jerinex.bot;
 
 import com.jerinex.bot.bot.BotManager;
 import com.jerinex.bot.bot.MaceController;
+import com.jerinex.bot.bot.MaceThreatController;
 import net.minecraft.item.Items;
 import com.jerinex.bot.bot.BotAiController;
 import com.jerinex.bot.command.BotCommands;
