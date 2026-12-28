@@ -43,6 +43,8 @@ public final class MoleController {
         long lastLeverTick = -100L;
         int molePhase;
         BlockPos opponentWebPos;
+        BlockPos selfWaterPos;
+        long selfWaterFinishTick = -1L;
     }
 
     private MoleController() {}
@@ -92,14 +94,50 @@ public final class MoleController {
         }
 
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
+
+        // Finish the one-tick self-water response before resuming Mole behavior.
+        if (state.selfWaterPos != null && tick >= state.selfWaterFinishTick) {
+            if (world.getBlockState(state.selfWaterPos).isOf(Blocks.WATER)) {
+                world.setBlockState(state.selfWaterPos, Blocks.AIR.getDefaultState(), 3);
+                world.playSound(null, state.selfWaterPos, SoundEvents.ITEM_BUCKET_EMPTY,
+                    SoundCategory.BLOCKS, 1.0f, 1.0f);
+                if (world.getBlockState(state.selfWaterPos).isAir()) {
+                    world.setBlockState(state.selfWaterPos, Blocks.COBWEB.getDefaultState(), 3);
+                    world.playSound(null, state.selfWaterPos, SoundEvents.BLOCK_COBWEB_PLACE,
+                        SoundCategory.BLOCKS, 1.0f, 1.0f);
+                }
+            }
+            state.selfWaterPos = null;
+            state.selfWaterFinishTick = -1L;
+        }
+
         if (state.eating) {
             if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
                 && isFoodItem(bot.getActiveItem())) return true;
             restoreFoodSlot(bot, state);
             state.eating = false;
         }
-        if ((bot.getHealth() <= 8.0f || bot.getHungerManager().getFoodLevel() <= 16)
+        boolean opponentHasHealthAdvantage = target.getHealth() >= bot.getHealth();
+        if (!opponentHasHealthAdvantage
+            && (bot.getHealth() <= 8.0f || bot.getHungerManager().getFoodLevel() <= 16)
             && startFoodUse(bot, state)) return true;
+
+        // If the opponent is equal or healthier, protect the bot's own head
+        // with a one-tick water pulse followed by a cobweb instead of eating.
+        if (opponentHasHealthAdvantage && state.selfWaterPos == null
+            && bot.getHealth() <= 10.0f && tick % 10L == 0L
+            && world.getBlockState(bot.getBlockPos().up()).isAir()
+            && hasItem(bot, Items.WATER_BUCKET)) {
+            BlockPos selfHead = bot.getBlockPos().up();
+            world.setBlockState(selfHead, Blocks.WATER.getDefaultState(), 3);
+            world.playSound(null, selfHead, SoundEvents.ITEM_BUCKET_EMPTY,
+                SoundCategory.BLOCKS, 1.0f, 1.0f);
+            consumeOne(bot, Items.WATER_BUCKET);
+            bot.getInventory().insertStack(new ItemStack(Items.BUCKET));
+            state.selfWaterPos = selfHead.toImmutable();
+            state.selfWaterFinishTick = tick + 1L;
+            return true;
+        }
         boolean visible = distance <= 12.0 && bot.canSee(target);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
@@ -242,6 +280,15 @@ public final class MoleController {
             }
         }
         return true;
+    }
+
+    private static boolean hasItem(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        return findItemSlot(bot, item) >= 0;
+    }
+
+    private static void consumeOne(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        int slot = findItemSlot(bot, item);
+        if (slot >= 0) bot.getInventory().getStack(slot).decrement(1);
     }
 
     private static boolean hasCobweb(ServerPlayerEntity bot) {
