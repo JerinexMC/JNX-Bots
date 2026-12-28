@@ -170,7 +170,7 @@ public final class CobwebController {
         // genuinely unavailable: broken/absent, or currently disabled by cooldown.
         if (isSwordKit(bot) && hasUsableOpponentShield(target)) return false;
         // Never queue an offensive web or pressure-plate response through walls or behind the bot.
-        if (!bot.canSee(target)) return false;
+        if (!bot.canSee(target) || !isTargetInFront(bot, target)) return false;
         if (profile.pressurePlateWebbing && handlePressurePlateWebbing(bot, target, tick, brain)) return true;
         int webCount = countCobwebs(bot);
         boolean reducedWebReserve = (difficulty.equals("medium") || difficulty.equals("hard")) && webCount <= 20;
@@ -1244,6 +1244,14 @@ public final class CobwebController {
 
     private static boolean worldBlockIsCobweb(LivingEntity entity, BlockPos pos) {
         return entity.getEntityWorld().getBlockState(pos).isOf(Blocks.COBWEB);
+    }
+
+    private static boolean isTargetInFront(ServerPlayerEntity bot, LivingEntity target) {
+        double yaw = Math.toRadians(bot.getYaw());
+        Vec3d forward = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
+        Vec3d toTarget = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        if (toTarget.lengthSquared() < 1.0E-6) return true;
+        return forward.dotProduct(toTarget.normalize()) > 0.0;
     }
 
     private static boolean isFood(ItemStack stack) {
