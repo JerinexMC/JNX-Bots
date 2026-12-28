@@ -187,9 +187,10 @@ public final class MaceThreatController {
 
     private static void runPlayerCommand(ServerPlayerEntity bot, String action) {
         try {
-            bot.getEntityWorld().getServer().getCommandManager().getDispatcher().execute(
+            ServerWorld world = (ServerWorld) bot.getEntityWorld();
+            world.getServer().getCommandManager().getDispatcher().execute(
                 "player " + bot.getName().getString() + " " + action,
-                bot.getEntityWorld().getServer().getCommandSource());
+                world.getServer().getCommandSource());
         } catch (Exception ignored) { }
     }
 
