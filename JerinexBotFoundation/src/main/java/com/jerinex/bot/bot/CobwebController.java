@@ -1040,6 +1040,9 @@ public final class CobwebController {
         }
         if (--brain.pressurePlateReactionTicks > 0) return false;
 
+        // Briefly place water beside the double web, then let the normal four-second
+        // source cleanup return the bucket if nobody takes it.
+        if (brain.waterPos == null) placeWaterBesideTargetWeb(bot, feet, tick, brain);
         int slot = -1;
         String itemId = null;
         for (int i = 0; i < Math.min(36, inventory.size()); i++) {
@@ -1120,6 +1123,29 @@ public final class CobwebController {
         inventory.setSelectedSlot(previousSelected);
         brain.pressurePlateReactionTicks = -1;
         return true;
+    }
+
+    private static void placeWaterBesideTargetWeb(ServerPlayerEntity bot, BlockPos targetFeet, long tick, Brain brain) {
+        PlayerInventory inventory = bot.getInventory();
+        int bucketSlot = findItem(bot, Items.WATER_BUCKET, 1);
+        if (bucketSlot < 0) return;
+        World world = bot.getEntityWorld();
+        BlockPos[] candidates = {targetFeet.north(), targetFeet.south(), targetFeet.east(), targetFeet.west()};
+        for (BlockPos pos : candidates) {
+            if (!world.getBlockState(pos).isAir()) continue;
+            if (!world.setBlockState(pos, Blocks.WATER.getDefaultState(), 2)) continue;
+            BotPlacedBlockTracker.record(world, pos);
+            inventory.setStack(bucketSlot, Items.BUCKET.getDefaultStack());
+            brain.waterPos = pos.toImmutable();
+            brain.waterPlacedTick = tick;
+            brain.waterReturnTicks = 80;
+            brain.waterSlot = bucketSlot;
+            brain.waterPreviousSlot = inventory.getSelectedSlot();
+            brain.waterSourceSlot = -1;
+            brain.waterWasSwapped = false;
+            world.playSound(null, pos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
+            return;
+        }
     }
 
     private static boolean isSwordKit(ServerPlayerEntity bot) {
