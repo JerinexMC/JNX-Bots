@@ -20,7 +20,7 @@ import java.util.concurrent.ConcurrentHashMap;
 /** Reports the vertical height of blocks placed by real players, not just bots. */
 public final class PlayerBlockHeightDebug {
     private record Pending(ServerWorld world, BlockPos pos, net.minecraft.block.Block block,
-                           long checkAtTick) {}
+                           int playerFeetY, BlockPos playerFeetPos, long checkAtTick) {}
     private static final Map<UUID, Pending> PENDING = new ConcurrentHashMap<>();
 
     private PlayerBlockHeightDebug() {}
@@ -34,8 +34,9 @@ public final class PlayerBlockHeightDebug {
             ItemStack held = player.getStackInHand(hand);
             if (!(held.getItem() instanceof BlockItem blockItem)) return ActionResult.PASS;
             BlockPos placePos = hit.getBlockPos().offset(hit.getSide()).toImmutable();
+            BlockPos feetPos = player.getBlockPos().toImmutable();
             PENDING.put(player.getUuid(), new Pending(serverWorld, placePos,
-                blockItem.getBlock(), serverWorld.getTime() + 1L));
+                blockItem.getBlock(), feetPos.getY(), feetPos, serverWorld.getTime() + 1L));
             return ActionResult.PASS;
         });
 
@@ -50,11 +51,11 @@ public final class PlayerBlockHeightDebug {
                 BlockState placed = pending.world().getBlockState(pending.pos());
                 if (!placed.isOf(pending.block())) continue;
 
-                int groundTopY = findGroundTopY(pending.world(), pending.pos().down());
+                int groundTopY = findGroundTopY(pending.world(), pending.playerFeetPos().down());
                 if (groundTopY == Integer.MIN_VALUE) continue;
-                int blocksAboveGround = Math.max(0, pending.pos().getY() - groundTopY);
+                int blocksAboveGround = Math.max(0, pending.playerFeetY() - groundTopY);
                 player.sendMessage(Text.literal(String.format(java.util.Locale.ROOT,
-                    "[BlockChase] You placed a block %d blocks above ground", blocksAboveGround)), false);
+                    "[BlockChase] You were %d blocks above ground when you placed that block", blocksAboveGround)), false);
             }
         });
     }
