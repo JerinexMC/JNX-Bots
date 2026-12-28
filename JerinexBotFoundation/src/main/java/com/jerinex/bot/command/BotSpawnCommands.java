@@ -134,6 +134,10 @@ public final class BotSpawnCommands {
             Set<String> used = new HashSet<>();
             List<String> allyNames = pickNames(4, mode, used);
             List<String> enemyNames = pickNames(5, mode, used);
+            if (allyNames.size() < 4 || enemyNames.size() < 5) {
+                source.sendError(Text.literal("Not enough unused names are available for a full 5v5. Despawn some named bots and try again."));
+                return 0;
+            }
             Vec3d forward = player.getRotationVec(1.0F);
             double baseX = player.getX();
             double baseZ = player.getZ();
@@ -164,13 +168,17 @@ public final class BotSpawnCommands {
                 }
 
                 String difficulty = difficultyFor(mode);
-                ServerPlayerEntity bot = BotManager.spawnAt(name, source, difficulty,
-                    new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
-                spawned++;
-                Team team = ally ? playerTeam : botTeam;
-                source.getServer().getScoreboard().addScoreHolderToTeam(name, team);
-                if (BotManager.giveKitWhenRegistered(name, kit, source.getServer())) kitsGiven++;
-                if (bot != null) joined++;
+                try {
+                    ServerPlayerEntity bot = BotManager.spawnAt(name, source, difficulty,
+                        new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
+                    spawned++;
+                    Team team = ally ? playerTeam : botTeam;
+                    source.getServer().getScoreboard().addScoreHolderToTeam(name, team);
+                    if (BotManager.giveKitWhenRegistered(name, kit, source.getServer())) kitsGiven++;
+                    if (bot != null) joined++;
+                } catch (Exception spawnFailure) {
+                    source.sendError(Text.literal("Could not spawn " + name + ": " + spawnFailure.getMessage()));
+                }
             }
 
             int totalSpawned = spawned;
