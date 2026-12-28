@@ -196,8 +196,10 @@ public final class CobwebController {
         // If the configured chance fails, skip this cycle rather than retrying every tick.
         boolean targetInCobweb = worldBlockIsCobweb(target, target.getBlockPos())
             || worldBlockIsCobweb(target, target.getBlockPos().up());
-        // In a crowded fight, give the bot a 75% chance to land a hitweb before it starts eating.
-        if (profile.hitweb && countNearbyPlayers(bot, 5.0) >= 2 && !targetInCobweb
+        // Three or more nearby opponents means the bot should prioritize predictive
+        // cobweb placement and combat positioning, not hitweb/stunweb commitments.
+        boolean crowdedTeamFight = countNearbyPlayers(bot, 5.0) >= 3;
+        if (!crowdedTeamFight && profile.hitweb && countNearbyPlayers(bot, 5.0) >= 2 && !targetInCobweb
             && tick - brain.lastHitWebTick >= 12 && RANDOM.nextFloat() < 0.75f
             && tryQueue(bot, target, behind, tick, brain, true)) {
             brain.successfulHitsSinceHitweb = 0;
@@ -205,7 +207,7 @@ public final class CobwebController {
             brain.lastHitWebTick = tick;
             return true;
         }
-        if (profile.hitweb && !targetInCobweb && brain.successfulHitsSinceHitweb >= brain.nextHitWebAt
+        if (!crowdedTeamFight && profile.hitweb && !targetInCobweb && brain.successfulHitsSinceHitweb >= brain.nextHitWebAt
             && tick - brain.lastHitWebTick >= 12) {
             if (!chance(profile.hitwebChance)) {
                 brain.successfulHitsSinceHitweb = 0;
@@ -219,7 +221,7 @@ public final class CobwebController {
         }
 
         // Stunweb follows a shield break and a follow-up hit, with a random 2-6 tick wait.
-        if (profile.stunWeb && brain.targetShieldDropTicks >= 0
+        if (!crowdedTeamFight && profile.stunWeb && brain.targetShieldDropTicks >= 0
             && brain.targetShieldDropTicks <= 16 && target.getHealth() < brain.lastTargetHealth
             && tick - brain.lastStunWebTick >= 30
             && tryQueue(bot, target, targetFeet, tick, brain, true)) {
