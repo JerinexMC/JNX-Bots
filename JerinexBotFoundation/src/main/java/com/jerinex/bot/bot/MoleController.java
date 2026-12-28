@@ -100,7 +100,7 @@ public final class MoleController {
         }
         if ((bot.getHealth() <= 8.0f || bot.getHungerManager().getFoodLevel() <= 16)
             && startFoodUse(bot, state)) return true;
-        boolean visible = distance <= ACTIVATION_RANGE && bot.canSee(target);
+        boolean visible = distance <= 12.0 && bot.canSee(target);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
