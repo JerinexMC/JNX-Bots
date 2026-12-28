@@ -426,7 +426,7 @@ public final class CobwebController {
                                              boolean needsToEat, boolean mediumDurabilityAdvantage) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
-        if (handleWebBubble(bot, difficulty, tick, brain)) return true;
+        if (handleWebBubble(bot, difficulty, tick, brain, false)) return true;
         // Let the normal food controller finish a needed meal before starting water escape.
         if (!brain.webBubbleWaterPending
             && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) return false;
