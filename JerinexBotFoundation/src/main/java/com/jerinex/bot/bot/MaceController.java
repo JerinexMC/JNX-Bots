@@ -4,6 +4,8 @@ import com.jerinex.bot.config.BotConfig;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -58,6 +60,7 @@ public final class MaceController {
                 if (!combo.started) {
                     if (tick < combo.actionAt) return true;
                     faceDown(bot);
+                    bot.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 6, 2, true, false, false));
                     if (bot.isOnGround()) bot.jump();
                     equip(bot, Items.WIND_CHARGE, server);
                     var windChargeResult = bot.interactionManager.interactItem(
@@ -67,7 +70,10 @@ public final class MaceController {
                     combo.startedAt = tick;
                     return true;
                 }
-                if (tick == combo.startedAt + 1) equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                if (tick == combo.startedAt + 1 && hasAnyAxe(bot)) {
+                    equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                    bot.removeStatusEffect(StatusEffects.JUMP_BOOST);
+                }
                 Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                 LivingEntity target = entity instanceof LivingEntity living && living.isAlive() ? living : null;
                 if (target != null && combo.windChargeUsed) {
@@ -122,7 +128,12 @@ public final class MaceController {
 
         if (currentTarget == null || !currentTarget.isAlive() || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)) return false;
         LivingEntity target = chooseTarget(bot, currentTarget);
-        if (target == null || !isMaceOpportunity(target)) return false;
+        if (target == null) return false;
+        // A zero-second cooldown means continuous eligible mace pressure, not just
+        // the low-health / cobweb / golden-apple opportunity windows.
+        boolean noCooldownSpam = BotConfig.get().maceCooldownSeconds == 0
+            && bot.squaredDistanceTo(target) <= 64.0;
+        if (!isMaceOpportunity(target) && !noCooldownSpam) return false;
 
         // No bluffing through cooldown: once a mace has been used, a new combo is forbidden.
         if (isOnCooldown(id)) return false;
@@ -134,7 +145,8 @@ public final class MaceController {
         next.previousYaw = bot.getYaw();
         next.previousPitch = bot.getPitch();
         next.windChargeUsed = false;
-        long reactionDelay = countNearbyPlayers(bot) >= 2 ? 10L + java.util.concurrent.ThreadLocalRandom.current().nextInt(31) : 0L;
+        long reactionDelay = BotConfig.get().maceCooldownSeconds == 0 ? 0L
+            : countNearbyPlayers(bot) >= 2 ? 10L + java.util.concurrent.ThreadLocalRandom.current().nextInt(31) : 0L;
         next.actionAt = tick + reactionDelay;
         COMBOS.put(id, next);
         return true;
@@ -186,6 +198,11 @@ public final class MaceController {
 
     private static boolean isShielding(LivingEntity target) {
         return target.isBlocking() || (target.isUsingItem() && target.getActiveItem().isOf(Items.SHIELD));
+    }
+
+    private static boolean hasAnyAxe(ServerPlayerEntity bot) {
+        return has(bot, Items.WOODEN_AXE) || has(bot, Items.STONE_AXE) || has(bot, Items.IRON_AXE)
+            || has(bot, Items.GOLDEN_AXE) || has(bot, Items.DIAMOND_AXE) || has(bot, Items.NETHERITE_AXE);
     }
 
     private static boolean has(ServerPlayerEntity bot, net.minecraft.item.Item item) {
@@ -272,6 +289,7 @@ public final class MaceController {
     }
 
     private static void finish(ServerPlayerEntity bot, MinecraftServer server) {
+        bot.removeStatusEffect(StatusEffects.JUMP_BOOST);
         Combo combo = COMBOS.get(bot.getUuid());
         if (combo != null) {
             bot.setYaw(combo.previousYaw);

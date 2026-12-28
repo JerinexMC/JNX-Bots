@@ -281,6 +281,7 @@ public final class BotAiController {
     public static void clearTarget(String botName) {
         String id = key(botName);
         stop(BotManager.get(botName));
+        CartPvpController.reset(BotManager.get(botName));
         TARGETS.remove(id);
         STATES.remove(id);
         KIT_CACHE.remove(id);
@@ -297,6 +298,7 @@ public final class BotAiController {
     public static void resetBotState(String botName) {
         ServerPlayerEntity bot = BotManager.get(botName);
         stop(bot);
+        CartPvpController.reset(bot);
         IncomingWindchargeController.reset(bot);
         STATES.remove(key(botName));
         DURABILITY_COMPARISONS.remove(key(botName));
@@ -305,6 +307,7 @@ public final class BotAiController {
     public static void removeState(String botName) {
         ServerPlayerEntity bot = BotManager.get(botName);
         stop(bot);
+        CartPvpController.reset(bot);
         IncomingWindchargeController.reset(bot);
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
@@ -318,6 +321,7 @@ public final class BotAiController {
                 if (bot == null) continue;
                 String botId = key(bot.getName().getString());
                 CobwebController.cancelTemporaryActions(bot);
+                CartPvpController.reset(bot);
                 IncomingWindchargeController.reset(bot);
                 State activeState = STATES.get(botId);
                 if (activeState != null && activeState.windHealPhase > 0) {
@@ -352,6 +356,7 @@ public final class BotAiController {
                         || (priorState != null && priorState.armorDisadvantageMode
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
+            if (CobwebController.tickLowHealthCobwebSurvival(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             IncomingWindchargeController.cancelIfCobwebbed(bot);
             if (CobwebController.tickWebBubble(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
@@ -376,6 +381,7 @@ public final class BotAiController {
                 continue;
             }
 
+            if (CartPvpController.tick(bot, target, serverTick)) continue;
             if (MaceController.tick(bot, target, serverTick, server)) continue;
 
             State state = STATES.computeIfAbsent(id, ignored -> newState(bot, target));
