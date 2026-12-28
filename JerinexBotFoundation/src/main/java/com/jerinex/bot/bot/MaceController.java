@@ -44,7 +44,7 @@ public final class MaceController {
             COOLDOWNS.put(attacker.getUuid(), System.currentTimeMillis() + seconds * 1000L);
             // Apply Minecraft's visible item cooldown as well as the AI-side lock.
             if (attacker instanceof PlayerEntity player) {
-                player.getItemCooldownManager().set(Items.MACE, seconds * 20);
+                player.getItemCooldownManager().set(Items.MACE.getDefaultStack(), seconds * 20);
             }
         }
     }
