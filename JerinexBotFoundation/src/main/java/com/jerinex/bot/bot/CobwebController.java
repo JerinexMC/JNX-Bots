@@ -366,7 +366,7 @@ public final class CobwebController {
         // The feet web is already present, so this is a connected head-and-feet trap,
         // not a floating web beside or above the bot. Wait one full tick before eating.
         if (!brain.lowHealthHeadWebPlaced) {
-            BlockPos headPos = BlockPos.ofFloored(bot.getEyePos());
+            BlockPos headPos = bot.getBlockPos().up();
             World world = bot.getEntityWorld();
             if (world.getBlockState(headPos).isOf(Blocks.COBWEB)) {
                 brain.lowHealthHeadWebPlaced = true;
