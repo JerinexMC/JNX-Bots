@@ -205,6 +205,8 @@ public final class BotAiController {
         boolean windHealChargeWasSwapped;
         boolean windChargeAttackPending;
         long nextWindchargeAttackTick;
+        long nextWindchargeHealTick;
+        boolean windHealGroundEatUsed;
         int autoEatUsesRemaining;
         boolean autoEatWasUsing;
         int autoEatPreviousSlot = -1;
@@ -1900,8 +1902,10 @@ public final class BotAiController {
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             boolean needsFood = shouldEatBeforeWindcharge(bot, target, state, distance);
             boolean lowArmor = hasArmorPieceAtOrBelowDurability(bot, 0.20);
+            // Healing launches are a separate, more reliable action than offensive
+            // wind-charge-away attacks. If food is needed, prefer a vertical launch.
             boolean preEatCharge = needsFood && hasWindChargeInInventory(bot)
-                && (lowArmor || RANDOM.nextFloat() < getWindchargeEatChance(bot));
+                && serverTick >= state.nextWindchargeHealTick;
             boolean comboCharge = state.windChargeAttackPending && !isCobwebbed(target)
                 && target.getHealth() > bot.getHealth() && hasWindChargeInInventory(bot);
             boolean spacingCharge = !needsFood && distance >= 3.1 && distance <= 4.0
@@ -1922,12 +1926,17 @@ public final class BotAiController {
             }
             state.windHealSlot = chargeSlot;
             state.windHealThenEat = preEatCharge;
+            state.windHealGroundEatUsed = false;
             state.windChargeAttackPending = false;
-            state.nextWindchargeAttackTick = serverTick + (lowArmor ? 24 : 60);
+            if (preEatCharge) {
+                state.nextWindchargeHealTick = serverTick + 20;
+            } else {
+                state.nextWindchargeAttackTick = serverTick + (lowArmor ? 24 : 60);
+            }
             bot.getInventory().setSelectedSlot(chargeSlot);
             bot.setYaw(yawToTarget(bot, target));
             bot.setHeadYaw(bot.getYaw());
-            bot.setPitch(pitchToTarget(bot, target));
+            bot.setPitch(preEatCharge ? 90.0f : pitchToTarget(bot, target));
             runBotPlayerCommand(bot, "hotbar " + (chargeSlot + 1));
             state.windHealPhase = 1;
             state.windHealTicks = 1;
@@ -1936,13 +1945,26 @@ public final class BotAiController {
 
         if (state.windHealPhase == 1) {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
-            bot.setYaw(yawToTarget(bot, target));
-            bot.setHeadYaw(bot.getYaw());
-            bot.setPitch(pitchToTarget(bot, target));
-            if (--state.windHealTicks <= 0) {
-                runBotPlayerCommand(bot, "use once");
-                state.windHealPhase = 2;
-                state.windHealTicks = 2;
+            if (state.windHealThenEat) {
+                // Vertical healing launch: settle at a full 90-degree downward aim
+                // for a complete tick, then jump and use the charge together.
+                bot.setPitch(90.0f);
+                bot.setHeadYaw(bot.getYaw());
+                if (--state.windHealTicks <= 0) {
+                    if (bot.isOnGround()) bot.jump();
+                    runBotPlayerCommand(bot, "use once");
+                    state.windHealPhase = 2;
+                    state.windHealTicks = 2;
+                }
+            } else {
+                bot.setYaw(yawToTarget(bot, target));
+                bot.setHeadYaw(bot.getYaw());
+                bot.setPitch(pitchToTarget(bot, target));
+                if (--state.windHealTicks <= 0) {
+                    runBotPlayerCommand(bot, "use once");
+                    state.windHealPhase = 2;
+                    state.windHealTicks = 2;
+                }
             }
             return true;
         }
@@ -1955,8 +1977,7 @@ public final class BotAiController {
                 finishWindchargeHeal(bot, state);
                 return false;
             }
-            state.windHealFoodUsesRemaining = countNearbyOpponents(bot, 5.0) >= 2
-                ? 2 + RANDOM.nextInt(2) : 1 + RANDOM.nextInt(2);
+            state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(2);
             state.windHealPhase = 3;
             return true;
         }
@@ -1975,8 +1996,17 @@ public final class BotAiController {
                 }
             }
             if (foodSlot < 0 || state.windHealFoodUsesRemaining <= 0) {
-                finishWindchargeHeal(bot, state);
-                return false;
+                double distance = Math.sqrt(bot.squaredDistanceTo(target));
+                boolean stillNeedsFood = shouldEatBeforeWindcharge(bot, target, state, distance);
+                // If the launch sequence lands before the bot is satisfied, allow
+                // one final grounded meal instead of abandoning the heal immediately.
+                if (foodSlot >= 0 && bot.isOnGround() && !state.windHealGroundEatUsed && stillNeedsFood) {
+                    state.windHealGroundEatUsed = true;
+                    state.windHealFoodUsesRemaining = 1;
+                } else {
+                    finishWindchargeHeal(bot, state);
+                    return false;
+                }
             }
             int previousFoodSlot = bot.getInventory().getSelectedSlot();
             int sourceFoodSlot = foodSlot;
@@ -2501,10 +2531,22 @@ public final class BotAiController {
     }
 
     private static LivingEntity getCachedTarget(ServerPlayerEntity bot, String id) {
+        LivingEntity teamFightTarget = resolveTeamFightTarget(bot);
+        if (teamFightTarget != null) {
+            TARGET_CACHE.put(id, teamFightTarget.getUuid());
+            return teamFightTarget;
+        }
         UUID cachedId = TARGET_CACHE.get(id);
         Entity cachedEntity = cachedId == null ? null : bot.getEntityWorld().getEntity(cachedId);
         boolean cachedTargetValid = cachedEntity instanceof LivingEntity living
             && living.isAlive() && living != bot && !isFriendly(bot, living);
+        if (!cachedTargetValid) {
+            LivingEntity rescueTarget = findLowHealthTeammateThreat(bot);
+            if (rescueTarget != null) {
+                TARGET_CACHE.put(id, rescueTarget.getUuid());
+                return rescueTarget;
+            }
+        }
         boolean cachedAttacker = cachedId != null && RECENT_ATTACKERS.getOrDefault(id, Map.of()).containsKey(cachedId);
         boolean releasePressureTarget = cachedAttacker && cachedEntity instanceof PlayerEntity attacker
             && (bot.squaredDistanceTo(attacker) >= 9.0 || isCobwebbed(attacker));
@@ -2518,6 +2560,70 @@ public final class BotAiController {
             return refreshed;
         }
         return (LivingEntity) cachedEntity;
+    }
+
+    /**
+     * Distributes bots on a scoreboard team across distinct members of the
+     * nearest opposing scoreboard team. Extra allies only stack when they
+     * outnumber the available opponents.
+     */
+    private static LivingEntity resolveTeamFightTarget(ServerPlayerEntity bot) {
+        if (TARGETS.containsKey(key(bot.getName().getString()))) return null;
+        var team = bot.getScoreboardTeam();
+        if (team == null) return null;
+        double maxDistance = BotConfig.forBot(bot.getName().getString()).maxTargetDistance;
+        double maxDistanceSquared = maxDistance * maxDistance;
+        java.util.List<PlayerEntity> allies = bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player.isAlive() && player.getScoreboardTeam() == team
+                && BotManager.get(player.getName().getString()) != null)
+            .sorted(java.util.Comparator.comparing(player -> player.getUuid().toString()))
+            .toList();
+        if (allies.size() < 2) return null;
+        int allyIndex = allies.indexOf(bot);
+        if (allyIndex < 0) return null;
+
+        java.util.List<PlayerEntity> enemyCandidates = bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player.isAlive() && player.getScoreboardTeam() != null
+                && player.getScoreboardTeam() != team && bot.squaredDistanceTo(player) <= maxDistanceSquared)
+            .toList();
+        if (enemyCandidates.size() < 2) return null;
+        PlayerEntity nearestEnemy = enemyCandidates.stream()
+            .min(java.util.Comparator.comparingDouble(bot::squaredDistanceTo)).orElse(null);
+        if (nearestEnemy == null) return null;
+        var enemyTeam = nearestEnemy.getScoreboardTeam();
+        java.util.List<PlayerEntity> enemies = enemyCandidates.stream()
+            .filter(player -> player.getScoreboardTeam() == enemyTeam)
+            .sorted(java.util.Comparator.comparing(player -> player.getUuid().toString()))
+            .toList();
+        if (enemies.size() < 2) return null;
+        return enemies.get(allyIndex % enemies.size());
+    }
+
+    /**
+     * Only assists a nearby critically-low-health bot teammate when this bot
+     * currently has no valid target of its own. It never pulls an active fighter
+     * away from an existing duel.
+     */
+    private static LivingEntity findLowHealthTeammateThreat(ServerPlayerEntity bot) {
+        PlayerEntity bestThreat = null;
+        double bestScore = Double.MAX_VALUE;
+        for (ServerPlayerEntity ally : BotManager.all()) {
+            if (ally == null || ally == bot || !ally.isAlive() || !bot.isTeammate(ally)
+                || ally.getHealth() > 6.0f || bot.squaredDistanceTo(ally) > 25.0) continue;
+            Map<UUID, Long> recentHits = RECENT_ATTACKERS.getOrDefault(key(ally.getName().getString()), Map.of());
+            for (PlayerEntity enemy : bot.getEntityWorld().getPlayers()) {
+                if (enemy == bot || enemy == ally || !enemy.isAlive() || isFriendly(bot, enemy)
+                    || ally.squaredDistanceTo(enemy) > 25.0) continue;
+                long lastHit = recentHits.getOrDefault(enemy.getUuid(), -1000L);
+                boolean recentlyAttackedAlly = serverTick - lastHit <= 60;
+                double score = ally.squaredDistanceTo(enemy) - (recentlyAttackedAlly ? 100.0 : 0.0);
+                if (score < bestScore) {
+                    bestScore = score;
+                    bestThreat = enemy;
+                }
+            }
+        }
+        return bestThreat;
     }
 
     private static LivingEntity resolveTarget(ServerPlayerEntity bot, String id) {
