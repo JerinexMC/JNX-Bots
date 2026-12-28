@@ -20,6 +20,7 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class BotManager {
     private static final Map<String, ServerPlayerEntity> BOTS = new ConcurrentHashMap<>();
     private static final Map<String, String> DIFFICULTIES = new ConcurrentHashMap<>();
+    private static final Map<String, String> PENDING_KITS = new ConcurrentHashMap<>();
     private static final java.util.Set<String> SKIN_ATTEMPTED = ConcurrentHashMap.newKeySet();
     private record PendingSpawn(String name, int ticksRemaining) {}
     private static final Map<String, PendingSpawn> PENDING = new ConcurrentHashMap<>();
@@ -41,6 +42,12 @@ public final class BotManager {
     }
 
     public static ServerPlayerEntity spawn(String name, ServerCommandSource source, String difficulty) throws Exception {
+        Vec3d defaultPosition = source.getPosition().add(1.5, 0.0, 1.5);
+        return spawnAt(name, source, difficulty, defaultPosition);
+    }
+
+    /** Spawn at an explicit, pre-validated feet position. */
+    public static ServerPlayerEntity spawnAt(String name, ServerCommandSource source, String difficulty, Vec3d spawnPosition) throws Exception {
         String key = normalize(name);
         String normalizedDifficulty = difficulty == null ? "default" : difficulty.toLowerCase(Locale.ROOT);
         if (normalizedDifficulty.equals("normal")) normalizedDifficulty = "easy";
@@ -56,7 +63,7 @@ public final class BotManager {
             throw new IllegalArgumentException("A player or bot named " + name + " is already online.");
         }
 
-        Vec3d pos = source.getPosition();
+        Vec3d pos = spawnPosition;
         Vec2f rotation = source.getRotation();
 
         // Place the bot slightly beside the command source, using the same
@@ -65,9 +72,9 @@ public final class BotManager {
             Locale.US,
             "playerspawn %s at %.2f %.2f %.2f facing %.2f %.2f in survival",
             name,
-            pos.x + 1.5,
+            pos.x,
             pos.y,
-            pos.z + 1.5,
+            pos.z,
             rotation.y,
             rotation.x
         );
@@ -93,6 +100,7 @@ public final class BotManager {
     public static ServerPlayerEntity remove(String name) {
         String key = normalize(name);
         PENDING.remove(key);
+        PENDING_KITS.remove(key);
         DIFFICULTIES.remove(key);
         com.jerinex.bot.bot.BotAiController.removeState(name);
         ServerPlayerEntity bot = BOTS.remove(normalize(name));
@@ -127,6 +135,17 @@ public final class BotManager {
 
     public static ServerPlayerEntity get(String name) {
         return BOTS.get(normalize(name));
+    }
+
+    /** Apply a kit now, or defer it until HeroBot finishes registering the spawned player. */
+    public static boolean giveKitWhenRegistered(String name, String kit, MinecraftServer server) {
+        ServerPlayerEntity bot = get(name);
+        if (bot != null) return BotKitManager.give(kit, bot, server);
+        if (PENDING.containsKey(normalize(name))) {
+            PENDING_KITS.put(normalize(name), kit);
+            return true;
+        }
+        return false;
     }
 
     public static String difficulty(String name) {
@@ -180,6 +199,8 @@ public final class BotManager {
                 DIFFICULTIES.putIfAbsent(key, "default");
                 applySkin(player, server);
                 PENDING.remove(key);
+                String pendingKit = PENDING_KITS.remove(key);
+                if (pendingKit != null) BotKitManager.give(pendingKit, player, server);
                 refreshFakeTabLatencies(server, true);
                 continue;
             }
@@ -187,6 +208,7 @@ public final class BotManager {
             int remaining = pending.ticksRemaining() - 1;
             if (remaining <= 0) {
                 PENDING.remove(key, pending);
+                PENDING_KITS.remove(key);
             } else {
                 PENDING.replace(key, pending, new PendingSpawn(pending.name(), remaining));
             }
@@ -265,6 +287,8 @@ public final class BotManager {
             }
         }
         BOTS.clear();
+        PENDING.clear();
+        PENDING_KITS.clear();
         DIFFICULTIES.clear();
         SKIN_ATTEMPTED.clear();
         FAKE_TAB_LATENCIES.clear();
