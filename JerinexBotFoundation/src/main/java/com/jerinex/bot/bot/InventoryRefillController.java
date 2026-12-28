@@ -48,7 +48,7 @@ public final class InventoryRefillController {
         ensureCategory(inventory, Category.COBWEB);
         ensureCategory(inventory, Category.TNT_MINECART);
         ensureCategory(inventory, Category.RAIL);
-        ensureCategory(inventory, Category.POTION);
+        ensurePotionVariants(inventory);
         ensureCategory(inventory, Category.FOOD);
     }
 
@@ -74,6 +74,36 @@ public final class InventoryRefillController {
                 return;
             }
         }
+    }
+
+    private static void ensurePotionVariants(PlayerInventory inventory) {
+        // Potions are normally unstackable and different potion contents are
+        // distinct components, so refill each missing variant into its own slot.
+        for (int source = HOTBAR_SIZE; source < INVENTORY_SIZE; source++) {
+            ItemStack candidate = inventory.getStack(source);
+            if (!isPotion(candidate)) continue;
+            boolean alreadyInHotbar = false;
+            for (int hotbar = 0; hotbar < HOTBAR_SIZE; hotbar++) {
+                ItemStack existing = inventory.getStack(hotbar);
+                if (!existing.isEmpty() && ItemStack.areItemsAndComponentsEqual(existing, candidate)) {
+                    alreadyInHotbar = true;
+                    break;
+                }
+            }
+            if (alreadyInHotbar) continue;
+            for (int hotbar = 0; hotbar < HOTBAR_SIZE; hotbar++) {
+                if (inventory.getStack(hotbar).isEmpty()) {
+                    inventory.setStack(hotbar, candidate.copy());
+                    inventory.setStack(source, ItemStack.EMPTY);
+                    break;
+                }
+            }
+        }
+    }
+
+    private static boolean isPotion(ItemStack stack) {
+        return !stack.isEmpty() && (stack.isOf(Items.POTION) || stack.isOf(Items.SPLASH_POTION)
+            || stack.isOf(Items.LINGERING_POTION));
     }
 
     private static boolean isRefillable(ItemStack stack) {
