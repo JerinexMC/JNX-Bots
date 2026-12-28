@@ -539,7 +539,15 @@ public final class CobwebController {
             brain.waterWasWebbed = false;
             brain.waterQuickAttemptDone = false;
             brain.waterReactionTicks = -1;
-            brain.lowHealthEscapeReady = false;
+            if (brain.lowHealthEscapeReady) {
+                brain.lowHealthEscapeReady = false;
+                brain.lowHealthHeadWebPlaced = false;
+                brain.lowHealthFoodStartTick = -1;
+                brain.lowHealthFoodUsesRemaining = 0;
+                brain.lowHealthFoodSequenceInitialized = false;
+                brain.lowHealthFoodActive = false;
+                brain.lowHealthFoodAdopted = false;
+            }
             if (brain.nextPeriodicWaterCheckTick < 0 || tick >= brain.nextPeriodicWaterCheckTick) {
                 brain.nextPeriodicWaterCheckTick = tick + 60;
             }
