@@ -14,6 +14,9 @@ import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
+import net.minecraft.server.MinecraftServer;
+import com.jerinex.bot.bot.BotPlacedBlockTracker;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 
@@ -107,6 +110,33 @@ public final class BotSpawnCommands {
                         .executes(ctx -> massSpawn(ctx.getSource(),
                             IntegerArgumentType.getInteger(ctx, "count"),
                             StringArgumentType.getString(ctx, "mode")))))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("mapclean").executes(ctx -> {
+                int removed = BotPlacedBlockTracker.clearAll(ctx.getSource().getServer());
+                ctx.getSource().sendFeedback(() -> Text.literal("Map cleaned: removed " + removed
+                    + " tracked bot-placed block(s)."), false);
+                return removed;
+            })));
+
+    }
+
+    private static void applyRandomTeamColors(Team playerTeam, Team botTeam) {
+        List<Formatting> colors = new ArrayList<>(List.of(
+            Formatting.GREEN, Formatting.RED, Formatting.GOLD, Formatting.YELLOW,
+            Formatting.LIGHT_PURPLE, Formatting.BLUE, Formatting.AQUA, Formatting.DARK_GREEN,
+            Formatting.DARK_RED, Formatting.DARK_AQUA, Formatting.DARK_PURPLE, Formatting.WHITE
+        ));
+        Collections.shuffle(colors);
+        playerTeam.setColor(colors.get(0));
+        botTeam.setColor(colors.get(1));
+    }
+
+    /** Remove the active 5v5 name colors when the real player dies. */
+    public static void clearTeamColors(MinecraftServer server) {
+        Team playerTeam = server.getScoreboard().getTeam("TeamPlayer");
+        Team botTeam = server.getScoreboard().getTeam("TeamBot");
+        if (playerTeam != null) playerTeam.setColor(Formatting.RESET);
+        if (botTeam != null) botTeam.setColor(Formatting.RESET);
     }
 
     private static int fiveVFive(ServerCommandSource source, String kit, String mode) {
@@ -129,6 +159,7 @@ public final class BotSpawnCommands {
             Team botTeam = getOrCreateTeam(source, "TeamBot");
             playerTeam.setFriendlyFireAllowed(false);
             botTeam.setFriendlyFireAllowed(false);
+            applyRandomTeamColors(playerTeam, botTeam);
             source.getServer().getScoreboard().addScoreHolderToTeam(player.getName().getString(), playerTeam);
 
             Set<String> used = new HashSet<>();
