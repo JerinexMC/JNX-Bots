@@ -285,7 +285,8 @@ public final class CobwebController {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
         boolean physicallyWebbed = findPhysicalCobweb(bot) != null;
-        boolean inDanger = physicallyWebbed && bot.getHealth() <= 8.0f
+        boolean inDanger = physicallyWebbed
+            && (bot.getHealth() <= 8.0f || brain.lowHealthSurvivalActive)
             && target != null && target.isAlive() && target.getHealth() > bot.getHealth();
 
         if (!inDanger) {
