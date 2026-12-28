@@ -358,6 +358,8 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
+            // Detect mace launches before Mole, incoming-windcharge dodges, or other action owners.
+            if (MaceThreatController.tick(bot, target, serverTick)) continue;
             if (MoleController.tick(bot, target, serverTick)) continue;
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
             State priorState = STATES.get(id);
@@ -403,8 +405,6 @@ public final class BotAiController {
                 continue;
             }
 
-            // Mace threats pre-empt healing, weapon swaps, and ordinary combat.
-            if (MaceThreatController.tick(bot, target, serverTick)) continue;
             EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
 
