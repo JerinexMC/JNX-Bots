@@ -196,8 +196,10 @@ public final class CobwebController {
         // If the configured chance fails, skip this cycle rather than retrying every tick.
         boolean targetInCobweb = worldBlockIsCobweb(target, target.getBlockPos())
             || worldBlockIsCobweb(target, target.getBlockPos().up());
-        // In a crowded fight, give the bot a 75% chance to land a hitweb before it starts eating.
-        if (profile.hitweb && countNearbyPlayers(bot, 5.0) >= 2 && !targetInCobweb
+        // Three or more nearby opponents means the bot should prioritize predictive
+        // cobweb placement and combat positioning, not hitweb/stunweb commitments.
+        boolean crowdedTeamFight = countNearbyPlayers(bot, 5.0) >= 3;
+        if (!crowdedTeamFight && profile.hitweb && countNearbyPlayers(bot, 5.0) >= 2 && !targetInCobweb
             && tick - brain.lastHitWebTick >= 12 && RANDOM.nextFloat() < 0.75f
             && tryQueue(bot, target, behind, tick, brain, true)) {
             brain.successfulHitsSinceHitweb = 0;
@@ -205,7 +207,7 @@ public final class CobwebController {
             brain.lastHitWebTick = tick;
             return true;
         }
-        if (profile.hitweb && !targetInCobweb && brain.successfulHitsSinceHitweb >= brain.nextHitWebAt
+        if (!crowdedTeamFight && profile.hitweb && !targetInCobweb && brain.successfulHitsSinceHitweb >= brain.nextHitWebAt
             && tick - brain.lastHitWebTick >= 12) {
             if (!chance(profile.hitwebChance)) {
                 brain.successfulHitsSinceHitweb = 0;
@@ -219,7 +221,7 @@ public final class CobwebController {
         }
 
         // Stunweb follows a shield break and a follow-up hit, with a random 2-6 tick wait.
-        if (profile.stunWeb && brain.targetShieldDropTicks >= 0
+        if (!crowdedTeamFight && profile.stunWeb && brain.targetShieldDropTicks >= 0
             && brain.targetShieldDropTicks <= 16 && target.getHealth() < brain.lastTargetHealth
             && tick - brain.lastStunWebTick >= 30
             && tryQueue(bot, target, targetFeet, tick, brain, true)) {
@@ -409,7 +411,29 @@ public final class CobwebController {
     public static boolean tickWebBubble(ServerPlayerEntity bot, String difficulty, long tick) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
-        return handleWebBubble(bot, difficulty, tick, brain);
+        return handleWebBubble(bot, difficulty, tick, brain, false);
+    }
+
+    /** Emergency bubble used when a disabled/unavailable shield cannot cover an incoming mace slam. */
+    public static boolean tickMaceThreatBubble(ServerPlayerEntity bot, String difficulty, long tick) {
+        if (bot == null || !bot.isAlive()) return false;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        if (brain.webBubbleWaterPending) {
+            BlockPos feet = bot.getBlockPos();
+            World world = bot.getEntityWorld();
+            if (world.getBlockState(feet).isOf(Blocks.COBWEB)) {
+                world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
+            }
+            if (world.getBlockState(feet.up()).isOf(Blocks.COBWEB)) {
+                world.setBlockState(feet.up(), Blocks.AIR.getDefaultState(), 3);
+            }
+            brain.webBubbleWaterPending = false;
+            brain.waterReactionTicks = -1;
+            brain.waterWasWebbed = false;
+            brain.waterQuickAttemptDone = false;
+            return true;
+        }
+        return handleWebBubble(bot, difficulty, tick, brain, true);
     }
 
     /** Run emergency water escape independently of cobweb placement and kit checks. */
@@ -417,7 +441,7 @@ public final class CobwebController {
                                              boolean needsToEat, boolean mediumDurabilityAdvantage) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
-        if (handleWebBubble(bot, difficulty, tick, brain)) return true;
+        if (handleWebBubble(bot, difficulty, tick, brain, false)) return true;
         // Let the normal food controller finish a needed meal before starting water escape.
         if (!brain.webBubbleWaterPending
             && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) return false;
@@ -701,9 +725,9 @@ public final class CobwebController {
         }
     }
 
-    private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain) {
+    private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain, boolean maceThreat) {
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
-        if (!profile.webBubble || !profile.wateringAway) return false;
+        if (!maceThreat && (!profile.webBubble || !profile.wateringAway)) return false;
         ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
         boolean hasHelmet = !helmet.isEmpty();
         if (hasHelmet) {
@@ -742,11 +766,13 @@ public final class CobwebController {
             return true;
         }
 
-        if (!brain.helmetBroken || hasHelmet || brain.waterPos != null || bot.isUsingItem()
+        if ((!maceThreat && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
+                || countNearbyPlayers(bot, 5.0) < 2))
+            || brain.webBubbleWaterPending || brain.waterPos != null || bot.isUsingItem()
             || tick - brain.lastWebBubbleTick < 40
-            || bot.getHealth() > 10.0f || countNearbyPlayers(bot, 5.0) < 2
+            || (maceThreat && bot.getHealth() > 12.0f)
             || findPhysicalCobweb(bot) != null || findItem(bot, Items.COBWEB, 2) < 0
-            || findFoodSlot(bot) < 0 || findItem(bot, Items.WATER_BUCKET, 1) < 0) return false;
+            || findFoodSlot(bot) < 0 || (!maceThreat && findItem(bot, Items.WATER_BUCKET, 1) < 0)) return false;
 
         BlockPos feet = bot.getBlockPos();
         BlockPos head = feet.up();

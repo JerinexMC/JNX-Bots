@@ -2,6 +2,7 @@ package com.jerinex.bot;
 
 import com.jerinex.bot.bot.BotManager;
 import com.jerinex.bot.bot.MaceController;
+import com.jerinex.bot.bot.MaceThreatController;
 import net.minecraft.item.Items;
 import com.jerinex.bot.bot.BotAiController;
 import com.jerinex.bot.command.BotCommands;
@@ -48,6 +49,7 @@ public final class JerinexBot implements ModInitializer {
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
             if (entity instanceof WindChargeEntity windCharge) {
                 IncomingWindchargeController.onWindChargeLaunched(windCharge);
+                MaceThreatController.onWindChargeLaunched(windCharge);
             }
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());

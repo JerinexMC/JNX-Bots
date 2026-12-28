@@ -28,6 +28,7 @@ public final class MaceController {
         long startedAt;
         long actionAt;
         boolean started;
+        boolean aimedDown;
         boolean windChargeUsed;
         UUID target;
         float previousYaw;
@@ -39,7 +40,13 @@ public final class MaceController {
     public static void recordAttack(LivingEntity attacker) {
         if (attacker == null || !attacker.getMainHandStack().isOf(Items.MACE)) return;
         int seconds = BotConfig.get().maceCooldownSeconds;
-        if (seconds > 0) COOLDOWNS.put(attacker.getUuid(), System.currentTimeMillis() + seconds * 1000L);
+        if (seconds > 0) {
+            COOLDOWNS.put(attacker.getUuid(), System.currentTimeMillis() + seconds * 1000L);
+            // Apply Minecraft's visible item cooldown as well as the AI-side lock.
+            if (attacker instanceof PlayerEntity player) {
+                player.getItemCooldownManager().set(Items.MACE.getDefaultStack(), seconds * 20);
+            }
+        }
     }
 
     public static boolean isOnCooldown(UUID attacker) {
@@ -59,10 +66,21 @@ public final class MaceController {
             if (combo.phase == 1) {
                 if (!combo.started) {
                     if (tick < combo.actionAt) return true;
+                    if (!combo.aimedDown) {
+                        // Give the downward rotation and hotbar selection a full server tick
+                        // to reach the client before the jump/throw input is issued.
+                        faceDown(bot);
+                        equip(bot, Items.WIND_CHARGE, server);
+                        combo.aimedDown = true;
+                        combo.actionAt = tick + 1;
+                        return true;
+                    }
+                    if (tick < combo.actionAt) return true;
                     faceDown(bot);
                     bot.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 6, 2, true, false, false));
+                    // Jump and release the wind charge in this same tick, after the
+                    // bot has already spent a tick fully looking at the ground.
                     if (bot.isOnGround()) bot.jump();
-                    equip(bot, Items.WIND_CHARGE, server);
                     var windChargeResult = bot.interactionManager.interactItem(
                         bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
                     combo.windChargeUsed = windChargeResult.isAccepted();
