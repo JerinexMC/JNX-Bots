@@ -38,6 +38,7 @@ public final class CartPvpController {
         UUID cartId;
         long startedTick;
         long bowStartedTick;
+        long bowReleasedTick;
         int previousSlot;
         float previousYaw;
         float previousPitch;
@@ -182,6 +183,20 @@ public final class CartPvpController {
             bot.sidewaysSpeed = 0.0f;
             if (tick - sequence.bowStartedTick >= 5) {
                 bot.stopUsingItem();
+                sequence.phase = 4;
+                sequence.bowReleasedTick = tick;
+            }
+            return true;
+        }
+
+        if (sequence.phase == 4) {
+            // Give the arrow a few ticks to connect; if the opponent is launched,
+            // normal combat resumes immediately for the follow-up.
+            if (!target.isOnGround() && target.getVelocity().y > 0.12) {
+                finish(bot, sequence);
+                return false;
+            }
+            if (tick - sequence.bowReleasedTick >= 6) {
                 finish(bot, sequence);
                 return false;
             }
