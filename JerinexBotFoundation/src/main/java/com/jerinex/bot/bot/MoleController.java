@@ -87,7 +87,7 @@ public final class MoleController {
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
         if (state.eating) {
             if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
-                && bot.getActiveItem().isFood()) return true;
+                && isFoodItem(bot.getActiveItem())) return true;
             restoreFoodSlot(bot, state);
             state.eating = false;
         }
@@ -183,7 +183,7 @@ public final class MoleController {
         int foodSlot = -1;
         for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
             ItemStack stack = inventory.getStack(slot);
-            if (!stack.isEmpty() && stack.isFood()) { foodSlot = slot; break; }
+            if (!stack.isEmpty() && isFoodItem(stack)) { foodSlot = slot; break; }
         }
         if (foodSlot < 0) return false;
         int previous = inventory.getSelectedSlot();
@@ -213,8 +213,14 @@ public final class MoleController {
         state.eatSwapped = false;
     }
 
+    private static boolean isFoodItem(ItemStack stack) {
+        return !stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().matches(
+            ".*(apple|bread|carrot|potato|beef|porkchop|chicken|mutton|rabbit|cod|salmon|stew|cookie|melon|berries|chorus_fruit|dried_kelp|honey_bottle|rotten_flesh|spider_eye|pufferfish|tropical_fish|suspicious_stew).*");
+    }
+
     private static boolean hasAxe(ServerPlayerEntity bot) {
-        for (ItemStack stack : bot.getInventory().main) {
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
             if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().endsWith("_axe")) return true;
         }
         return false;
