@@ -26,22 +26,17 @@ public final class BotKitManager {
     public static synchronized boolean create(String name, ServerPlayerEntity source, MinecraftServer server) {
         if (name == null || name.isBlank() || source == null || server == null || isBuiltIn(name)) return false;
         try {
-            RegistryOps<NbtElement> ops = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
+            RegistryOps<JsonElement> ops = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
             JsonObject encoded = new JsonObject();
             var inventory = source.getInventory();
             for (int slot = 0; slot < inventory.size(); slot++) {
                 ItemStack stack = inventory.getStack(slot);
-                String snbt;
                 if (stack.isEmpty()) {
-                    NbtCompound empty = new NbtCompound();
-                    empty.putString("id", "minecraft:air");
-                    empty.putInt("count", 0);
-                    snbt = empty.toString();
+                    encoded.add(Integer.toString(slot), JsonNull.INSTANCE);
                 } else {
-                    NbtElement data = ItemStack.CODEC.encodeStart(ops, stack.copy()).getOrThrow();
-                    snbt = data.toString();
+                    JsonElement data = ItemStack.CODEC.encodeStart(ops, stack.copy()).getOrThrow();
+                    encoded.add(Integer.toString(slot), data);
                 }
-                encoded.addProperty(Integer.toString(slot), snbt);
             }
             ensureLoaded();
             CUSTOM_KITS.put(normalize(name), encoded);
@@ -56,8 +51,9 @@ public final class BotKitManager {
     public static synchronized boolean give(String kitName, ServerPlayerEntity recipient, MinecraftServer server) {
         if (recipient == null || server == null || kitName == null) return false;
         try {
-            RegistryOps<NbtElement> ops = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
-            JsonElement encoded = isBuiltIn(kitName) ? buildPreset(normalize(kitName), ops) : custom(normalize(kitName));
+            RegistryOps<JsonElement> jsonOps = RegistryOps.of(JsonOps.INSTANCE, server.getRegistryManager());
+            RegistryOps<NbtElement> nbtOps = RegistryOps.of(NbtOps.INSTANCE, server.getRegistryManager());
+            JsonElement encoded = isBuiltIn(kitName) ? buildPreset(normalize(kitName), nbtOps) : custom(normalize(kitName));
             if (encoded == null) return false;
             List<ItemStack> decoded = new ArrayList<>(recipient.getInventory().size());
             for (int slot = 0; slot < recipient.getInventory().size(); slot++) {
@@ -67,19 +63,36 @@ public final class BotKitManager {
                         ? encoded.getAsJsonArray().get(slot) : null);
                 if (element == null || element.isJsonNull()) {
                     decoded.add(ItemStack.EMPTY);
-                } else if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
-                    String snbt = element.getAsString();
-                    NbtElement data = StringNbtReader.fromOps(NbtOps.INSTANCE).read(new StringReader(snbt));
-                    ItemStack parsed = ItemStack.CODEC.parse(ops, data).getOrThrow().copy();
-                    decoded.add(parsed.isEmpty() ? ItemStack.EMPTY : parsed);
-                } else if (element.isJsonObject()
-                    && element.getAsJsonObject().has("id")
-                    && element.getAsJsonObject().get("id").getAsString().equals("minecraft:air")) {
-                    decoded.add(ItemStack.EMPTY);
-                } else {
-                    NbtElement data = JsonOps.INSTANCE.convertTo(NbtOps.INSTANCE, element);
-                    decoded.add(ItemStack.CODEC.parse(ops, data).getOrThrow().copy());
+                    continue;
                 }
+
+                ItemStack parsed;
+                try {
+                    if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                        // Compatibility with kits saved by older versions as SNBT strings.
+                        NbtElement legacyNbt = StringNbtReader.fromOps(NbtOps.INSTANCE)
+                            .read(new StringReader(element.getAsString()));
+                        parsed = ItemStack.CODEC.parse(nbtOps, legacyNbt).getOrThrow().copy();
+                    } else if (element.isJsonObject()
+                        && element.getAsJsonObject().has("id")
+                        && element.getAsJsonObject().get("id").isJsonPrimitive()
+                        && "minecraft:air".equals(element.getAsJsonObject().get("id").getAsString())) {
+                        parsed = ItemStack.EMPTY;
+                    } else {
+                        // New kits use the registry-aware JSON codec. Fall back to the
+                        // previous NBT conversion for older JSON-shaped kit entries.
+                        try {
+                            parsed = ItemStack.CODEC.parse(jsonOps, element).getOrThrow().copy();
+                        } catch (RuntimeException jsonFailure) {
+                            NbtElement legacyNbt = JsonOps.INSTANCE.convertTo(NbtOps.INSTANCE, element);
+                            parsed = ItemStack.CODEC.parse(nbtOps, legacyNbt).getOrThrow().copy();
+                        }
+                    }
+                } catch (Exception slotFailure) {
+                    throw new IllegalStateException("Could not decode inventory slot " + slot
+                        + " from kit '" + kitName + "': " + slotFailure.getMessage(), slotFailure);
+                }
+                decoded.add(parsed.isEmpty() ? ItemStack.EMPTY : parsed);
             }
             var inventory = recipient.getInventory();
             for (int slot = 0; slot < inventory.size(); slot++) inventory.setStack(slot, decoded.get(slot));
