@@ -86,6 +86,13 @@ public final class CobwebController {
         int webBubblePreviousSlot = -1;
         int webBubbleSourceSlot = -1;
         boolean webBubbleWasSwapped;
+        boolean lowHealthSurvivalActive;
+        boolean lowHealthBubblePlaced;
+        boolean lowHealthFoodActive;
+        int lowHealthFoodUsesRemaining;
+        int lowHealthFoodPreviousSlot = -1;
+        int lowHealthFoodSourceSlot = -1;
+        boolean lowHealthFoodWasSwapped;
     }
 
     private record Pending(BlockPos pos, int hotbarSlot, int previousSlot, long placeAtTick) {}
@@ -259,6 +266,129 @@ public final class CobwebController {
         aimAt(bot, pos);
         brain.pending = new Pending(pos.toImmutable(), webSlot, previous, tick + 1);
         return true;
+    }
+
+    /**
+     * Owns all actions while a bot is trapped at critical health and losing the health race.
+     * This runs before every ordinary cobweb/water/utility controller.
+     */
+    public static boolean tickLowHealthCobwebSurvival(ServerPlayerEntity bot, LivingEntity target,
+                                                       String difficulty, long tick) {
+        if (bot == null || !bot.isAlive()) return false;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        boolean physicallyWebbed = findPhysicalCobweb(bot) != null;
+        boolean inDanger = physicallyWebbed && bot.getHealth() <= 8.0f
+            && target != null && target.isAlive() && target.getHealth() > bot.getHealth();
+
+        if (!inDanger) {
+            if (brain.lowHealthSurvivalActive) {
+                if (brain.lowHealthFoodActive && bot.isUsingItem() && isFood(bot.getActiveItem())) {
+                    bot.stopUsingItem();
+                }
+                restoreLowHealthFoodSlot(bot, brain);
+                brain.lowHealthSurvivalActive = false;
+                brain.lowHealthBubblePlaced = false;
+                brain.lowHealthFoodActive = false;
+                brain.lowHealthFoodUsesRemaining = 0;
+            }
+            return false;
+        }
+
+        brain.lowHealthSurvivalActive = true;
+        // Suppress both the fast response and the recurring 60-tick water detector.
+        // This flag is refreshed every tick while the emergency owns the bot.
+        brain.waterReactionTicks = -1;
+        brain.waterWasWebbed = true;
+        brain.waterQuickAttemptDone = true;
+        brain.nextPeriodicWaterCheckTick = tick + 60;
+        brain.webBubbleWaterPending = false;
+
+        if (bot.isUsingItem()) {
+            if (isFood(bot.getActiveItem())) {
+                brain.lowHealthFoodActive = true;
+                return true;
+            }
+            bot.clearActiveItem();
+        }
+
+        if (brain.lowHealthFoodActive) {
+            brain.lowHealthFoodActive = false;
+            restoreLowHealthFoodSlot(bot, brain);
+            brain.lowHealthFoodUsesRemaining--;
+        }
+
+        // If there are at least two spare webs and two safe adjacent spaces, add
+        // protection around the bot without replacing the web it is already in.
+        if (!brain.lowHealthBubblePlaced && countCobwebs(bot) >= 2) {
+            BlockPos feet = bot.getBlockPos();
+            World world = bot.getEntityWorld();
+            BlockPos[] candidates = new BlockPos[] {
+                feet.north(), feet.south(), feet.east(), feet.west(),
+                feet.up().north(), feet.up().south(), feet.up().east(), feet.up().west()
+            };
+            int placed = 0;
+            for (BlockPos pos : candidates) {
+                if (placed >= 2 || !isSafePlacement(world, pos)) continue;
+                if (world.setBlockState(pos, Blocks.COBWEB.getDefaultState(), 3)) {
+                    world.playSound(null, pos, SoundEvents.BLOCK_COBWEB_PLACE,
+                        SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    placed++;
+                }
+            }
+            if (placed == 2) consumeItems(bot, Items.COBWEB, 2);
+            brain.lowHealthBubblePlaced = true;
+        }
+
+        if (brain.lowHealthFoodUsesRemaining <= 0 && !brain.lowHealthFoodActive) {
+            brain.lowHealthFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+        }
+        if (brain.lowHealthFoodUsesRemaining > 0 && findFoodSlot(bot) >= 0
+            && startLowHealthFood(bot, brain)) {
+            return true;
+        }
+
+        // Even without food or a valid bubble placement, never fall through to water escape.
+        return true;
+    }
+
+    private static boolean startLowHealthFood(ServerPlayerEntity bot, Brain brain) {
+        int foodSlot = findFoodSlot(bot);
+        if (foodSlot < 0) return false;
+        PlayerInventory inventory = bot.getInventory();
+        int previous = inventory.getSelectedSlot();
+        int source = foodSlot;
+        boolean swapped = foodSlot >= 9;
+        if (swapped) {
+            inventory.swapSlotWithHotbar(foodSlot);
+            foodSlot = previous;
+        }
+        inventory.setSelectedSlot(foodSlot);
+        var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
+            inventory.getStack(foodSlot), net.minecraft.util.Hand.MAIN_HAND);
+        if (!result.isAccepted()) {
+            if (swapped) inventory.swapSlotWithHotbar(source);
+            inventory.setSelectedSlot(previous);
+            return false;
+        }
+        brain.lowHealthFoodPreviousSlot = previous;
+        brain.lowHealthFoodSourceSlot = source;
+        brain.lowHealthFoodWasSwapped = swapped;
+        brain.lowHealthFoodActive = true;
+        return true;
+    }
+
+    private static void restoreLowHealthFoodSlot(ServerPlayerEntity bot, Brain brain) {
+        PlayerInventory inventory = bot.getInventory();
+        if (brain.lowHealthFoodWasSwapped && brain.lowHealthFoodSourceSlot >= 9
+            && brain.lowHealthFoodSourceSlot < inventory.size()) {
+            inventory.swapSlotWithHotbar(brain.lowHealthFoodSourceSlot);
+        }
+        if (brain.lowHealthFoodPreviousSlot >= 0) {
+            inventory.setSelectedSlot(brain.lowHealthFoodPreviousSlot);
+        }
+        brain.lowHealthFoodPreviousSlot = -1;
+        brain.lowHealthFoodSourceSlot = -1;
+        brain.lowHealthFoodWasSwapped = false;
     }
 
     /** Run the emergency helmet-break web bubble before ordinary escape or mining. */
@@ -437,6 +567,12 @@ public final class CobwebController {
         Brain brain = BRAINS.get(bot.getUuidAsString());
         if (brain == null) return;
         cancelDefensiveMining(bot);
+        if (brain.lowHealthFoodActive && bot.isUsingItem() && isFood(bot.getActiveItem())) bot.stopUsingItem();
+        restoreLowHealthFoodSlot(bot, brain);
+        brain.lowHealthSurvivalActive = false;
+        brain.lowHealthBubblePlaced = false;
+        brain.lowHealthFoodActive = false;
+        brain.lowHealthFoodUsesRemaining = 0;
         if (brain.webBubbleActive || brain.webBubbleFoodActive) {
             if (bot.isUsingItem() && isFood(bot.getActiveItem())) bot.clearActiveItem();
             restoreWebBubbleFoodSlot(bot, brain);
