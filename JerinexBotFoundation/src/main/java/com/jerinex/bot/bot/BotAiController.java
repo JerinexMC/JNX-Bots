@@ -282,6 +282,7 @@ public final class BotAiController {
         String id = key(botName);
         stop(BotManager.get(botName));
         CartPvpController.reset(BotManager.get(botName));
+        EmergencyTotemController.reset(BotManager.get(botName));
         TARGETS.remove(id);
         STATES.remove(id);
         KIT_CACHE.remove(id);
@@ -299,6 +300,7 @@ public final class BotAiController {
         ServerPlayerEntity bot = BotManager.get(botName);
         stop(bot);
         CartPvpController.reset(bot);
+        EmergencyTotemController.reset(bot);
         IncomingWindchargeController.reset(bot);
         STATES.remove(key(botName));
         DURABILITY_COMPARISONS.remove(key(botName));
@@ -308,6 +310,7 @@ public final class BotAiController {
         ServerPlayerEntity bot = BotManager.get(botName);
         stop(bot);
         CartPvpController.reset(bot);
+        EmergencyTotemController.reset(bot);
         IncomingWindchargeController.reset(bot);
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
@@ -322,6 +325,7 @@ public final class BotAiController {
                 String botId = key(bot.getName().getString());
                 CobwebController.cancelTemporaryActions(bot);
                 CartPvpController.reset(bot);
+                EmergencyTotemController.reset(bot);
                 IncomingWindchargeController.reset(bot);
                 State activeState = STATES.get(botId);
                 if (activeState != null && activeState.windHealPhase > 0) {
@@ -381,6 +385,7 @@ public final class BotAiController {
                 continue;
             }
 
+            EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
             if (MaceController.tick(bot, target, serverTick, server)) continue;
 
@@ -856,7 +861,8 @@ public final class BotAiController {
             }
         }
         boolean targetThreat = hasAxeOrMace(target);
-        boolean totemPreferred = hasTotem && bot.getHealth() <= 4.0f && !hasShield;
+        boolean totemPreferred = hasTotem && bot.getHealth() <= 6.0f
+            && !EmergencyTotemController.hasPopped(bot);
         String offhandId = offhand.isEmpty() ? "" : Registries.ITEM.getId(offhand.getItem()).getPath();
         if (totemPreferred) {
             if (!offhandId.equals("totem_of_undying")) equipOffhandFromInventory(bot, "totem_of_undying");

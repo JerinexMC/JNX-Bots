@@ -42,6 +42,9 @@ public final class CartPvpController {
         int previousSlot;
         float previousYaw;
         float previousPitch;
+        ItemStack previousOffhand = ItemStack.EMPTY;
+        int totemSourceSlot = -1;
+        boolean cartTotemEquipped;
         final List<Integer> swappedMainInventorySlots = new ArrayList<>();
     }
 
@@ -66,8 +69,9 @@ public final class CartPvpController {
         double distance = Math.sqrt(bot.squaredDistanceTo(preferredTarget));
         boolean targetWebbed = isCobwebbed(preferredTarget);
         boolean lowHealthNear = preferredTarget.getHealth() <= 10.0f && distance <= 8.0;
-        boolean webbedChance = targetWebbed && distance <= 10.0 && bot.getRandom().nextFloat() < 0.25f;
-        if (!lowHealthNear && !webbedChance) return false;
+        // A cobwebbed opponent is the preferred cart opportunity, not a low-probability roll.
+        boolean webbedOpportunity = targetWebbed && distance <= 10.0;
+        if (!lowHealthNear && !webbedOpportunity) return false;
 
         int railSlot = findSlot(bot, Items.RAIL, false);
         int cartSlot = findSlot(bot, Items.TNT_MINECART, false);
@@ -95,6 +99,8 @@ public final class CartPvpController {
         next.previousPitch = bot.getPitch();
         ACTIVE.put(id, next);
 
+        // Keep a totem in the offhand for the entire cart sequence when available.
+        equipCartTotem(bot, next);
         if (!equip(bot, railSlot, next)) {
             finish(bot, next);
             return false;
@@ -209,19 +215,29 @@ public final class CartPvpController {
     private static BlockPos findTargetGround(ServerPlayerEntity bot, LivingEntity target) {
         Vec3d predicted = new Vec3d(target.getX(), target.getY(), target.getZ()).add(target.getVelocity().multiply(2.0));
         World world = bot.getEntityWorld();
-        BlockPos best = null;
-        double bestDistance = Double.MAX_VALUE;
+
+        // If the target is webbed, try a diagonal cart lane on their left first.
+        // The arrow is still aimed at the cart, so this naturally creates a diagonal
+        // shot/launch angle relative to the trapped opponent.
+        if (isCobwebbed(target)) {
+            double yaw = Math.toRadians(target.getYaw());
+            double leftX = -Math.cos(yaw);
+            double leftZ = -Math.sin(yaw);
+            BlockPos left = BlockPos.ofFloored(predicted.x + leftX * 1.35, predicted.y, predicted.z + leftZ * 1.35);
+            BlockPos sideGround = findSupportedGround(world, left);
+            if (sideGround != null && isReachableCartGround(bot, sideGround)) return sideGround;
+        }
+
         int baseX = MathHelper.floor(predicted.x);
         int baseY = MathHelper.floor(predicted.y);
         int baseZ = MathHelper.floor(predicted.z);
+        BlockPos best = null;
+        double bestDistance = Double.MAX_VALUE;
         for (int x = -1; x <= 1; x++) {
             for (int z = -1; z <= 1; z++) {
                 for (int down = 1; down <= 3; down++) {
                     BlockPos ground = new BlockPos(baseX + x, baseY - down, baseZ + z);
-                    BlockPos rail = ground.up();
-                    if (!world.getBlockState(ground).isSolidBlock(world, ground)
-                        || !world.getBlockState(rail).isAir()
-                        || !Blocks.RAIL.getDefaultState().canPlaceAt(world, rail)) continue;
+                    if (!isValidCartGround(world, ground) || !isReachableCartGround(bot, ground)) continue;
                     double distance = Vec3d.ofCenter(ground).squaredDistanceTo(predicted);
                     if (distance < bestDistance) {
                         bestDistance = distance;
@@ -231,6 +247,29 @@ public final class CartPvpController {
             }
         }
         return best;
+    }
+
+    private static BlockPos findSupportedGround(World world, BlockPos around) {
+        for (int down = 0; down <= 3; down++) {
+            BlockPos ground = around.down(down);
+            if (isValidCartGround(world, ground)) return ground.toImmutable();
+        }
+        return null;
+    }
+
+    private static boolean isValidCartGround(World world, BlockPos ground) {
+        BlockPos rail = ground.up();
+        return world.getBlockState(ground).isSolidBlock(world, ground)
+            && world.getBlockState(rail).isAir()
+            && Blocks.RAIL.getDefaultState().canPlaceAt(world, rail);
+    }
+
+    private static boolean isReachableCartGround(ServerPlayerEntity bot, BlockPos ground) {
+        BlockPos rail = ground.up();
+        Vec3d railAim = new Vec3d(rail.getX() + 0.5, ground.getY() + 1.0, rail.getZ() + 0.5);
+        if (bot.getEyePos().distanceTo(railAim) > 4.5) return false;
+        Vec3d botPos = new Vec3d(bot.getX(), bot.getY(), bot.getZ());
+        return botPos.squaredDistanceTo(Vec3d.ofCenter(rail)) >= 9.0;
     }
 
     private static TntMinecartEntity findCart(World world, BlockPos railPos) {
@@ -302,12 +341,48 @@ public final class CartPvpController {
             }
         }
         inventory.setSelectedSlot(sequence.previousSlot);
+        restoreCartOffhand(bot, sequence);
         bot.setYaw(sequence.previousYaw);
         bot.setHeadYaw(sequence.previousYaw);
         bot.setPitch(sequence.previousPitch);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         ACTIVE.remove(bot.getUuid());
+    }
+
+    private static void equipCartTotem(ServerPlayerEntity bot, Sequence sequence) {
+        if (sequence.cartTotemEquipped) return;
+        var inventory = bot.getInventory();
+        int totemSlot = -1;
+        for (int slot = 0; slot < Math.min(40, inventory.size()); slot++) {
+            if (inventory.getStack(slot).isOf(Items.TOTEM_OF_UNDYING)) {
+                totemSlot = slot;
+                break;
+            }
+        }
+        if (totemSlot < 0 && !bot.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) return;
+        if (bot.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
+            sequence.cartTotemEquipped = true;
+            return;
+        }
+        sequence.previousOffhand = bot.getOffHandStack().copy();
+        sequence.totemSourceSlot = totemSlot;
+        ItemStack totem = inventory.getStack(totemSlot).copy();
+        inventory.setStack(totemSlot, sequence.previousOffhand.copy());
+        bot.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND, totem);
+        sequence.cartTotemEquipped = true;
+    }
+
+    private static void restoreCartOffhand(ServerPlayerEntity bot, Sequence sequence) {
+        if (!sequence.cartTotemEquipped || sequence.totemSourceSlot < 0) return;
+        // Whether the totem survived or popped, return the original offhand item
+        // (normally the shield) and put any surviving totem back in its source slot.
+        var inventory = bot.getInventory();
+        ItemStack currentOffhand = bot.getOffHandStack().copy();
+        if (sequence.totemSourceSlot < inventory.size()) {
+            inventory.setStack(sequence.totemSourceSlot, currentOffhand);
+        }
+        bot.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND, sequence.previousOffhand.copy());
     }
 
     public static void reset(ServerPlayerEntity bot) {
