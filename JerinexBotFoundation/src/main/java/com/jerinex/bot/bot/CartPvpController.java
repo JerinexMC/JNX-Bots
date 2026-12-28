@@ -225,7 +225,7 @@ public final class CartPvpController {
             double leftZ = -Math.sin(yaw);
             BlockPos left = BlockPos.ofFloored(predicted.x + leftX * 1.35, predicted.y, predicted.z + leftZ * 1.35);
             BlockPos sideGround = findSupportedGround(world, left);
-            if (sideGround != null) return sideGround;
+            if (sideGround != null && isReachableCartGround(bot, sideGround)) return sideGround;
         }
 
         int baseX = MathHelper.floor(predicted.x);
@@ -237,7 +237,7 @@ public final class CartPvpController {
             for (int z = -1; z <= 1; z++) {
                 for (int down = 1; down <= 3; down++) {
                     BlockPos ground = new BlockPos(baseX + x, baseY - down, baseZ + z);
-                    if (!isValidCartGround(world, ground)) continue;
+                    if (!isValidCartGround(world, ground) || !isReachableCartGround(bot, ground)) continue;
                     double distance = Vec3d.ofCenter(ground).squaredDistanceTo(predicted);
                     if (distance < bestDistance) {
                         bestDistance = distance;
@@ -262,6 +262,14 @@ public final class CartPvpController {
         return world.getBlockState(ground).isSolidBlock(world, ground)
             && world.getBlockState(rail).isAir()
             && Blocks.RAIL.getDefaultState().canPlaceAt(world, rail);
+    }
+
+    private static boolean isReachableCartGround(ServerPlayerEntity bot, BlockPos ground) {
+        BlockPos rail = ground.up();
+        Vec3d railAim = new Vec3d(rail.getX() + 0.5, ground.getY() + 1.0, rail.getZ() + 0.5);
+        if (bot.getEyePos().distanceTo(railAim) > 4.5) return false;
+        Vec3d botPos = new Vec3d(bot.getX(), bot.getY(), bot.getZ());
+        return botPos.squaredDistanceTo(Vec3d.ofCenter(rail)) >= 9.0;
     }
 
     private static TntMinecartEntity findCart(World world, BlockPos railPos) {
