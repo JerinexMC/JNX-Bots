@@ -3,6 +3,7 @@ package com.jerinex.bot.bot;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Hand;
@@ -30,6 +31,11 @@ public final class MoleController {
         long closeRangeSince = -1L;
         long nextJumpTick;
         boolean critJumpPending;
+        int shieldBreakTicks;
+        int eatPreviousSlot = -1;
+        int eatSourceSlot = -1;
+        boolean eatSwapped;
+        boolean eating;
     }
 
     private MoleController() {}
@@ -79,6 +85,14 @@ public final class MoleController {
         }
 
         double distance = Math.sqrt(bot.squaredDistanceTo(target));
+        if (state.eating) {
+            if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                && bot.getActiveItem().isFood()) return true;
+            restoreFoodSlot(bot, state);
+            state.eating = false;
+        }
+        if ((bot.getHealth() <= 8.0f || bot.getHungerManager().getFoodLevel() <= 16)
+            && startFoodUse(bot, state)) return true;
         boolean visible = distance <= ACTIVATION_RANGE && bot.canSee(target);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
@@ -96,15 +110,14 @@ public final class MoleController {
             state.closeRangeSince = -1L;
         }
 
-        // Mole movement is deliberately simple: back away without strafing.
-        // Once the opponent has stayed within two blocks for two seconds,
-        // accept the close-range engagement instead of endlessly retreating.
+        // Mole movement is mostly stationary. Only make a tiny retreat when
+        // the opponent crowds inside two blocks; stop once that small gap is restored.
         boolean acceptCloseRange = state.closeRangeSince >= 0L
             && tick - state.closeRangeSince >= 40L;
-        if (!acceptCloseRange && distance > 1.65) {
+        if (!acceptCloseRange && distance < 2.0) {
             Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
             if (away.lengthSquared() > 0.0001) {
-                away = away.normalize().multiply(0.12);
+                away = away.normalize().multiply(0.035);
                 bot.setVelocity(away.x, bot.getVelocity().y, away.z);
             }
         } else {
@@ -120,6 +133,18 @@ public final class MoleController {
         if (distance > ATTACK_RANGE || !bot.canSee(target) || blockedByWebOrLever(bot, target, world)) {
             return true;
         }
+
+        // Keep shield breaking available in Mole mode without enabling the
+        // ordinary PvP technique stack: swap to an axe and hit the blocking target.
+        if (target.isBlocking() && distance <= 3.0 && hasAxe(bot)) {
+            equipBestAxe(bot);
+            if (bot.getAttackCooldownProgress(0.5f) >= 0.90f) {
+                attack(bot, target);
+                state.shieldBreakTicks = 20;
+            }
+            return true;
+        }
+        if (state.shieldBreakTicks > 0 && --state.shieldBreakTicks == 0) equipBestSword(bot);
 
         boolean targetHeadWebbed = world.getBlockState(targetFeet.up()).isOf(Blocks.COBWEB);
         boolean noCobwebAboveBot = !hasCobwebAbove(bot, world);
@@ -151,6 +176,74 @@ public final class MoleController {
             }
         }
         return true;
+    }
+
+    private static boolean startFoodUse(ServerPlayerEntity bot, State state) {
+        var inventory = bot.getInventory();
+        int foodSlot = -1;
+        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (!stack.isEmpty() && stack.isFood()) { foodSlot = slot; break; }
+        }
+        if (foodSlot < 0) return false;
+        int previous = inventory.getSelectedSlot();
+        int source = foodSlot;
+        boolean swapped = foodSlot >= 9;
+        if (swapped) { inventory.swapSlotWithHotbar(foodSlot); foodSlot = previous; }
+        inventory.setSelectedSlot(foodSlot);
+        var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(), inventory.getStack(foodSlot), Hand.MAIN_HAND);
+        if (!result.isAccepted()) {
+            if (swapped) inventory.swapSlotWithHotbar(source);
+            inventory.setSelectedSlot(previous);
+            return false;
+        }
+        state.eatPreviousSlot = previous;
+        state.eatSourceSlot = source;
+        state.eatSwapped = swapped;
+        state.eating = true;
+        return true;
+    }
+
+    private static void restoreFoodSlot(ServerPlayerEntity bot, State state) {
+        if (state.eatSwapped && state.eatSourceSlot >= 9 && state.eatSourceSlot < bot.getInventory().size())
+            bot.getInventory().swapSlotWithHotbar(state.eatSourceSlot);
+        if (state.eatPreviousSlot >= 0) bot.getInventory().setSelectedSlot(state.eatPreviousSlot);
+        state.eatPreviousSlot = -1;
+        state.eatSourceSlot = -1;
+        state.eatSwapped = false;
+    }
+
+    private static boolean hasAxe(ServerPlayerEntity bot) {
+        for (ItemStack stack : bot.getInventory().main) {
+            if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().endsWith("_axe")) return true;
+        }
+        return false;
+    }
+
+    private static void equipBestAxe(ServerPlayerEntity bot) {
+        var inventory = bot.getInventory();
+        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().endsWith("_axe")) {
+                int selected = inventory.getSelectedSlot();
+                if (slot >= 9) { inventory.swapSlotWithHotbar(slot); inventory.setSelectedSlot(selected); }
+                else inventory.setSelectedSlot(slot);
+                return;
+            }
+        }
+    }
+
+    private static void equipBestSword(ServerPlayerEntity bot) {
+        var inventory = bot.getInventory();
+        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (!stack.isEmpty() && Registries.ITEM.getId(stack.getItem()).getPath().endsWith("_sword")) {
+                int selected = inventory.getSelectedSlot();
+                if (slot >= 9) { inventory.swapSlotWithHotbar(slot); inventory.setSelectedSlot(selected); }
+                else inventory.setSelectedSlot(slot);
+                return;
+            }
+        }
     }
 
     private static void attack(ServerPlayerEntity bot, LivingEntity target) {
