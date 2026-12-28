@@ -52,7 +52,7 @@ public final class MaceThreatController {
         PlayerEntity opponent = null;
         if (opponentId != null) {
             Entity entity = bot.getEntityWorld().getEntity(opponentId);
-            if (entity instanceof PlayerEntity player && player.isAlive()) opponent = player;
+            if (entity instanceof PlayerEntity player && isEligibleOpponent(player)) opponent = player;
         }
 
         if (opponent == null) {
