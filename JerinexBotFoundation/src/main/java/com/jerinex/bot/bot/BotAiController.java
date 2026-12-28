@@ -1608,8 +1608,13 @@ public final class BotAiController {
             || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath())
             || (target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()));
-        boolean suppressStrafe = distance >= 3.0 && hasFoodInInventory(target)
-            && (target.getHealth() <= 8.0f || targetHoldingFood);
+        boolean foodAdvantageNoStrafe = hasFoodInInventory(bot)
+            && distance >= 3.1
+            && target.getHealth() <= 10.0f
+            && bot.getHealth() >= target.getHealth() + 3.0f;
+        boolean suppressStrafe = foodAdvantageNoStrafe
+            || (distance >= 3.0 && hasFoodInInventory(target)
+                && (target.getHealth() <= 8.0f || targetHoldingFood));
         // A head-webbed opponent is a committed close-pressure target. Do not let
         // crouch-hit, backaway, juke, or reposition states leave the bot parked at range.
         boolean targetHeadWebbed = isHeadWebbed(target);
@@ -1659,11 +1664,26 @@ public final class BotAiController {
         }
         if (suppressStrafe) {
             state.neutralStrafeTicks = 0;
-            if (state.movementMode == 2 || state.movementMode == 3) {
-                state.movementMode = 0;
-                state.movementTicks = 0;
+            if (foodAdvantageNoStrafe) {
+                // Keep food-kit bots on a straight approach/backpedal lane while
+                // they have the requested health advantage at medium range.
+                if (state.movementMode == 5 || state.movementMode == 6) {
+                    state.movementMode = 1; // Preserve retreat, remove its diagonal component.
+                } else if (state.movementMode == 2 || state.movementMode == 3
+                    || state.movementMode == 7 || state.movementMode == 8) {
+                    state.movementMode = 0;
+                    state.movementTicks = 0;
+                }
+                state.jukeStep = 0;
+                state.repositionSequence = false;
+                state.positioningForSideHit = false;
+            } else {
+                if (state.movementMode == 2 || state.movementMode == 3) {
+                    state.movementMode = 0;
+                    state.movementTicks = 0;
+                }
+                state.positioningForSideHit = false;
             }
-            state.positioningForSideHit = false;
         }
         if (state.firstEncounterAxeActive) {
             Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
