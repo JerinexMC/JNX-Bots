@@ -396,6 +396,7 @@ public final class BotAiController {
                 continue;
             }
             if (TeamFollowController.tick(bot, target)) continue;
+            if (tickBoosting(bot, target)) continue;
             if (target == null || !target.isAlive()) {
                 BlockChaseController.reset(bot);
                 State healingState = STATES.get(id);
@@ -876,6 +877,41 @@ public final class BotAiController {
             if (state.openingDelay > 0) state.openingDelay--;
             BlockChaseController.tick(bot, target);
         }
+    }
+
+    private static boolean tickBoosting(ServerPlayerEntity bot, LivingEntity target) {
+        if (target == null || !target.isAlive()) return false;
+
+        java.util.List<ServerPlayerEntity> teammatesOnTarget = new java.util.ArrayList<>();
+        for (ServerPlayerEntity candidate : BotManager.all()) {
+            if (candidate == null || !candidate.isAlive() || !isFriendly(bot, candidate)) continue;
+            String candidateId = key(candidate.getName().getString());
+            State candidateState = STATES.get(candidateId);
+            UUID cachedTarget = TARGET_CACHE.get(candidateId);
+            boolean targetingSameOpponent = target.getUuid().equals(cachedTarget)
+                || (candidateState != null && target.getUuid().equals(candidateState.target));
+            if (targetingSameOpponent) teammatesOnTarget.add(candidate);
+        }
+
+        if (teammatesOnTarget.size() < 2) return false;
+
+        ServerPlayerEntity boosted = teammatesOnTarget.stream()
+            .min(java.util.Comparator.comparingDouble(candidate -> candidate.squaredDistanceTo(target)))
+            .orElse(null);
+        if (boosted == null || Math.sqrt(boosted.squaredDistanceTo(target)) < 3.6) return false;
+
+        ServerPlayerEntity helper = teammatesOnTarget.stream()
+            .filter(candidate -> candidate != boosted)
+            .min(java.util.Comparator.comparingDouble(candidate -> candidate.squaredDistanceTo(boosted)))
+            .orElse(null);
+
+        if (helper != bot) return false;
+
+        double boostedDistance = Math.sqrt(boosted.squaredDistanceTo(target));
+        double helperDistance = Math.sqrt(helper.squaredDistanceTo(target));
+        if (boostedDistance <= 4.0 && helperDistance <= 4.0) return false;
+
+        return BoostingController.tick(helper, boosted, target);
     }
 
     private static int countBotsTargeting(LivingEntity target) {
