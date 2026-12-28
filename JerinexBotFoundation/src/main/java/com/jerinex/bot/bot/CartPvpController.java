@@ -372,13 +372,9 @@ public final class CartPvpController {
         var inventory = bot.getInventory();
         ItemStack currentOffhand = bot.getOffHandStack().copy();
         if (sequence.totemSourceSlot < inventory.size()) {
-            inventory.setStack(sequence.totemSourceSlot, sequence.previousOffhand.copy());
-        }
-        bot.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND,
-            currentOffhand.isOf(Items.TOTEM_OF_UNDYING) ? sequence.previousOffhand.copy() : sequence.previousOffhand.copy());
-        if (currentOffhand.isOf(Items.TOTEM_OF_UNDYING) && sequence.totemSourceSlot < inventory.size()) {
             inventory.setStack(sequence.totemSourceSlot, currentOffhand);
         }
+        bot.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND, sequence.previousOffhand.copy());
     }
 
     public static void reset(ServerPlayerEntity bot) {
