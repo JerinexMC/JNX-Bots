@@ -1934,13 +1934,21 @@ public final class BotAiController {
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
         horizontal = horizontal.multiply(shieldMoveMultiplier);
-        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * shieldMoveMultiplier;
+        // Account for ice's high slipperiness when steering the bot's horizontal velocity.
+        // Vanilla applies ground friction after travel; the controller scales its target
+        // and steering step so retained ice momentum does not make it overshoot.
+        float groundSlipperiness = bot.getEntityWorld().getBlockState(bot.getBlockPos().down())
+            .getBlock().getSlipperiness();
+        double surfaceSpeedScale = groundSlipperiness >= 0.98f
+            ? 0.60 / groundSlipperiness : 1.0;
+        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * surfaceSpeedScale * shieldMoveMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
         Vec3d change = horizontal.subtract(current);
-        double acceleration = bot.isOnGround() ? 0.085 : 0.050;
+        double acceleration = bot.isOnGround()
+            ? 0.085 * surfaceSpeedScale : 0.050;
         if (change.lengthSquared() > acceleration * acceleration) {
             change = change.normalize().multiply(acceleration);
         }
