@@ -8,6 +8,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.World;
 
@@ -188,12 +189,12 @@ public final class MoleController {
     private static boolean touchingWall(ServerPlayerEntity bot, World world) {
         Box body = bot.getBoundingBox();
         Box touch = body.expand(0.06, 0.0, 0.06);
-        int minX = BlockPos.ofFloored(touch.minX).getX();
-        int maxX = BlockPos.ofFloored(touch.maxX).getX();
-        int minY = BlockPos.ofFloored(body.minY + 0.05).getY();
-        int maxY = BlockPos.ofFloored(body.maxY - 0.05).getY();
-        int minZ = BlockPos.ofFloored(touch.minZ).getZ();
-        int maxZ = BlockPos.ofFloored(touch.maxZ).getZ();
+        int minX = MathHelper.floor(touch.minX);
+        int maxX = MathHelper.floor(touch.maxX);
+        int minY = MathHelper.floor(body.minY + 0.05);
+        int maxY = MathHelper.floor(body.maxY - 0.05);
+        int minZ = MathHelper.floor(touch.minZ);
+        int maxZ = MathHelper.floor(touch.maxZ);
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
@@ -211,12 +212,12 @@ public final class MoleController {
 
     private static boolean touchingCaveBlock(ServerPlayerEntity bot, World world) {
         Box touch = bot.getBoundingBox().expand(0.06, 0.04, 0.06);
-        int minX = BlockPos.ofFloored(touch.minX).getX();
-        int maxX = BlockPos.ofFloored(touch.maxX).getX();
-        int minY = BlockPos.ofFloored(touch.minY - 0.08).getY();
-        int maxY = BlockPos.ofFloored(touch.maxY).getY();
-        int minZ = BlockPos.ofFloored(touch.minZ).getZ();
-        int maxZ = BlockPos.ofFloored(touch.maxZ).getZ();
+        int minX = MathHelper.floor(touch.minX);
+        int maxX = MathHelper.floor(touch.maxX);
+        int minY = MathHelper.floor(touch.minY - 0.08);
+        int maxY = MathHelper.floor(touch.maxY);
+        int minZ = MathHelper.floor(touch.minZ);
+        int maxZ = MathHelper.floor(touch.maxZ);
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
@@ -230,12 +231,12 @@ public final class MoleController {
 
     private static boolean touchingSurfaceBlock(ServerPlayerEntity bot, World world) {
         Box touch = bot.getBoundingBox().expand(0.06, 0.04, 0.06);
-        int minX = BlockPos.ofFloored(touch.minX).getX();
-        int maxX = BlockPos.ofFloored(touch.maxX).getX();
-        int minY = BlockPos.ofFloored(touch.minY - 0.08).getY();
-        int maxY = BlockPos.ofFloored(touch.maxY).getY();
-        int minZ = BlockPos.ofFloored(touch.minZ).getZ();
-        int maxZ = BlockPos.ofFloored(touch.maxZ).getZ();
+        int minX = MathHelper.floor(touch.minX);
+        int maxX = MathHelper.floor(touch.maxX);
+        int minY = MathHelper.floor(touch.minY - 0.08);
+        int maxY = MathHelper.floor(touch.maxY);
+        int minZ = MathHelper.floor(touch.minZ);
+        int maxZ = MathHelper.floor(touch.maxZ);
         for (int x = minX; x <= maxX; x++) {
             for (int y = minY; y <= maxY; y++) {
                 for (int z = minZ; z <= maxZ; z++) {
