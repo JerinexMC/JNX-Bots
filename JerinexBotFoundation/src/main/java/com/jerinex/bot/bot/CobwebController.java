@@ -74,6 +74,7 @@ public final class CobwebController {
         int miningSequence;
         float miningPreviousYaw;
         float miningPreviousPitch;
+        int miningPreviousSlot = -1;
         boolean miningWasHeadWebbed;
         boolean helmetWasEquipped;
         boolean helmetTrackingStarted;
@@ -687,12 +688,30 @@ public final class CobwebController {
 
         brain.miningPreviousYaw = bot.getYaw();
         brain.miningPreviousPitch = bot.getPitch();
+        brain.miningPreviousSlot = bot.getInventory().getSelectedSlot();
+        equipSwordForCobwebMining(bot);
         brain.miningWasHeadWebbed = true;
         brain.miningPos = headCobweb.toImmutable();
         brain.miningStartedTick = tick;
         aimAt(bot, headCobweb);
         runPlayerCommand(bot, "attack continuous");
         return true;
+    }
+
+    /** Universal rule: mine a head-intersecting cobweb with a sword. */
+    private static void equipSwordForCobwebMining(ServerPlayerEntity bot) {
+        var inventory = bot.getInventory();
+        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+            ItemStack stack = inventory.getStack(slot);
+            if (stack.isEmpty() || !Registries.ITEM.getId(stack.getItem()).getPath().endsWith("_sword")) continue;
+            if (slot >= 9) {
+                inventory.swapSlotWithHotbar(slot);
+                inventory.setSelectedSlot(inventory.getSelectedSlot());
+            } else {
+                inventory.setSelectedSlot(slot);
+            }
+            return;
+        }
     }
 
     private static void stopDefensiveMining(ServerPlayerEntity bot, Brain brain, boolean blockStillWeb) {
@@ -702,6 +721,8 @@ public final class CobwebController {
         bot.setYaw(brain.miningPreviousYaw);
         bot.setHeadYaw(brain.miningPreviousYaw);
         bot.setPitch(brain.miningPreviousPitch);
+        if (brain.miningPreviousSlot >= 0) bot.getInventory().setSelectedSlot(brain.miningPreviousSlot);
+        brain.miningPreviousSlot = -1;
         brain.miningPos = null;
         brain.miningStartedTick = -1;
         brain.miningWasHeadWebbed = false;
