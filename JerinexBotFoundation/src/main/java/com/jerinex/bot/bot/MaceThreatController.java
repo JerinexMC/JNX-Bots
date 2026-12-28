@@ -21,7 +21,10 @@ import java.util.UUID;
 /** Detects the short vertical window in which a wind-charge launch can become a mace slam. */
 public final class MaceThreatController {
     private static final long WIND_CHARGE_MEMORY_MS = 4_000L;
+    private static final long DEFENSE_COOLDOWN_MS = 5_000L;
     private static final Map<UUID, Long> LAST_WIND_CHARGE = new HashMap<>();
+    // Per-defender cooldown prevents repeated launches from restarting the same reaction.
+    private static final Map<UUID, Long> LAST_DEFENSE_TRIGGER = new HashMap<>();
     private static final Map<UUID, UUID> ACTIVE_THREATS = new HashMap<>();
     private static final Map<UUID, Integer> DEFENSE_MODES = new HashMap<>();
     private static final Map<UUID, Integer> CHARGE_SOURCE_SLOTS = new HashMap<>();
@@ -32,7 +35,10 @@ public final class MaceThreatController {
     public static void onWindChargeLaunched(WindChargeEntity projectile) {
         if (projectile == null || !projectile.isAlive()) return;
         Entity owner = projectile.getOwner();
-        if (owner instanceof PlayerEntity player) {
+        if (owner instanceof ServerPlayerEntity player
+            && BotManager.get(player.getName().getString()) == null) {
+            // Only real players can start a mace threat. A bot's defensive windcharge
+            // must never become another bot's trigger (prevents chain reactions).
             LAST_WIND_CHARGE.put(player.getUuid(), System.currentTimeMillis());
         }
     }
@@ -63,8 +69,12 @@ public final class MaceThreatController {
 
         if (opponent == null) {
             ACTIVE_THREATS.remove(botId);
+            long now = System.currentTimeMillis();
+            long lastDefense = LAST_DEFENSE_TRIGGER.getOrDefault(botId, 0L);
+            if (now - lastDefense < DEFENSE_COOLDOWN_MS) return false;
             opponent = bot.getEntityWorld().getPlayers().stream()
                 .filter(MaceThreatController::isEligibleOpponent)
+                .filter(player -> BotManager.get(player.getName().getString()) == null)
                 .filter(player -> !bot.isTeammate(player))
                 .filter(player -> horizontalDistanceSquared(bot, player) <= 36.0)
                 .filter(player -> !MaceController.isOnCooldown(player.getUuid()))
@@ -78,6 +88,7 @@ public final class MaceThreatController {
             if (opponent == null) return false;
             opponentId = opponent.getUuid();
             ACTIVE_THREATS.put(botId, opponentId);
+            LAST_DEFENSE_TRIGGER.put(botId, now);
             int mode;
             if (bot.getHealth() >= 12.0f) {
                 // Six hearts or more: shield, upward wind-charge, or retreat if neither is available.
