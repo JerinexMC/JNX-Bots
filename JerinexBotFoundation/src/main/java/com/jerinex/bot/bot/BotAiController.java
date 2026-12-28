@@ -1934,13 +1934,21 @@ public final class BotAiController {
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
         horizontal = horizontal.multiply(shieldMoveMultiplier);
-        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * shieldMoveMultiplier;
+        // Match the controller's ground-speed target to the surface friction.
+        // Vanilla applies 0.91 * block slipperiness after this velocity is consumed;
+        // high-slipperiness ice otherwise carries stale AI velocity much longer.
+        float groundSlipperiness = bot.getWorld().getBlockState(bot.getBlockPos().down())
+            .getBlock().getSlipperiness();
+        boolean onIce = groundSlipperiness >= 0.98f;
+        double surfaceSpeedScale = onIce ? 0.60 / groundSlipperiness : 1.0;
+        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * surfaceSpeedScale * shieldMoveMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
         Vec3d change = horizontal.subtract(current);
-        double acceleration = bot.isOnGround() ? 0.085 : 0.050;
+        double acceleration = bot.isOnGround()
+            ? 0.085 * surfaceSpeedScale : 0.050;
         if (change.lengthSquared() > acceleration * acceleration) {
             change = change.normalize().multiply(acceleration);
         }
