@@ -661,7 +661,7 @@ public final class CobwebController {
         if (brain.lowHealthFoodActive && bot.isUsingItem() && isFood(bot.getActiveItem())) bot.stopUsingItem();
         restoreLowHealthFoodSlot(bot, brain);
         brain.lowHealthSurvivalActive = false;
-        brain.lowHealthBubblePlaced = false;
+        brain.lowHealthHeadWebPlaced = false;
         brain.lowHealthFoodActive = false;
         brain.lowHealthFoodAdopted = false;
         brain.lowHealthFoodUsesRemaining = 0;
