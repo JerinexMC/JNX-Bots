@@ -40,7 +40,13 @@ public final class MaceController {
     public static void recordAttack(LivingEntity attacker) {
         if (attacker == null || !attacker.getMainHandStack().isOf(Items.MACE)) return;
         int seconds = BotConfig.get().maceCooldownSeconds;
-        if (seconds > 0) COOLDOWNS.put(attacker.getUuid(), System.currentTimeMillis() + seconds * 1000L);
+        if (seconds > 0) {
+            COOLDOWNS.put(attacker.getUuid(), System.currentTimeMillis() + seconds * 1000L);
+            // Apply Minecraft's visible item cooldown as well as the AI-side lock.
+            if (attacker instanceof PlayerEntity player) {
+                player.getItemCooldownManager().set(Items.MACE, seconds * 20);
+            }
+        }
     }
 
     public static boolean isOnCooldown(UUID attacker) {
