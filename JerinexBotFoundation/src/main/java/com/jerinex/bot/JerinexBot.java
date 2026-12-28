@@ -17,6 +17,8 @@ import net.minecraft.entity.projectile.WindChargeEntity;
 import com.jerinex.bot.bot.IncomingWindchargeController;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import com.jerinex.bot.debug.PlayerBlockHeightDebug;
 import net.minecraft.util.ActionResult;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.entity.LivingEntity;
@@ -31,6 +33,8 @@ public final class JerinexBot implements ModInitializer {
     public void onInitialize() {
         BotConfig.load();
         CobwebConfig.load();
+
+        PlayerBlockHeightDebug.register();
 
         CommandRegistrationCallback.EVENT.register(
             (dispatcher, registryAccess, environment) ->
