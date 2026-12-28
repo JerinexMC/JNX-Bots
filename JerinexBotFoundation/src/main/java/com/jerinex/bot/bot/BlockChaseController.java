@@ -121,9 +121,9 @@ public final class BlockChaseController {
                     SoundCategory.BLOCKS, 0.9f, ice ? 1.15f : 0.95f);
                 state.placedThisJump = true;
                 state.lastPlacedBlockTopY = placePos.getY() + 1;
-                int groundTopY = findGroundTopY(world, placePos.down());
-                if (groundTopY != Integer.MIN_VALUE) {
-                    int blocksAboveGround = Math.max(0, placePos.getY() - groundTopY);
+                int placedBlockGroundTopY = findGroundTopY(world, placePos.down());
+                if (placedBlockGroundTopY != Integer.MIN_VALUE) {
+                    int blocksAboveGround = Math.max(0, placePos.getY() - placedBlockGroundTopY);
                     String message = String.format(java.util.Locale.ROOT,
                         "[BlockChase] %s placed a block %d blocks above ground",
                         bot.getName().getString(), blocksAboveGround);
