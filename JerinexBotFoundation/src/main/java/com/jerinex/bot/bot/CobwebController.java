@@ -411,7 +411,14 @@ public final class CobwebController {
     public static boolean tickWebBubble(ServerPlayerEntity bot, String difficulty, long tick) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
-        return handleWebBubble(bot, difficulty, tick, brain);
+        return handleWebBubble(bot, difficulty, tick, brain, false);
+    }
+
+    /** Emergency bubble used when a disabled/unavailable shield cannot cover an incoming mace slam. */
+    public static boolean tickMaceThreatBubble(ServerPlayerEntity bot, String difficulty, long tick) {
+        if (bot == null || !bot.isAlive()) return false;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        return handleWebBubble(bot, difficulty, tick, brain, true);
     }
 
     /** Run emergency water escape independently of cobweb placement and kit checks. */
@@ -703,9 +710,9 @@ public final class CobwebController {
         }
     }
 
-    private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain) {
+    private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain, boolean maceThreat) {
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
-        if (!profile.webBubble || !profile.wateringAway) return false;
+        if (!maceThreat && (!profile.webBubble || !profile.wateringAway)) return false;
         ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
         boolean hasHelmet = !helmet.isEmpty();
         if (hasHelmet) {
@@ -744,9 +751,11 @@ public final class CobwebController {
             return true;
         }
 
-        if (!brain.helmetBroken || hasHelmet || brain.waterPos != null || bot.isUsingItem()
+        if ((!maceThreat && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
+                || countNearbyPlayers(bot, 5.0) < 2))
+            || brain.webBubbleWaterPending || brain.waterPos != null || bot.isUsingItem()
             || tick - brain.lastWebBubbleTick < 40
-            || bot.getHealth() > 10.0f || countNearbyPlayers(bot, 5.0) < 2
+            || (maceThreat && bot.getHealth() > 12.0f)
             || findPhysicalCobweb(bot) != null || findItem(bot, Items.COBWEB, 2) < 0
             || findFoodSlot(bot) < 0 || findItem(bot, Items.WATER_BUCKET, 1) < 0) return false;
 
