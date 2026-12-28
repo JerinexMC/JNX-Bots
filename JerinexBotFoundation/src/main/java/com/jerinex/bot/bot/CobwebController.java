@@ -418,6 +418,21 @@ public final class CobwebController {
     public static boolean tickMaceThreatBubble(ServerPlayerEntity bot, String difficulty, long tick) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        if (brain.webBubbleWaterPending) {
+            BlockPos feet = bot.getBlockPos();
+            World world = bot.getEntityWorld();
+            if (world.getBlockState(feet).isOf(Blocks.COBWEB)) {
+                world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
+            }
+            if (world.getBlockState(feet.up()).isOf(Blocks.COBWEB)) {
+                world.setBlockState(feet.up(), Blocks.AIR.getDefaultState(), 3);
+            }
+            brain.webBubbleWaterPending = false;
+            brain.waterReactionTicks = -1;
+            brain.waterWasWebbed = false;
+            brain.waterQuickAttemptDone = false;
+            return true;
+        }
         return handleWebBubble(bot, difficulty, tick, brain, true);
     }
 
@@ -757,7 +772,7 @@ public final class CobwebController {
             || tick - brain.lastWebBubbleTick < 40
             || (maceThreat && bot.getHealth() > 12.0f)
             || findPhysicalCobweb(bot) != null || findItem(bot, Items.COBWEB, 2) < 0
-            || findFoodSlot(bot) < 0 || findItem(bot, Items.WATER_BUCKET, 1) < 0) return false;
+            || findFoodSlot(bot) < 0 || (!maceThreat && findItem(bot, Items.WATER_BUCKET, 1) < 0)) return false;
 
         BlockPos feet = bot.getBlockPos();
         BlockPos head = feet.up();
