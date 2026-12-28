@@ -327,6 +327,20 @@ public final class CobwebController {
                 if (!brain.lowHealthFoodActive && !brain.lowHealthFoodAdopted) {
                     brain.lowHealthFoodAdopted = true;
                     brain.lowHealthFoodUsesRemaining = 0;
+                    // If a normal food action was already underway when the emergency
+                    // began, add the head web immediately rather than placing it after
+                    // that meal has already finished.
+                    BlockPos headPos = BlockPos.ofFloored(bot.getEyePos());
+                    World world = bot.getEntityWorld();
+                    if (!world.getBlockState(headPos).isOf(Blocks.COBWEB)
+                        && countCobwebs(bot) > 0 && world.getBlockState(headPos).isAir()
+                        && world.setBlockState(headPos, Blocks.COBWEB.getDefaultState(), 3)) {
+                        consumeItems(bot, Items.COBWEB, 1);
+                        world.playSound(null, headPos, SoundEvents.BLOCK_COBWEB_PLACE,
+                            SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    }
+                    brain.lowHealthHeadWebPlaced = true;
+                    brain.lowHealthFoodStartTick = tick;
                 }
                 return true;
             }
