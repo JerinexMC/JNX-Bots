@@ -90,6 +90,7 @@ public final class CobwebController {
         boolean lowHealthBubblePlaced;
         boolean lowHealthFoodActive;
         int lowHealthFoodUsesRemaining;
+        boolean lowHealthFoodSequenceInitialized;
         int lowHealthFoodPreviousSlot = -1;
         int lowHealthFoodSourceSlot = -1;
         boolean lowHealthFoodWasSwapped;
@@ -290,11 +291,16 @@ public final class CobwebController {
                 brain.lowHealthBubblePlaced = false;
                 brain.lowHealthFoodActive = false;
                 brain.lowHealthFoodUsesRemaining = 0;
+                brain.lowHealthFoodSequenceInitialized = false;
             }
             return false;
         }
 
         brain.lowHealthSurvivalActive = true;
+        if (!brain.lowHealthFoodSequenceInitialized) {
+            brain.lowHealthFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+            brain.lowHealthFoodSequenceInitialized = true;
+        }
         // Suppress both the fast response and the recurring 60-tick water detector.
         // This flag is refreshed every tick while the emergency owns the bot.
         brain.waterReactionTicks = -1;
@@ -339,9 +345,6 @@ public final class CobwebController {
             brain.lowHealthBubblePlaced = true;
         }
 
-        if (brain.lowHealthFoodUsesRemaining <= 0 && !brain.lowHealthFoodActive) {
-            brain.lowHealthFoodUsesRemaining = 1 + RANDOM.nextInt(2);
-        }
         if (brain.lowHealthFoodUsesRemaining > 0 && findFoodSlot(bot) >= 0
             && startLowHealthFood(bot, brain)) {
             return true;
@@ -573,6 +576,7 @@ public final class CobwebController {
         brain.lowHealthBubblePlaced = false;
         brain.lowHealthFoodActive = false;
         brain.lowHealthFoodUsesRemaining = 0;
+        brain.lowHealthFoodSequenceInitialized = false;
         if (brain.webBubbleActive || brain.webBubbleFoodActive) {
             if (bot.isUsingItem() && isFood(bot.getActiveItem())) bot.clearActiveItem();
             restoreWebBubbleFoodSlot(bot, brain);
