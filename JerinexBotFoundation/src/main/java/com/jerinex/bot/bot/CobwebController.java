@@ -89,6 +89,7 @@ public final class CobwebController {
         boolean lowHealthSurvivalActive;
         boolean lowHealthBubblePlaced;
         boolean lowHealthFoodActive;
+        boolean lowHealthFoodAdopted;
         int lowHealthFoodUsesRemaining;
         boolean lowHealthFoodSequenceInitialized;
         int lowHealthFoodPreviousSlot = -1;
@@ -290,6 +291,7 @@ public final class CobwebController {
                 brain.lowHealthSurvivalActive = false;
                 brain.lowHealthBubblePlaced = false;
                 brain.lowHealthFoodActive = false;
+                brain.lowHealthFoodAdopted = false;
                 brain.lowHealthFoodUsesRemaining = 0;
                 brain.lowHealthFoodSequenceInitialized = false;
             }
@@ -311,12 +313,21 @@ public final class CobwebController {
 
         if (bot.isUsingItem()) {
             if (isFood(bot.getActiveItem())) {
-                brain.lowHealthFoodActive = true;
+                // Count a meal already in progress as this emergency's food use;
+                // do not start a second eating/inventory routine after it finishes.
+                if (!brain.lowHealthFoodActive && !brain.lowHealthFoodAdopted) {
+                    brain.lowHealthFoodAdopted = true;
+                    brain.lowHealthFoodUsesRemaining = 0;
+                }
                 return true;
             }
             bot.clearActiveItem();
         }
 
+        if (brain.lowHealthFoodAdopted) {
+            brain.lowHealthFoodAdopted = false;
+            return true;
+        }
         if (brain.lowHealthFoodActive) {
             brain.lowHealthFoodActive = false;
             restoreLowHealthFoodSlot(bot, brain);
@@ -575,6 +586,7 @@ public final class CobwebController {
         brain.lowHealthSurvivalActive = false;
         brain.lowHealthBubblePlaced = false;
         brain.lowHealthFoodActive = false;
+        brain.lowHealthFoodAdopted = false;
         brain.lowHealthFoodUsesRemaining = 0;
         brain.lowHealthFoodSequenceInitialized = false;
         if (brain.webBubbleActive || brain.webBubbleFoodActive) {
