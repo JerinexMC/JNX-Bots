@@ -76,11 +76,14 @@ public final class MaceController {
                 }
                 Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                 LivingEntity target = entity instanceof LivingEntity living && living.isAlive() ? living : null;
-                if (target != null && combo.windChargeUsed) {
+                // Preserve the wind-charge launch for its first three ticks. Do not
+                // overwrite its vertical/horizontal impulse with forward steering yet.
+                if (target != null && combo.windChargeUsed && tick >= combo.startedAt + 3) {
                     face(bot, target);
                     moveForward(bot, target);
                 }
-                if (combo.windChargeUsed && target != null && !bot.isOnGround() && bot.fallDistance > 0.0f
+                if (combo.windChargeUsed && target != null && tick >= combo.startedAt + 3
+                    && !bot.isOnGround() && bot.fallDistance > 0.0f
                     && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
                     if (isShielding(target)) {
