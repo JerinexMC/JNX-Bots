@@ -415,6 +415,10 @@ public final class BotAiController {
             // A needed vertical healing launch takes priority over starting a fresh
             // mace combo. Existing wind-heal sequences also retain ownership until done.
             double preMaceDistance = Math.sqrt(bot.squaredDistanceTo(target));
+            // Once the bot has committed to a mace attack, healing must never steal the combo.
+            if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) {
+                if (MaceController.tick(bot, target, serverTick, server)) continue;
+            }
             if (state.windHealPhase > 0
                 || shouldEatBeforeWindcharge(bot, target, state, preMaceDistance)) {
                 if (tickWindchargeHeal(bot, target, state)) continue;
@@ -1967,6 +1971,8 @@ public final class BotAiController {
     }
 
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
+        // Never start or continue a healing launch while an offensive mace combo is committed.
+        if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) return false;
         // Wind charges are never used while the bot is trapped in a cobweb.
         if (isCobwebbed(bot)) {
             if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
@@ -2123,6 +2129,7 @@ public final class BotAiController {
     }
 
     private static boolean shouldEatBeforeWindcharge(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) return false;
         if (bot.getHungerManager().getFoodLevel() >= 20 || !hasFoodInInventory(bot)) return false;
         boolean opponentEating = target.isUsingItem() && !target.getActiveItem().isEmpty()
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
