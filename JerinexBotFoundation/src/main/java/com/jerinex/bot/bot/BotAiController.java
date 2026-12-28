@@ -45,6 +45,7 @@ public final class BotAiController {
     private static final Map<String, UUID> BASE_TARGETS = new HashMap<>();
     private static final Map<String, Long> TARGET_SCAN_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
+    private static final Map<UUID, BoostAssignment> ACTIVE_BOOSTS = new HashMap<>();
     private static final Map<String, DurabilityComparison> DURABILITY_COMPARISONS = new HashMap<>();
     private static final long DURABILITY_REFRESH_TICKS = 10;
     private static final Random RANDOM = new Random();
@@ -52,6 +53,8 @@ public final class BotAiController {
     private static long serverTick;
 
     private BotAiController() {}
+
+    private record BoostAssignment(UUID boostedBot, UUID opponent) {}
 
     private record DurabilityComparison(UUID targetId, long checkedTick, int botRemaining, int targetRemaining) {
         boolean botHasAdvantage() {
@@ -396,6 +399,7 @@ public final class BotAiController {
                 continue;
             }
             if (TeamFollowController.tick(bot, target)) continue;
+            if (tickBoosting(bot, target)) continue;
             if (target == null || !target.isAlive()) {
                 BlockChaseController.reset(bot);
                 State healingState = STATES.get(id);
@@ -876,6 +880,63 @@ public final class BotAiController {
             if (state.openingDelay > 0) state.openingDelay--;
             BlockChaseController.tick(bot, target);
         }
+    }
+
+    private static boolean tickBoosting(ServerPlayerEntity bot, LivingEntity target) {
+        BoostAssignment active = ACTIVE_BOOSTS.get(bot.getUuid());
+        if (active != null) {
+            Entity boostedEntity = bot.getEntityWorld().getEntity(active.boostedBot());
+            boolean validActiveBoost = target != null && target.isAlive()
+                && target.getUuid().equals(active.opponent())
+                && boostedEntity instanceof ServerPlayerEntity boosted
+                && boosted.isAlive() && isFriendly(bot, boosted);
+            if (!validActiveBoost) {
+                ACTIVE_BOOSTS.remove(bot.getUuid());
+            } else {
+                ServerPlayerEntity boosted = (ServerPlayerEntity) boostedEntity;
+                double boostedDistance = Math.sqrt(boosted.squaredDistanceTo(target));
+                double helperDistance = Math.sqrt(bot.squaredDistanceTo(target));
+                if (boostedDistance <= 4.0 && helperDistance <= 4.0) {
+                    ACTIVE_BOOSTS.remove(bot.getUuid());
+                    return false;
+                }
+                return BoostingController.tick(bot, boosted, target);
+            }
+        }
+
+        if (target == null || !target.isAlive()) return false;
+
+        java.util.List<ServerPlayerEntity> teammatesOnTarget = new java.util.ArrayList<>();
+        for (ServerPlayerEntity candidate : BotManager.all()) {
+            if (candidate == null || !candidate.isAlive() || !isFriendly(bot, candidate)) continue;
+            String candidateId = key(candidate.getName().getString());
+            State candidateState = STATES.get(candidateId);
+            UUID cachedTarget = TARGET_CACHE.get(candidateId);
+            boolean targetingSameOpponent = target.getUuid().equals(cachedTarget)
+                || (candidateState != null && target.getUuid().equals(candidateState.target));
+            if (targetingSameOpponent) teammatesOnTarget.add(candidate);
+        }
+
+        if (teammatesOnTarget.size() < 2) return false;
+
+        ServerPlayerEntity boosted = teammatesOnTarget.stream()
+            .min(java.util.Comparator.comparingDouble(candidate -> candidate.squaredDistanceTo(target)))
+            .orElse(null);
+        if (boosted == null || Math.sqrt(boosted.squaredDistanceTo(target)) < 3.6) return false;
+
+        ServerPlayerEntity helper = teammatesOnTarget.stream()
+            .filter(candidate -> candidate != boosted)
+            .min(java.util.Comparator.comparingDouble(candidate -> candidate.squaredDistanceTo(boosted)))
+            .orElse(null);
+
+        if (helper != bot) return false;
+
+        double boostedDistance = Math.sqrt(boosted.squaredDistanceTo(target));
+        double helperDistance = Math.sqrt(helper.squaredDistanceTo(target));
+        if (boostedDistance <= 4.0 && helperDistance <= 4.0) return false;
+
+        ACTIVE_BOOSTS.put(bot.getUuid(), new BoostAssignment(boosted.getUuid(), target.getUuid()));
+        return BoostingController.tick(helper, boosted, target);
     }
 
     private static int countBotsTargeting(LivingEntity target) {
