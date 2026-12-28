@@ -53,6 +53,11 @@ public final class MaceController {
         return COOLDOWNS.getOrDefault(attacker, 0L) > System.currentTimeMillis();
     }
 
+    private static boolean isMaceCoolingDown(ServerPlayerEntity bot) {
+        return isOnCooldown(bot.getUuid())
+            || bot.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack());
+    }
+
     public static boolean tick(ServerPlayerEntity bot, LivingEntity currentTarget, long tick, MinecraftServer server) {
         if (bot == null || !bot.isAlive()) return false;
         UUID id = bot.getUuid();
@@ -121,13 +126,14 @@ public final class MaceController {
             if (combo.phase == 2) {
                 if (tick >= combo.actionAt) {
                     Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
-                    if (entity instanceof LivingEntity target && target.isAlive() && !isOnCooldown(id)) {
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target) && !isMaceCoolingDown(bot)) {
                         equip(bot, Items.MACE, server);
                         face(bot, target);
                         moveForward(bot, target);
-                        heroAttack(bot, target, server);
-                        // Lock the bot immediately after its mace attempt; the damage event also records real hits.
+                        // Start the configured cooldown on the attack attempt itself. Do not
+                        // depend solely on a later damage callback to lock the bot's next combo.
                         recordAttack(bot);
+                        heroAttack(bot, target, server);
                     }
                     combo.phase = 3;
                 }
@@ -147,7 +153,7 @@ public final class MaceController {
             }
         }
 
-        if (currentTarget == null || !currentTarget.isAlive() || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)) return false;
+        if (!isCombatTargetAllowed(currentTarget) || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)) return false;
         LivingEntity target = chooseTarget(bot, currentTarget);
         if (target == null) return false;
         // A zero-second cooldown means continuous eligible mace pressure, not just
@@ -157,7 +163,7 @@ public final class MaceController {
         if (!isMaceOpportunity(target) && !noCooldownSpam) return false;
 
         // No bluffing through cooldown: once a mace has been used, a new combo is forbidden.
-        if (isOnCooldown(id)) return false;
+        if (isMaceCoolingDown(bot)) return false;
 
         Combo next = new Combo();
         next.phase = 1;
@@ -181,7 +187,7 @@ public final class MaceController {
 
     private static LivingEntity chooseTarget(ServerPlayerEntity bot, LivingEntity preferred) {
         var nearby = bot.getEntityWorld().getPlayers().stream()
-            .filter(player -> player != bot && player.isAlive() && !bot.isTeammate(player)
+            .filter(player -> player != bot && isCombatTargetAllowed(player) && !bot.isTeammate(player)
                 && bot.squaredDistanceTo(player) <= 64.0)
             .toList();
         if (nearby.size() < 2) return preferred;
@@ -224,6 +230,15 @@ public final class MaceController {
     private static boolean hasAnyAxe(ServerPlayerEntity bot) {
         return has(bot, Items.WOODEN_AXE) || has(bot, Items.STONE_AXE) || has(bot, Items.IRON_AXE)
             || has(bot, Items.GOLDEN_AXE) || has(bot, Items.DIAMOND_AXE) || has(bot, Items.NETHERITE_AXE);
+    }
+
+    private static boolean isCombatTargetAllowed(LivingEntity target) {
+        if (target == null || !target.isAlive()) return false;
+        if (target instanceof ServerPlayerEntity player) {
+            net.minecraft.world.GameMode mode = player.interactionManager.getGameMode();
+            return mode != net.minecraft.world.GameMode.CREATIVE && mode != net.minecraft.world.GameMode.SPECTATOR;
+        }
+        return true;
     }
 
     private static boolean has(ServerPlayerEntity bot, net.minecraft.item.Item item) {
