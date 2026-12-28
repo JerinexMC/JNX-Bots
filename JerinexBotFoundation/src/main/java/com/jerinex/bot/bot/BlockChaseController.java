@@ -86,10 +86,15 @@ public final class BlockChaseController {
             if (state.lookDownTicks == 0) bot.setPitch(state.previousPitch);
         }
 
+        // Place on the descending part of the bunny hop when the player's
+        // feet are about 1.1 blocks above the nearest solid ground surface.
+        int groundTopY = findGroundTopY(bot.getEntityWorld(), bot.getBlockPos().down());
+        double groundGap = groundTopY == Integer.MIN_VALUE
+            ? Double.POSITIVE_INFINITY : bot.getY() - groundTopY;
         if (!state.placedThisJump && bot.getVelocity().y < 0.0
-            && bot.getY() - state.takeoffY >= 1.0) {
+            && groundGap > 0.0 && groundGap <= 1.1) {
             BlockPos placePos = new BlockPos(MathHelper.floor(bot.getX()),
-                MathHelper.floor(bot.getY()) - 1, MathHelper.floor(bot.getZ()));
+                groundTopY, MathHelper.floor(bot.getZ()));
             int slot = findBlockSlot(bot, placePos);
             if (slot < 0) {
                 reset(bot);
@@ -116,9 +121,9 @@ public final class BlockChaseController {
                     SoundCategory.BLOCKS, 0.9f, ice ? 1.15f : 0.95f);
                 state.placedThisJump = true;
                 state.lastPlacedBlockTopY = placePos.getY() + 1;
-                int groundTopY = findGroundTopY(world, placePos.down());
-                if (groundTopY != Integer.MIN_VALUE) {
-                    int blocksAboveGround = Math.max(0, placePos.getY() - groundTopY);
+                int placedBlockGroundTopY = findGroundTopY(world, placePos.down());
+                if (placedBlockGroundTopY != Integer.MIN_VALUE) {
+                    int blocksAboveGround = Math.max(0, placePos.getY() - placedBlockGroundTopY);
                     String message = String.format(java.util.Locale.ROOT,
                         "[BlockChase] %s placed a block %d blocks above ground",
                         bot.getName().getString(), blocksAboveGround);
