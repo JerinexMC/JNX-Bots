@@ -24,6 +24,8 @@ public final class MaceThreatController {
     private static final Map<UUID, Long> LAST_WIND_CHARGE = new HashMap<>();
     private static final Map<UUID, UUID> ACTIVE_THREATS = new HashMap<>();
     private static final Map<UUID, Integer> DEFENSE_MODES = new HashMap<>();
+    private static final Map<UUID, Integer> CHARGE_SOURCE_SLOTS = new HashMap<>();
+    private static final Map<UUID, Integer> PREVIOUS_HOTBAR_SLOTS = new HashMap<>();
 
     private MaceThreatController() {}
 
@@ -74,13 +76,16 @@ public final class MaceThreatController {
             ACTIVE_THREATS.put(botId, opponentId);
             int mode;
             if (bot.getHealth() > 12.0f) {
-                // Six hearts or more: shield by default; occasionally launch upward if safe.
-                mode = hasItem(bot, Items.SHIELD) && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.72f
-                    ? 0 : hasItem(bot, Items.WIND_CHARGE) && !isInsideCobweb(bot) ? 1 : 2;
+                // Six hearts or more: shield, upward wind-charge, or retreat if neither is available.
+                mode = hasItem(bot, Items.SHIELD) && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.70f
+                    ? 0 : hasItem(bot, Items.WIND_CHARGE) && !isInsideCobweb(bot) ? 1 : 3;
             } else {
-                // Critical health: mix shield, a connected emergency web bubble, and retreat.
-                mode = java.util.concurrent.ThreadLocalRandom.current().nextInt(3);
-                if (mode == 0 && !hasItem(bot, Items.SHIELD)) mode = hasItem(bot, Items.COBWEB) ? 1 : 2;
+                // Six hearts or lower: choose shield, web bubble, or emergency retreat.
+                int[] choices = {0, 2, 3};
+                mode = choices[java.util.concurrent.ThreadLocalRandom.current().nextInt(choices.length)];
+                if (mode == 0 && !hasItem(bot, Items.SHIELD)) mode = 2;
+                if (mode == 2 && (!hasItem(bot, Items.COBWEB) || !hasItem(bot, Items.GOLDEN_APPLE)
+                    && !hasItem(bot, Items.ENCHANTED_GOLDEN_APPLE))) mode = 3;
             }
             DEFENSE_MODES.put(botId, mode);
         }
@@ -116,22 +121,32 @@ public final class MaceThreatController {
         if (mode == 1 && hasItem(bot, Items.WIND_CHARGE) && !isInsideCobweb(bot)) {
             int slot = findItemSlot(bot, Items.WIND_CHARGE);
             if (slot >= 0) {
-                bot.getInventory().setSelectedSlot(slot < 9 ? slot : bot.getInventory().getSelectedSlot());
+                int previous = bot.getInventory().getSelectedSlot();
+                PREVIOUS_HOTBAR_SLOTS.put(botId, previous);
+                if (slot >= 9) {
+                    CHARGE_SOURCE_SLOTS.put(botId, slot);
+                    bot.getInventory().swapSlotWithHotbar(slot);
+                    slot = previous;
+                }
+                bot.getInventory().setSelectedSlot(slot);
                 bot.setPitch(90.0f);
                 bot.setHeadYaw(bot.getYaw());
                 if (bot.isOnGround()) bot.jump();
                 bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
-                DEFENSE_MODES.put(botId, 3);
+                DEFENSE_MODES.put(botId, hasItem(bot, Items.SHIELD) ? 0 : 3);
                 return true;
             }
         }
         if (mode == 2) {
-            CobwebController.tickMaceThreatBubble(bot, BotManager.difficulty(bot.getName().getString()), tick);
-            bot.setSprinting(false);
-            bot.forwardSpeed = 0.0f;
-            bot.sidewaysSpeed = 0.0f;
-            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
-            return true;
+            if (CobwebController.tickMaceThreatBubble(bot, BotManager.difficulty(bot.getName().getString()), tick)) {
+                bot.setSprinting(false);
+                bot.forwardSpeed = 0.0f;
+                bot.sidewaysSpeed = 0.0f;
+                bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+                return true;
+            }
+            DEFENSE_MODES.put(botId, 3);
+            mode = 3;
         }
         if (mode == 3) {
             // User-tested HeroBot controls: look behind, run forward, and keep jumping.
@@ -181,6 +196,12 @@ public final class MaceThreatController {
     private static void finishThreat(ServerPlayerEntity bot) {
         ACTIVE_THREATS.remove(bot.getUuid());
         DEFENSE_MODES.remove(bot.getUuid());
+        Integer chargeSource = CHARGE_SOURCE_SLOTS.remove(bot.getUuid());
+        Integer previousSlot = PREVIOUS_HOTBAR_SLOTS.remove(bot.getUuid());
+        if (chargeSource != null && chargeSource >= 9 && chargeSource < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(chargeSource);
+        }
+        if (previousSlot != null && previousSlot >= 0) bot.getInventory().setSelectedSlot(previousSlot);
         if (bot.isUsingItem() && bot.getActiveItem().isOf(Items.SHIELD)) bot.clearActiveItem();
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
