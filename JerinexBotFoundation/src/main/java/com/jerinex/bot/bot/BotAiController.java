@@ -654,8 +654,10 @@ public final class BotAiController {
             if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
             else state.pressureTrapStrafeTicks = 0;
             equipCombatWeapon(bot, target, state);
-            updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
+            // Handle an incoming mace slam before ordinary shield logic can swap
+            // the offhand shield for a totem or lower the shield.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
+            updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
             boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
