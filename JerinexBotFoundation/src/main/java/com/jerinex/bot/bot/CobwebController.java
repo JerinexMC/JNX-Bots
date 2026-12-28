@@ -641,8 +641,8 @@ public final class CobwebController {
 
             brain.waterPos = waterPlacePos.toImmutable();
             brain.waterPlacedTick = tick;
-            // 20 ticks per second: dense web clusters get 0.6s; sparse contact gets 0.3s.
-            brain.waterReturnTicks = 80; // Keep the source available for up to four seconds.
+            // Retrieve promptly: exactly 6 ticks for one nearby cobweb, 10 for two or more.
+            brain.waterReturnTicks = cobwebCount == 1 ? 6 : 10;
             brain.waterSlot = slot;
             brain.waterPreviousSlot = previous;
             brain.waterSourceSlot = sourceSlot;
