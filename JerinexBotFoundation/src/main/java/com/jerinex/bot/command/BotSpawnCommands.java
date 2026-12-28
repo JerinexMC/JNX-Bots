@@ -276,7 +276,7 @@ public final class BotSpawnCommands {
                     int candidateZ = bz + dz;
                     for (int offset = 8; offset >= -8; offset--) {
                         int y = baseY + offset;
-                        if (y <= world.getBottomY() || y + 1 >= world.getTopY()) continue;
+                        if (y <= world.getBottomY() || y + 1 >= world.getBottomY() + world.getHeight()) continue;
                         BlockPos feet = new BlockPos(candidateX, y, candidateZ);
                         BlockPos head = feet.up();
                         BlockPos floor = feet.down();
