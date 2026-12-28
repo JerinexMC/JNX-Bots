@@ -340,6 +340,7 @@ public final class BotAiController {
                 CartPvpController.reset(bot);
                 EmergencyTotemController.reset(bot);
                 IncomingWindchargeController.reset(bot);
+                BlockChaseController.reset(bot);
                 State activeState = STATES.get(botId);
                 if (activeState != null && activeState.windHealPhase > 0) {
                     finishWindchargeHeal(bot, activeState);
@@ -393,6 +394,7 @@ public final class BotAiController {
             }
             if (TeamFollowController.tick(bot, target)) continue;
             if (target == null || !target.isAlive()) {
+                BlockChaseController.reset(bot);
                 State healingState = STATES.get(id);
                 if (healingState != null && healingState.windHealPhase > 0) finishWindchargeHeal(bot, healingState);
                 stop(bot);
@@ -866,7 +868,18 @@ public final class BotAiController {
             }
 
             if (state.openingDelay > 0) state.openingDelay--;
+            BlockChaseController.tick(bot, target);
         }
+    }
+
+    private static int countBotsTargeting(LivingEntity target) {
+        int count = 0;
+        for (ServerPlayerEntity candidate : BotManager.all()) {
+            if (candidate == null || !candidate.isAlive()) continue;
+            State candidateState = STATES.get(key(candidate.getName().getString()));
+            if (candidateState != null && target.getUuid().equals(candidateState.target)) count++;
+        }
+        return count;
     }
 
     private static void updateShielding(ServerPlayerEntity bot, LivingEntity target, State state, double distance, BotConfig config) {
@@ -1495,6 +1508,7 @@ public final class BotAiController {
         }
         state.previousTargetDistance = distance;
         if (BotConfig.forBot(bot.getName().getString()).jukes && state.jukeStep == 0 && state.movementTicks <= 0
+            && (bot.isOnGround() || countBotsTargeting(target) >= 3)
             && serverTick >= state.nextJukeTick && distance >= 3.0
             && ((state.hitsTaken.size() >= 2) || state.targetRetreatTicks >= 20
                 || (distance >= 4.0 && RANDOM.nextFloat() < 0.035f))) {
@@ -1695,6 +1709,15 @@ public final class BotAiController {
                     if (RANDOM.nextFloat() < 0.12f) bot.setYaw(bot.getYaw() + (RANDOM.nextBoolean() ? 90.0f : -90.0f));
                 }
                 return;
+            }
+        }
+        // Jukes are ground-only unless at least three bots are focused on the same target.
+        if (state.jukeStep > 0 && !bot.isOnGround() && countBotsTargeting(target) < 3) {
+            state.jukeStep = 0;
+            if (state.movementMode == 4 || state.movementMode == 7
+                || state.movementMode == 8 || state.movementMode == 9) {
+                state.movementMode = 0;
+                state.movementTicks = 0;
             }
         }
         // At neutral range, hold a wide diagonal lane for a meaningful interval.
