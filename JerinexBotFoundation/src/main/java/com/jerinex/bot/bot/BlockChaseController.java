@@ -8,7 +8,6 @@ import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
 import net.minecraft.sound.SoundCategory;
 import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
@@ -53,14 +52,14 @@ public final class BlockChaseController {
         double dx = target.getX() - bot.getX();
         double dz = target.getZ() - bot.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
-        boolean eligible = bot.isAlive() && target.isAlive()
+        boolean healthEligible = bot.isAlive() && target.isAlive()
             && target.getHealth() <= 10.0f && bot.getHealth() > target.getHealth()
-            && distance >= 4.0 && !bot.isUsingItem()
-            && !bot.isTouchingWater() && !bot.isInLava()
+            && !bot.isUsingItem() && !bot.isTouchingWater() && !bot.isInLava()
             && !bot.hasVehicle() && !isCobwebbed(bot);
 
         ChaseState state = STATES.get(bot.getUuid());
-        if (!eligible) {
+        if (!healthEligible || (state == null && distance < 4.0)
+            || (state != null && distance <= 3.9)) {
             reset(bot);
             return;
         }
@@ -102,7 +101,7 @@ public final class BlockChaseController {
             PlayerInventory inventory = bot.getInventory();
             ItemStack stack = inventory.getStack(slot);
             BlockState blockState = ((BlockItem) stack.getItem()).getBlock().getDefaultState();
-            ServerWorld world = bot.getEntityWorld();
+            var world = bot.getEntityWorld();
             if (world.getBlockState(placePos).isReplaceable()
                 && world.getBlockState(placePos.down()).isSolidBlock(world, placePos.down())
                 && blockState.isFullCube(world, placePos)
