@@ -77,6 +77,9 @@ public final class MoleModeController {
                 stopMining(bot, state);
             }
         }
+        // Keep ownership of the view while a continuous mining command is active.
+        // The target's distance/Y condition is re-evaluated every 40 ticks above.
+        if (state.miningPos != null) return true;
 
         boolean canInteractWithTarget = bot.squaredDistanceTo(target) <= 9.0 && bot.canSee(target);
         if (canInteractWithTarget && tick >= state.nextAirCheck) {
