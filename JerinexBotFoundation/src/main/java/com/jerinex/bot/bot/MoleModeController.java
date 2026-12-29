@@ -42,7 +42,6 @@ public final class MoleModeController {
         long delayedMineTick = -1;
         BlockPos pendingRescueLeverPos;
         long nextHealTick;
-        BlockPos pendingRescueLeverPos;
         boolean active;
     }
 
