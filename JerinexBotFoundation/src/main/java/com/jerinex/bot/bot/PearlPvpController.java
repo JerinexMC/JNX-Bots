@@ -2,7 +2,6 @@ package com.jerinex.bot.bot;
 
 import net.minecraft.block.BlockState;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.EntityAnchor;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.item.ItemStack;
@@ -79,7 +78,7 @@ public final class PearlPvpController {
                 brain.mealsRemaining = chooseMeals(bot, distance);
                 brain.waitingForMeal = false;
                 brain.waitingForTeleport = true;
-                brain.escapeOrigin = bot.getPos();
+                brain.escapeOrigin = new Vec3d(bot.getX(), bot.getY(), bot.getZ());
                 brain.teleportWaitUntil = tick + 30L;
                 return true;
             }
@@ -92,7 +91,7 @@ public final class PearlPvpController {
         if (distance >= 4.0 && target.getHealth() <= 8.0f
             && target.getHealth() > bot.getHealth() && isEating(target)
             && tick >= brain.cooldownUntil && findSlot(bot, Items.ENDER_PEARL) >= 0) {
-            Vec3d predicted = target.getPos().add(target.getVelocity().multiply(4.0))
+            Vec3d predicted = new Vec3d(target.getX(), target.getY(), target.getZ()).add(target.getVelocity().multiply(4.0))
                 .add(0.0, 1.0, 0.0);
             if (throwPearl(bot, predicted, brain)) {
                 brain.cooldownUntil = tick + PEARL_COOLDOWN_TICKS;
@@ -112,7 +111,7 @@ public final class PearlPvpController {
                     brain.observedPearl = escapePearl.getUuid();
                     brain.observedPearlTick = tick;
                 }
-                brain.observedPearlPosition = escapePearl.getPos();
+                brain.observedPearlPosition = new Vec3d(escapePearl.getX(), escapePearl.getY(), escapePearl.getZ());
                 brain.observedPearlVelocity = escapePearl.getVelocity();
             }
             if (brain.observedPearl != null && tick - brain.observedPearlTick <= 40L) {
@@ -206,7 +205,7 @@ public final class PearlPvpController {
                             || !world.getBlockState(feet).isAir() || !world.getBlockState(feet.up()).isAir()
                             || !world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
                         Vec3d candidate = new Vec3d(feet.getX() + 0.5, feet.getY() + 1.0, feet.getZ() + 0.5);
-                        double fromTarget = candidate.squaredDistanceTo(target.getPos());
+                        double fromTarget = candidate.squaredDistanceTo(new Vec3d(target.getX(), target.getY(), target.getZ()));
                         if (fromTarget < 36.0) continue;
                         double score = candidate.squaredDistanceTo(center);
                         if (score < bestDistance) {
@@ -250,12 +249,24 @@ public final class PearlPvpController {
             bot.getInventory().setSelectedSlot(previous);
             return false;
         }
-        bot.lookAt(EntityAnchor.EYES, destination);
+        face(bot, destination);
         var result = bot.interactionManager.interactItem(
             bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
         bot.getInventory().setSelectedSlot(previous);
         if (swapped) bot.getInventory().swapSlotWithHotbar(pearlSlot);
         return result.isAccepted();
+    }
+
+    private static void face(ServerPlayerEntity bot, Vec3d point) {
+        double dx = point.x - bot.getX();
+        double dy = point.y - bot.getEyeY();
+        double dz = point.z - bot.getZ();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float) (MathHelper.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float) (-MathHelper.atan2(dy, horizontal) * 180.0 / Math.PI);
+        bot.setYaw(yaw);
+        bot.setHeadYaw(yaw);
+        bot.setPitch(pitch);
     }
 
     private static int findFoodSlot(ServerPlayerEntity bot) {
