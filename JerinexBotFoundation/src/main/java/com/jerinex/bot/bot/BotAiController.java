@@ -452,6 +452,10 @@ public final class BotAiController {
                 state = newState(bot, target);
                 STATES.put(id, state);
             }
+            if (MoleModeController.isActive(bot)) {
+                if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
+                state.windChargeAttackPending = false;
+            }
 
             // A needed vertical healing launch takes priority over starting a fresh
             // mace combo. Existing wind-heal sequences also retain ownership until done.
