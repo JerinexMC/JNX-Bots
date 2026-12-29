@@ -94,7 +94,7 @@ public final class PearlPvpController {
             && tick >= brain.cooldownUntil && findSlot(bot, Items.ENDER_PEARL) >= 0) {
             Vec3d predicted = new Vec3d(target.getX(), target.getY(), target.getZ()).add(target.getVelocity().multiply(4.0))
                 .add(0.0, 1.0, 0.0);
-            if (throwPearl(bot, predicted, brain)) {
+            if (throwPearl(bot, predicted, brain, -4.0f)) {
                 brain.cooldownUntil = tick + PEARL_COOLDOWN_TICKS;
                 brain.previousSlot = -1;
                 scheduleCritJump(brain, distance, tick);
@@ -123,7 +123,7 @@ public final class PearlPvpController {
                     && brain.observedPearlVelocity.lengthSquared() > 0.001) {
                     Vec3d predictedLanding = brain.observedPearlPosition
                         .add(brain.observedPearlVelocity.multiply(8.0)).add(0.0, -2.0, 0.0);
-                    if (throwPearl(bot, predictedLanding, brain)) {
+                    if (throwPearl(bot, predictedLanding, brain, -4.0f)) {
                         brain.cooldownUntil = tick + PEARL_COOLDOWN_TICKS;
                         brain.previousSlot = -1;
                         scheduleCritJump(brain, Math.sqrt(bot.squaredDistanceTo(predictedLanding)), tick);
@@ -244,6 +244,10 @@ public final class PearlPvpController {
     }
 
     private static boolean throwPearl(ServerPlayerEntity bot, Vec3d destination, Brain brain) {
+        return throwPearl(bot, destination, brain, 0.0f);
+    }
+
+    private static boolean throwPearl(ServerPlayerEntity bot, Vec3d destination, Brain brain, float pitchOffset) {
         int pearlSlot = findSlot(bot, Items.ENDER_PEARL);
         if (pearlSlot < 0) return false;
         int previous = bot.getInventory().getSelectedSlot();
@@ -255,7 +259,7 @@ public final class PearlPvpController {
             bot.getInventory().setSelectedSlot(previous);
             return false;
         }
-        face(bot, destination);
+        face(bot, destination, pitchOffset);
         var result = bot.interactionManager.interactItem(
             bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
         bot.getInventory().setSelectedSlot(previous);
@@ -263,13 +267,13 @@ public final class PearlPvpController {
         return result.isAccepted();
     }
 
-    private static void face(ServerPlayerEntity bot, Vec3d point) {
+    private static void face(ServerPlayerEntity bot, Vec3d point, float pitchOffset) {
         double dx = point.x - bot.getX();
         double dy = point.y - bot.getEyeY();
         double dz = point.z - bot.getZ();
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float) (MathHelper.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
-        float pitch = (float) (-MathHelper.atan2(dy, horizontal) * 180.0 / Math.PI);
+        float pitch = (float) (-MathHelper.atan2(dy, horizontal) * 180.0 / Math.PI) + pitchOffset;
         bot.setYaw(yaw);
         bot.setHeadYaw(yaw);
         bot.setPitch(pitch);
