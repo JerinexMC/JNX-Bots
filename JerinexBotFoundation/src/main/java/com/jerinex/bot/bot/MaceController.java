@@ -89,6 +89,8 @@ public final class MaceController {
                         return true;
                     }
                     if (tick < combo.actionAt) return true;
+                    // Never spend the wind charge while airborne; wait until grounded.
+                    if (!bot.isOnGround()) return true;
                     faceDown(bot);
                     bot.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 8, 4, true, false, false));
                     // Jump and release the wind charge in this same tick, after the
@@ -101,61 +103,75 @@ public final class MaceController {
                     combo.startedAt = tick;
                     return true;
                 }
-                if (tick == combo.startedAt + 1 && hasAnyAxe(bot)) {
-                    equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                if (tick == combo.startedAt + 1) {
+                    equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
+                        Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
                     bot.removeStatusEffect(StatusEffects.JUMP_BOOST);
+                }
+                // Hold position during the wind-charge setup to maximize vertical launch height.
+                if (tick <= combo.startedAt + 2) {
+                    Vec3d velocity = bot.getVelocity();
+                    bot.setVelocity(0.0, velocity.y, 0.0);
+                    bot.setSprinting(false);
                 }
                 Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                 LivingEntity target = entity instanceof LivingEntity living && living.isAlive() ? living : null;
-                // Preserve the wind-charge launch for its first three ticks. Do not
-                // overwrite its vertical/horizontal impulse with forward steering yet.
                 if (target != null && combo.windChargeUsed && tick >= combo.startedAt + 3) {
                     face(bot, target);
                     moveForward(bot, target);
                 }
+                // Axe hit first while falling within 3 blocks; mace follows on separate ticks.
                 if (combo.windChargeUsed && target != null && tick >= combo.startedAt + 3
-                    && !bot.isOnGround() && bot.fallDistance > 0.0f
+                    && !bot.isOnGround() && bot.getVelocity().y < 0.0
                     && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
-                    if (isShielding(target)) {
-                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                    // Occasionally fake an eat during the fall, then cancel it and
+                    // use that brief item-use window to surprise-swap into a mace hit.
+                    int baitFoodSlot = findBaitFoodSlot(bot);
+                    if (baitFoodSlot >= 0 && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.20f) {
+                        equip(bot, bot.getInventory().getStack(baitFoodSlot).getItem(), server);
+                        bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
+                            bot.getMainHandStack(), Hand.MAIN_HAND);
+                        combo.phase = 8;
+                        combo.actionAt = tick + 1;
+                    } else {
+                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
+                            Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
                         heroAttack(bot, target, server);
                         combo.phase = 2;
                         combo.actionAt = tick + 1;
-                    } else {
-                        equip(bot, Items.MACE, server);
-                        combo.phase = 2;
-                        combo.actionAt = tick + 1;
                     }
+                } else if (bot.isOnGround() && tick > combo.startedAt + 2) {
+                    finish(bot, server);
                 }
-                if (bot.isOnGround() && tick > combo.startedAt + 2) finish(bot, server);
                 return true;
             }
             if (combo.phase == 2) {
                 if (tick >= combo.actionAt) {
                     Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
-                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target) && !isMaceCoolingDown(bot)) {
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && !isMaceCoolingDown(bot)) {
                         equip(bot, Items.MACE, server);
                         face(bot, target);
-                        moveForward(bot, target);
-                        // Start the configured cooldown on the attack attempt itself. Do not
-                        // depend solely on a later damage callback to lock the bot's next combo.
-                        heroAttack(bot, target, server);
-                        // Set the cooldown after issuing the attack so the event-level
-                        // guard does not cancel this very first swing.
-                        recordAttack(bot);
-                        // With cooldown disabled, sometimes chain mace -> axe -> mace.
-                        // The extra weapon changes are deliberate attack beats, not idle feints.
-                        if (BotConfig.get().maceCooldownSeconds == 0 && hasAnyAxe(bot)
-                            && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.35f) {
-                            combo.phase = 4;
-                            combo.actionAt = tick + 1;
-                        } else {
-                            combo.phase = 3;
-                        }
+                        combo.phase = 6;
+                        combo.actionAt = tick + 1;
                     } else {
                         combo.phase = 3;
                     }
+                }
+                return true;
+            }
+            if (combo.phase == 6) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
+                        && !isMaceCoolingDown(bot)) {
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        recordAttack(bot);
+                    }
+                    combo.phase = 3;
                 }
                 return true;
             }
@@ -191,6 +207,50 @@ public final class MaceController {
                 }
                 return true;
             }
+            if (combo.phase == 8) {
+                if (tick >= combo.actionAt) {
+                    bot.clearActiveItem();
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && !isMaceCoolingDown(bot)) {
+                        equip(bot, Items.MACE, server);
+                        face(bot, target);
+                        combo.phase = 9;
+                        combo.actionAt = tick + 1;
+                    } else {
+                        combo.phase = 3;
+                    }
+                }
+                return true;
+            }
+            if (combo.phase == 9) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
+                        && !isMaceCoolingDown(bot)) {
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        recordAttack(bot);
+                    }
+                    combo.phase = 3;
+                }
+                return true;
+            }
+            if (combo.phase == 7) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
+                        && !isMaceCoolingDown(bot)) {
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        recordAttack(bot);
+                    }
+                    finish(bot, server);
+                }
+                return true;
+            }
             if (combo.phase == 3) {
                 Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                 if (combo.windChargeUsed && entity instanceof LivingEntity target && target.isAlive()) {
@@ -212,15 +272,20 @@ public final class MaceController {
         // Opportunistic falling hit: if the bot is already dropping into melee range,
         // swap to mace for exactly one strike, then immediately restore its sword.
         // This does not require a wind charge, but never bypasses either cooldown.
-        if (has(bot, Items.MACE) && !isMaceCoolingDown(bot)
-            && !bot.isOnGround() && bot.fallDistance > 0.5f
-            && bot.squaredDistanceTo(target) <= 9.0
+        // Opportunistic mace from a genuine 6+ block fall: select within 3 blocks,
+        // wait one tick for the hotbar change, then attack once.
+        if (!isMaceCoolingDown(bot) && !bot.isOnGround() && bot.getVelocity().y < 0.0
+            && bot.fallDistance >= 6.0f && bot.squaredDistanceTo(target) <= 9.0
             && !isShielding(target)) {
             equip(bot, Items.MACE, server);
             face(bot, target);
-            heroAttack(bot, target, server);
-            recordAttack(bot);
-            equipBestSword(bot, server);
+            Combo fallingHit = new Combo();
+            fallingHit.phase = 7;
+            fallingHit.actionAt = tick + 1;
+            fallingHit.target = target.getUuid();
+            fallingHit.previousYaw = bot.getYaw();
+            fallingHit.previousPitch = bot.getPitch();
+            COMBOS.put(id, fallingHit);
             return true;
         }
 
@@ -314,6 +379,21 @@ public final class MaceController {
 
     private static boolean isShielding(LivingEntity target) {
         return target.isBlocking() || (target.isUsingItem() && target.getActiveItem().isOf(Items.SHIELD));
+    }
+
+    private static int findBaitFoodSlot(ServerPlayerEntity bot) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            var stack = bot.getInventory().getStack(i);
+            if (stack.isEmpty()) continue;
+            var item = stack.getItem();
+            if (item == Items.GOLDEN_APPLE || item == Items.ENCHANTED_GOLDEN_APPLE
+                || item == Items.COOKED_BEEF || item == Items.COOKED_PORKCHOP
+                || item == Items.COOKED_CHICKEN || item == Items.COOKED_MUTTON
+                || item == Items.BREAD || item == Items.GOLDEN_CARROT
+                || item == Items.BAKED_POTATO || item == Items.CARROT
+                || item == Items.APPLE) return i;
+        }
+        return -1;
     }
 
     private static boolean hasAnyAxe(ServerPlayerEntity bot) {

@@ -1052,9 +1052,7 @@ public final class CobwebController {
         }
         if (--brain.pressurePlateReactionTicks > 0) return false;
 
-        // Briefly place water beside the double web, then let the normal four-second
-        // source cleanup return the bucket if nobody takes it.
-        if (brain.waterPos == null) placeWaterBesideTargetWeb(bot, feet, tick, brain);
+        // No water placement against an opponent already trapped in head-and-feet webs.
         int slot = -1;
         String itemId = null;
         for (int i = 0; i < Math.min(36, inventory.size()); i++) {
