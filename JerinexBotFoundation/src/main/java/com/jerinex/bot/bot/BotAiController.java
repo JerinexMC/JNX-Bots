@@ -1183,7 +1183,10 @@ public final class BotAiController {
         var inventory = bot.getInventory();
         // Only scan the 36 main-inventory slots. Armor and offhand are equipment,
         // not source slots; excluding them prevents accidental equipment-slot swaps.
+        int selectedHotbarSlot = inventory.getSelectedSlot();
         for (int slot = 0; slot < 36; slot++) {
+            // Never pull the active main-hand stack into the offhand.
+            if (slot == selectedHotbarSlot) continue;
             ItemStack candidate = inventory.getStack(slot);
             if (candidate.isEmpty() || !Registries.ITEM.getId(candidate.getItem()).getPath().equals(wanted)) continue;
             ItemStack previousOffhand = bot.getOffHandStack().copy();
@@ -2793,9 +2796,11 @@ public final class BotAiController {
         if (team == null) return null;
         double maxDistance = BotConfig.forBot(bot.getName().getString()).maxTargetDistance;
         double maxDistanceSquared = maxDistance * maxDistance;
+        // Include the real player as a team member. Excluding non-bot players
+        // made the player's side appear one member smaller and broke NvN target
+        // distribution for small teams such as 2v2.
         java.util.List<ServerPlayerEntity> allies = bot.getEntityWorld().getPlayers().stream()
-            .filter(player -> player.isAlive() && player.getScoreboardTeam() == team
-                && BotManager.get(player.getName().getString()) != null)
+            .filter(player -> player.isAlive() && player.getScoreboardTeam() == team)
             .sorted(java.util.Comparator.comparing(player -> player.getUuid().toString()))
             .toList();
         if (allies.size() < 2) return null;
