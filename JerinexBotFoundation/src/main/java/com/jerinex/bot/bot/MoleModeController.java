@@ -1,0 +1,274 @@
+package com.jerinex.bot.bot;
+
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Underground PvP behavior. All opponent-directed block interactions are gated by
+ * close range and real entity line-of-sight; the controller never places through terrain.
+ */
+public final class MoleModeController {
+    private static final Map<UUID, State> STATES = new HashMap<>();
+
+    private static final class State {
+        long nextAirCheck;
+        long nextTrapCheck;
+        long nextDownCheck;
+        long nextPressureCheck;
+        long pendingLookTick = -1;
+        String pendingLook;
+        BlockPos miningPos;
+        boolean active;
+    }
+
+    private MoleModeController() {}
+
+    public static boolean tick(ServerPlayerEntity bot, LivingEntity target, long tick) {
+        if (bot == null || !bot.isAlive() || target == null || !target.isAlive()) {
+            reset(bot);
+            return false;
+        }
+        State state = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
+        state.active = isMoleEnvironment(bot);
+        if (!state.active) {
+            stopMining(bot, state);
+            return false;
+        }
+
+        // Execute directional displacement one tick after the hit, then return control
+        // to the normal combat aim on the following AI tick.
+        if (state.pendingLook != null && tick >= state.pendingLookTick) {
+            runPlayerCommand(bot, "look " + state.pendingLook);
+            state.pendingLook = null;
+            state.pendingLookTick = -1;
+        }
+
+        if (tick >= state.nextDownCheck) {
+            state.nextDownCheck = tick + 40;
+            boolean close = bot.squaredDistanceTo(target) <= 9.0;
+            boolean targetBelow = target.getBlockPos().getY() < bot.getBlockPos().getY();
+            if (close && targetBelow) {
+                BlockPos down = bot.getBlockPos().down();
+                if (isDiggable(world(bot), down)) {
+                    state.miningPos = down;
+                    aimAt(bot, down);
+                    runPlayerCommand(bot, "attack continuous");
+                    return true;
+                }
+            } else {
+                stopMining(bot, state);
+            }
+        }
+
+        boolean canInteractWithTarget = bot.squaredDistanceTo(target) <= 9.0 && bot.canSee(target);
+        if (canInteractWithTarget && tick >= state.nextAirCheck) {
+            state.nextAirCheck = tick + 20;
+            World world = bot.getEntityWorld();
+            BlockPos feet = target.getBlockPos();
+            BlockPos head = BlockPos.ofFloored(target.getEyePos());
+            if (world.getBlockState(head).isAir()) {
+                world.setBlockState(head, Blocks.LEVER.getDefaultState(), 3);
+            }
+            if (world.getBlockState(feet).isAir()) {
+                world.setBlockState(feet, Blocks.STONE_BUTTON.getDefaultState(), 3);
+            }
+        }
+
+        if (canInteractWithTarget && tick >= state.nextTrapCheck) {
+            state.nextTrapCheck = tick + 100 + Math.floorMod(target.getUuid().hashCode() + (int)tick, 101);
+            BlockPos head = BlockPos.ofFloored(target.getEyePos());
+            if (isLeverOrButton(world(bot).getBlockState(head))) {
+                selectHotbarItem(bot, Items.WATER_BUCKET);
+                world(bot).setBlockState(head, Blocks.WATER.getDefaultState(), 3);
+                world(bot).playSound(null, head, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                // The water-to-web swap is intentionally immediate.
+                selectHotbarItem(bot, Items.COBWEB);
+                world(bot).setBlockState(head, Blocks.COBWEB.getDefaultState(), 3);
+                world(bot).playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                BlockPos below = head.down();
+                if (isDiggable(world(bot), below)) {
+                    aimAt(bot, below);
+                    runPlayerCommand(bot, "attack continuous");
+                    state.miningPos = below;
+                    return true;
+                }
+            }
+        }
+
+        if (tick >= state.nextPressureCheck) {
+            state.nextPressureCheck = tick + 300;
+            BlockPos head = BlockPos.ofFloored(bot.getEyePos());
+            BlockPos feet = bot.getBlockPos();
+            if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)
+                && isPressurePlate(world(bot).getBlockState(feet))) {
+                aimAt(bot, head);
+                runPlayerCommand(bot, "attack continuous");
+                state.miningPos = head;
+                return true;
+            }
+        }
+
+        // Mole-mode healing is ordinary eating; no wind-charge heal is started here.
+        return false;
+    }
+
+    public static boolean isActive(ServerPlayerEntity bot) {
+        State state = bot == null ? null : STATES.get(bot.getUuid());
+        return state != null && state.active;
+    }
+
+    /** Called only after BotAiController confirms that the target actually lost health. */
+    public static void onSuccessfulHit(ServerPlayerEntity bot, LivingEntity target, long tick) {
+        if (bot == null || target == null) return;
+        State state = STATES.get(bot.getUuid());
+        if (state == null || !state.active) return;
+
+        String direction = null;
+        BlockPos center = target.getBlockPos();
+        double yaw = Math.toRadians(target.getYaw());
+        Vec3d forward = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
+        Vec3d right = new Vec3d(Math.cos(yaw), 0.0, Math.sin(yaw));
+        double best = -Double.MAX_VALUE;
+        for (BlockPos pos : new BlockPos[] {
+            center.north(), center.south(), center.east(), center.west(),
+            center.up().north(), center.up().south(), center.up().east(), center.up().west()
+        }) {
+            if (!isLeverOrButton(world(bot).getBlockState(pos))) continue;
+            Vec3d offset = Vec3d.ofCenter(pos).subtract(target.getPos());
+            double side = offset.dotProduct(right);
+            double front = offset.dotProduct(forward);
+            double score = Math.abs(side) > 0.35 ? Math.abs(side) + 0.25 : -front;
+            if (score > best) {
+                best = score;
+                direction = Math.abs(side) > 0.35 ? (side < 0 ? "left" : "right") : "back";
+            }
+        }
+
+        if (direction == null && target.getBlockPos().getY() > bot.getBlockPos().getY()
+            && world(bot).getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)) {
+            direction = "back";
+        }
+        if (direction != null) {
+            state.pendingLook = direction;
+            state.pendingLookTick = tick + 1;
+        }
+    }
+
+    public static void reset(ServerPlayerEntity bot) {
+        if (bot == null) return;
+        State state = STATES.remove(bot.getUuid());
+        if (state != null) stopMining(bot, state);
+    }
+
+    private static boolean isMoleEnvironment(ServerPlayerEntity bot) {
+        World world = bot.getEntityWorld();
+        BlockPos origin = bot.getBlockPos();
+        boolean underground = false;
+        boolean nearbyWallOrGround = false;
+        for (int x = -2; x <= 2; x++) {
+            for (int y = -2; y <= 6; y++) {
+                for (int z = -2; z <= 2; z++) {
+                    BlockPos pos = origin.add(x, y, z);
+                    BlockState block = world.getBlockState(pos);
+                    if (block.isAir() || block.getCollisionShape(world, pos).isEmpty()) continue;
+                    String id = Registries.BLOCK.getId(block.getBlock()).getPath();
+                    boolean undergroundBlock = id.contains("ore") || id.contains("deepslate")
+                        || id.contains("andesite") || id.contains("diorite") || id.contains("granite")
+                        || id.contains("tuff") || id.contains("calcite") || id.contains("dripstone")
+                        || id.contains("netherrack") || id.contains("blackstone") || id.contains("basalt")
+                        || id.contains("stone") || id.contains("gravel") || id.contains("dirt")
+                        || id.contains("clay") || id.contains("terracotta");
+                    if (undergroundBlock) underground = true;
+                    if (Math.abs(x) <= 2 && Math.abs(z) <= 2 && y <= 2) nearbyWallOrGround = true;
+                }
+            }
+        }
+        boolean roofClose = false;
+        for (int y = 1; y <= 6; y++) {
+            BlockPos pos = origin.up(y);
+            if (!world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) {
+                roofClose = true;
+                break;
+            }
+        }
+        return underground && nearbyWallOrGround && roofClose;
+    }
+
+    private static boolean isDiggable(World world, BlockPos pos) {
+        BlockState state = world.getBlockState(pos);
+        if (state.isAir() || state.getHardness(world, pos) < 0) return false;
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath();
+        return !state.isOf(Blocks.OBSIDIAN) && !state.isOf(Blocks.CRYING_OBSIDIAN)
+            && !state.isOf(Blocks.NETHER_WART_BLOCK) && !state.isOf(Blocks.WARPED_WART_BLOCK)
+            && !id.endsWith("_wool");
+    }
+
+    private static boolean isLeverOrButton(BlockState state) {
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath();
+        return id.endsWith("lever") || id.endsWith("_button");
+    }
+
+    private static boolean isPressurePlate(BlockState state) {
+        return Registries.BLOCK.getId(state.getBlock()).getPath().endsWith("_pressure_plate");
+    }
+
+    private static void selectHotbarItem(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        for (int slot = 0; slot < 9; slot++) {
+            if (bot.getInventory().getStack(slot).isOf(item)) {
+                bot.getInventory().setSelectedSlot(slot);
+                return;
+            }
+        }
+    }
+
+    private static void stopMining(ServerPlayerEntity bot, State state) {
+        if (state.miningPos != null) {
+            runPlayerCommand(bot, "stop");
+            state.miningPos = null;
+        }
+    }
+
+    private static void aimAt(ServerPlayerEntity bot, BlockPos pos) {
+        Vec3d from = bot.getEyePos();
+        Vec3d to = Vec3d.ofCenter(pos);
+        double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        bot.setYaw(MathHelper.wrapDegrees(yaw));
+        bot.setHeadYaw(bot.getYaw());
+        bot.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+    }
+
+    private static World world(ServerPlayerEntity bot) {
+        return bot.getEntityWorld();
+    }
+
+    private static void runPlayerCommand(ServerPlayerEntity bot, String action) {
+        ServerWorld world = (ServerWorld) bot.getEntityWorld();
+        try {
+            world.getServer().getCommandManager().getDispatcher().execute(
+                "player " + bot.getName().getString() + " " + action,
+                world.getServer().getCommandSource()
+            );
+        } catch (CommandSyntaxException exception) {
+            // Carpet's fake-player command is optional at runtime; normal combat remains available.
+        }
+    }
+}
