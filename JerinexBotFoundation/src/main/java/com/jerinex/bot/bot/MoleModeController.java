@@ -41,6 +41,8 @@ public final class MoleModeController {
         BlockPos delayedMinePos;
         long delayedMineTick = -1;
         BlockPos pendingRescueLeverPos;
+        BlockPos pendingMoleWebPos;
+        long postTrapPlaceTick = -1;
         long nextHealTick;
         boolean active;
     }
@@ -80,10 +82,32 @@ public final class MoleModeController {
             }
         }
 
+        // Protected mole blocks are broken only for the requested web-and-drop sequence.
+        if (state.pendingMoleWebPos != null && world(bot).getBlockState(state.pendingMoleWebPos).isAir()) {
+            BlockPos opened = state.pendingMoleWebPos;
+            state.pendingMoleWebPos = null;
+            runPlayerCommand(bot, "stop");
+            state.miningPos = null;
+            world(bot).setBlockState(opened, Blocks.COBWEB.getDefaultState(), 3);
+            world(bot).playSound(null, opened, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+            if (target.getBlockPos().getY() == bot.getBlockPos().getY() && isDiggable(world(bot), opened.down())) {
+                state.miningPos = opened.down().toImmutable();
+                aimAt(bot, state.miningPos);
+                runPlayerCommand(bot, "attack continuous");
+                return true;
+            }
+        }
         if (state.delayedMinePos != null && tick >= state.delayedMineTick) {
             BlockPos mine = state.delayedMinePos;
             state.delayedMinePos = null;
             state.delayedMineTick = -1;
+            if (isProtectedMoleBlock(world(bot).getBlockState(mine))) {
+                state.pendingMoleWebPos = mine.toImmutable();
+                state.miningPos = mine.toImmutable();
+                aimAt(bot, mine);
+                runPlayerCommand(bot, "attack continuous");
+                return true;
+            }
             if (isDiggable(world(bot), mine)) {
                 state.miningPos = mine;
                 aimAt(bot, mine);
@@ -154,7 +178,13 @@ public final class MoleModeController {
                 // Give the web three ticks to register before starting the downward break.
                 state.delayedMinePos = target.getBlockPos().down().toImmutable();
                 state.delayedMineTick = tick + 3;
+                state.postTrapPlaceTick = tick + 4;
             }
+        }
+
+        if (state.postTrapPlaceTick >= 0 && tick >= state.postTrapPlaceTick) {
+            state.postTrapPlaceTick = -1;
+            placePostTrapStructure(bot);
         }
 
         if (tick >= state.nextPressureCheck) {
@@ -245,6 +275,50 @@ public final class MoleModeController {
         if (state != null) stopMining(bot, state);
     }
 
+    /**
+     * Adds the three-block head-side pillar, then uses the bot's carried lever
+     * with the same Carpet player commands requested for feet/head placements.
+     */
+    private static void placePostTrapStructure(ServerPlayerEntity bot) {
+        World world = world(bot);
+        BlockPos feet = bot.getBlockPos();
+        // Keep the pillar above the bot's head clear of its own collision box.
+        for (int y = 2; y <= 4; y++) {
+            BlockPos above = feet.up(y);
+            if (world.getBlockState(above).isAir()) world.setBlockState(above, Blocks.STONE.getDefaultState(), 3);
+        }
+        int leverSlot = -1;
+        for (int slot = 0; slot < 9; slot++) {
+            if (bot.getInventory().getStack(slot).isOf(Items.LEVER)) {
+                leverSlot = slot + 1;
+                break;
+            }
+        }
+        if (leverSlot < 0) return;
+        runPlayerCommand(bot, "hotbar " + leverSlot);
+        // If there is a side wall, put the head-side lever there; otherwise use
+        // the requested down-facing double-use sequence for feet + head positions.
+        BlockPos leftWall = sideFromYaw(bot, true);
+        BlockPos rightWall = sideFromYaw(bot, false);
+        boolean hasLeftWall = !world.getBlockState(leftWall).getCollisionShape(world, leftWall).isEmpty();
+        boolean hasRightWall = !world.getBlockState(rightWall).getCollisionShape(world, rightWall).isEmpty();
+        if (hasLeftWall || hasRightWall) {
+            runPlayerCommand(bot, hasLeftWall ? "look left" : "look right");
+            runPlayerCommand(bot, "use");
+        } else {
+            runPlayerCommand(bot, "look down");
+            runPlayerCommand(bot, "use");
+            runPlayerCommand(bot, "use");
+        }
+    }
+
+    private static BlockPos sideFromYaw(ServerPlayerEntity bot, boolean left) {
+        double yaw = Math.toRadians(bot.getYaw() + (left ? -90.0 : 90.0));
+        int x = (int)Math.round(-Math.sin(yaw));
+        int z = (int)Math.round(Math.cos(yaw));
+        return bot.getBlockPos().add(x, 0, z);
+    }
+
     private static boolean isEntityWebbed(LivingEntity entity) {
         BlockPos feet = entity.getBlockPos();
         World world = entity.getEntityWorld();
@@ -313,7 +387,8 @@ public final class MoleModeController {
 
     private static boolean canUseWaterSetblock(ServerPlayerEntity bot) {
         BlockPos head = BlockPos.ofFloored(bot.getEyePos());
-        if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)) return false;
+        if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)
+            || world(bot).getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)) return false;
         HitResult hit = bot.raycast(4.0, 1.0f, false);
         if (hit.getType() == HitResult.Type.BLOCK && hit instanceof BlockHitResult blockHit
             && isLeverOrButton(world(bot).getBlockState(blockHit.getBlockPos()))) return false;

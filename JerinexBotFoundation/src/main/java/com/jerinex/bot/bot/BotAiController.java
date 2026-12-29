@@ -8,6 +8,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.PotionContentsComponent;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
@@ -3412,9 +3413,11 @@ public final class BotAiController {
     private static boolean isCobwebBlockingAttack(ServerPlayerEntity bot, LivingEntity target, double distance) {
         if (distance <= 0.0) return false;
         HitResult hit = bot.raycast(distance + 0.15, 1.0f, false);
-        return hit.getType() == HitResult.Type.BLOCK
-            && hit instanceof BlockHitResult blockHit
-            && bot.getEntityWorld().getBlockState(blockHit.getBlockPos()).isOf(Blocks.COBWEB);
+        if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult blockHit)) return false;
+        BlockState blocking = bot.getEntityWorld().getBlockState(blockHit.getBlockPos());
+        String blockId = Registries.BLOCK.getId(blocking.getBlock()).getPath();
+        return blocking.isOf(Blocks.COBWEB) || blockId.endsWith("lever")
+            || blockId.endsWith("_button");
     }
 
     private static boolean isFacingTarget(ServerPlayerEntity bot, LivingEntity target, float tolerance) {
