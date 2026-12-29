@@ -49,6 +49,7 @@ public final class BotAiController {
     private static final Map<UUID, Long> BOOST_RECALC_TICKS = new HashMap<>();
     private static final Map<String, Long> ATTACKER_SCAN_TICKS = new HashMap<>();
     private static final Map<String, UUID> TEMP_DEFENSE_TARGETS = new HashMap<>();
+    private static final Map<String, Long> DEFENSE_IGNORE_UNTIL = new HashMap<>();
     private static final Map<String, Long> TEAMMATE_RESCUE_SCAN_TICKS = new HashMap<>();
     private static final Map<String, UUID> TEAMMATE_RESCUE_CACHE = new HashMap<>();
     private static final Map<String, DurabilityComparison> DURABILITY_COMPARISONS = new HashMap<>();
@@ -848,7 +849,7 @@ public final class BotAiController {
                         state.shieldPressureHits++;
                     }
                     float targetHealthBeforeAttack = target.getHealth();
-                    boolean underwaterMiss = bot.isTouchingWater() && bot.isSwimming()
+                    boolean underwaterMiss = bot.isTouchingWater()
                         && target.isTouchingWater() && target.isSwimming()
                         && RANDOM.nextFloat() < 0.30f;
                     if (!underwaterMiss) bot.attack(target);
@@ -2227,6 +2228,7 @@ public final class BotAiController {
 
         if (state.windHealPhase == 2) {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
+            if (state.windHealThenEat && !bot.isTouchingWater()) moveForwardLookingBack(bot, target);
             if (--state.windHealTicks > 0) return true;
             bot.setPitch(state.windHealPreviousPitch);
             if (!state.windHealThenEat) {
@@ -2599,8 +2601,11 @@ public final class BotAiController {
         if (bot.isUsingItem() && !active.isEmpty() && isFoodItem(Registries.ITEM.getId(active.getItem()).getPath())) {
             if (!state.autoEating) {
                 state.autoEating = true;
-                state.autoEatUsesRemaining = crowded ? 2 + RANDOM.nextInt(2) : 1;
+                state.autoEatUsesRemaining = bot.isTouchingWater()
+                    ? (bot.getHealth() <= 6.0f ? 3 : bot.getHealth() <= 12.0f ? 2 : 1)
+                    : (crowded ? 2 + RANDOM.nextInt(2) : 1);
             }
+            if (bot.isTouchingWater()) moveUnderwaterForwardDown(bot);
             state.autoEatWasUsing = true;
             if (state.armorDisadvantageMode) {
                 state.armorEatHitBaseline = state.hitsTaken.size();
@@ -2637,7 +2642,9 @@ public final class BotAiController {
 
         if (!needsToEat || bot.isUsingItem()) return;
         state.autoEating = true;
-        state.autoEatUsesRemaining = crowded ? 2 + RANDOM.nextInt(2) : 1;
+        state.autoEatUsesRemaining = bot.isTouchingWater()
+            ? (bot.getHealth() <= 6.0f ? 3 : bot.getHealth() <= 12.0f ? 2 : 1)
+            : (crowded ? 2 + RANDOM.nextInt(2) : 1);
         if (startAutoEatUse(bot, state)) {
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
         } else {
@@ -3142,12 +3149,15 @@ public final class BotAiController {
                 double distance = Math.sqrt(bot.squaredDistanceTo(active));
                 if (distance > 3.5) return active;
                 TEMP_DEFENSE_TARGETS.remove(id);
-                RECENT_ATTACKERS.getOrDefault(id, Map.of()).remove(activeId);
+                Map<UUID, Long> recent = RECENT_ATTACKERS.get(id);
+                if (recent != null) recent.remove(activeId);
+                DEFENSE_IGNORE_UNTIL.put(id, serverTick + 20);
                 return assigned;
             }
             TEMP_DEFENSE_TARGETS.remove(id);
         }
         Map<UUID, Long> attackers = RECENT_ATTACKERS.getOrDefault(id, Map.of());
+        if (serverTick < DEFENSE_IGNORE_UNTIL.getOrDefault(id, 0L)) return assigned;
         PlayerEntity attacker = attackers.entrySet().stream()
             .filter(entry -> serverTick - entry.getValue() <= 10)
             .map(entry -> bot.getEntityWorld().getEntity(entry.getKey()))
