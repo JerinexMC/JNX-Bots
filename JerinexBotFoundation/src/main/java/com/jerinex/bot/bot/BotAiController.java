@@ -388,6 +388,7 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
+            if (MoleModeController.tick(bot, target, serverTick)) continue;
             if (PearlPvpController.tick(bot, target, serverTick)) continue;
             // Mace threat checks are handled before other action owners.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
@@ -459,12 +460,14 @@ public final class BotAiController {
             if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) {
                 if (MaceController.tick(bot, target, serverTick, server)) continue;
             }
-            if (state.windHealPhase > 0
-                || shouldEatBeforeWindcharge(bot, target, state, preMaceDistance)) {
-                if (tickWindchargeHeal(bot, target, state)) continue;
+            if (!MoleModeController.isActive(bot)) {
+                if (state.windHealPhase > 0
+                    || shouldEatBeforeWindcharge(bot, target, state, preMaceDistance)) {
+                    if (tickWindchargeHeal(bot, target, state)) continue;
+                }
             }
             if (MaceController.tick(bot, target, serverTick, server)) continue;
-            if (tickWindchargeHeal(bot, target, state)) continue;
+            if (!MoleModeController.isActive(bot) && tickWindchargeHeal(bot, target, state)) continue;
             updateCombatSignals(bot, target, state);
             boolean targetEatingGoldenApple = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && (Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("golden_apple")
@@ -1442,6 +1445,7 @@ public final class BotAiController {
 
         if (targetHealth < state.targetHealth - 0.01f) {
             CobwebController.recordSuccessfulHit(bot, target);
+            MoleModeController.onSuccessfulHit(bot, target, serverTick);
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
@@ -3435,6 +3439,7 @@ public final class BotAiController {
             }
         }
         CobwebController.cancelDefensiveMining(bot);
+        MoleModeController.reset(bot);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
