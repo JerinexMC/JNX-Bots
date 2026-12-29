@@ -702,13 +702,13 @@ public final class BotAiController {
                         && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
-            if (crowdedOpponents && foodPriority && !state.autoEating
+            if (crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             if (!MaceController.isComboActive(bot) && !bot.getMainHandStack().isOf(Items.MACE)
                 && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
-            if (!state.autoEating && (!crowdedOpponents || !foodPriority)
+            if (!state.autoEating && !isStandingOnPressurePlate(target) && (!crowdedOpponents || !foodPriority)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
