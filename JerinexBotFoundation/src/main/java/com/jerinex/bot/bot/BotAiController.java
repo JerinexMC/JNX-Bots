@@ -60,6 +60,8 @@ public final class BotAiController {
 
     private BotAiController() {}
 
+    public static long currentTick() { return serverTick; }
+
     private record BoostAssignment(UUID boostedBot, UUID opponent) {}
 
     private record DurabilityComparison(UUID targetId, long checkedTick, int botRemaining, int targetRemaining) {
