@@ -15,7 +15,9 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.entity.projectile.WindChargeEntity;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /** Detects the short vertical window in which a wind-charge launch can become a mace slam. */
@@ -26,6 +28,8 @@ public final class MaceThreatController {
     // Per-defender cooldown prevents repeated launches from restarting the same reaction.
     private static final Map<UUID, Long> LAST_DEFENSE_TRIGGER = new HashMap<>();
     private static final Map<UUID, UUID> ACTIVE_THREATS = new HashMap<>();
+    // Surprise drops do not have a wind-charge timestamp; remember their threat type while defending.
+    private static final Set<UUID> SURPRISE_THREATS = new HashSet<>();
     private static final Map<UUID, Integer> DEFENSE_MODES = new HashMap<>();
     private static final Map<UUID, Integer> CHARGE_SOURCE_SLOTS = new HashMap<>();
     private static final Map<UUID, Integer> PREVIOUS_HOTBAR_SLOTS = new HashMap<>();
@@ -69,6 +73,7 @@ public final class MaceThreatController {
 
         if (opponent == null) {
             ACTIVE_THREATS.remove(botId);
+            SURPRISE_THREATS.remove(botId);
             long now = System.currentTimeMillis();
             long lastDefense = LAST_DEFENSE_TRIGGER.getOrDefault(botId, 0L);
             if (now - lastDefense < DEFENSE_COOLDOWN_MS) return false;
@@ -78,16 +83,13 @@ public final class MaceThreatController {
                 .filter(player -> !bot.isTeammate(player))
                 .filter(player -> horizontalDistanceSquared(bot, player) <= 36.0)
                 .filter(player -> !MaceController.isOnCooldown(player.getUuid()))
-                .filter(player -> System.currentTimeMillis() - LAST_WIND_CHARGE.getOrDefault(player.getUuid(), 0L)
-                    <= WIND_CHARGE_MEMORY_MS)
-                // A launched charge plus the opponent being airborne is the threat signal.
-                // Do not require a mace in hand: the opponent may swap to it mid-flight.
-                .filter(player -> !player.isOnGround())
+                .filter(player -> isRecentWindChargeThreat(player) || isSurpriseMaceDropThreat(bot, player))
                 .min(java.util.Comparator.comparingDouble(player -> horizontalDistanceSquared(bot, player)))
                 .orElse(null);
             if (opponent == null) return false;
             opponentId = opponent.getUuid();
             ACTIVE_THREATS.put(botId, opponentId);
+            if (!isRecentWindChargeThreat(opponent)) SURPRISE_THREATS.add(botId);
             LAST_DEFENSE_TRIGGER.put(botId, now);
             int mode;
             if (bot.getHealth() >= 12.0f) {
@@ -106,8 +108,11 @@ public final class MaceThreatController {
 
         // Keep defending until the opponent lands, the launch window expires, or the mace is cooling down.
         long launchedAt = LAST_WIND_CHARGE.getOrDefault(opponentId, 0L);
-        if (opponent.isOnGround() || System.currentTimeMillis() - launchedAt > WIND_CHARGE_MEMORY_MS
-            || MaceController.isOnCooldown(opponentId)
+        boolean surpriseThreat = SURPRISE_THREATS.contains(botId);
+        boolean threatExpired = surpriseThreat
+            ? opponent.isOnGround()
+            : System.currentTimeMillis() - launchedAt > WIND_CHARGE_MEMORY_MS;
+        if (opponent.isOnGround() || threatExpired || MaceController.isOnCooldown(opponentId)
             || horizontalDistanceSquared(bot, opponent) > 36.0) {
             finishThreat(bot);
             return false;
@@ -173,6 +178,39 @@ public final class MaceThreatController {
         return true;
     }
 
+    private static boolean isRecentWindChargeThreat(PlayerEntity player) {
+        return !player.isOnGround()
+            && System.currentTimeMillis() - LAST_WIND_CHARGE.getOrDefault(player.getUuid(), 0L)
+                <= WIND_CHARGE_MEMORY_MS;
+    }
+
+    /**
+     * Detects a visible, falling mace user who is already close enough for a surprise drop.
+     * The height check is measured from the first collidable block directly beneath the attacker.
+     */
+    private static boolean isSurpriseMaceDropThreat(ServerPlayerEntity bot, PlayerEntity attacker) {
+        if (attacker.isOnGround() || !hasMace(attacker)) return false;
+        if (attacker.getVelocity().y >= -0.05) return false;
+        if (bot.squaredDistanceTo(attacker) > 16.0) return false;
+        if (!bot.canSee(attacker)) return false;
+        return heightAboveGround(attacker) >= 5.0;
+    }
+
+    private static double heightAboveGround(PlayerEntity player) {
+        var world = player.getEntityWorld();
+        int x = MathHelper.floor(player.getX());
+        int z = MathHelper.floor(player.getZ());
+        int startY = MathHelper.floor(player.getY()) - 1;
+        for (int y = startY; y >= world.getBottomY(); y--) {
+            var pos = new net.minecraft.util.math.BlockPos(x, y, z);
+            var state = world.getBlockState(pos);
+            if (!state.getCollisionShape(world, pos).isEmpty()) {
+                return player.getY() - (y + state.getCollisionShape(world, pos).getMax(net.minecraft.util.math.Direction.Axis.Y));
+            }
+        }
+        return 0.0;
+    }
+
     private static double horizontalDistanceSquared(Entity first, Entity second) {
         double dx = first.getX() - second.getX();
         double dz = first.getZ() - second.getZ();
@@ -211,6 +249,7 @@ public final class MaceThreatController {
 
     private static void finishThreat(ServerPlayerEntity bot) {
         ACTIVE_THREATS.remove(bot.getUuid());
+        SURPRISE_THREATS.remove(bot.getUuid());
         DEFENSE_MODES.remove(bot.getUuid());
         Integer chargeSource = CHARGE_SOURCE_SLOTS.remove(bot.getUuid());
         Integer previousSlot = PREVIOUS_HOTBAR_SLOTS.remove(bot.getUuid());
