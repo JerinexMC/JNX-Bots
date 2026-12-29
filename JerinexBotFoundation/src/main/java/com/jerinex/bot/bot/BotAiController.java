@@ -369,9 +369,8 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
-            // Detect mace launches before Mole, incoming-windcharge dodges, or other action owners.
+            // Mace threat checks are handled before other action owners.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
-            if (MoleController.tick(bot, target, serverTick)) continue;
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
             State priorState = STATES.get(id);
             boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
