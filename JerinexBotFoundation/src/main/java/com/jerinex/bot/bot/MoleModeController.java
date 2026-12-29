@@ -58,6 +58,8 @@ public final class MoleModeController {
         if (state.nextTrapCheck == 0) state.nextTrapCheck = tick + 100 + Math.floorMod(tick + bot.getUuid().hashCode(), 101);
         if (state.nextPressureCheck == 0) state.nextPressureCheck = tick + 300;
         state.active = isMoleEnvironment(bot);
+        // Mole Mode keeps the fake player crouched throughout its combat and trap behavior.
+        if (state.active) bot.setSneaking(true);
         // Directional knockback applies to confirmed hits even outside Mole Mode.
         if (state.pendingLook != null && tick >= state.pendingLookTick) {
             runPlayerCommand(bot, "look " + state.pendingLook);
@@ -282,11 +284,28 @@ public final class MoleModeController {
     private static void placePostTrapStructure(ServerPlayerEntity bot) {
         World world = world(bot);
         BlockPos feet = bot.getBlockPos();
-        // Keep the pillar above the bot's head clear of its own collision box.
-        for (int y = 2; y <= 4; y++) {
-            BlockPos above = feet.up(y);
-            if (world.getBlockState(above).isAir()) world.setBlockState(above, Blocks.STONE.getDefaultState(), 3);
+
+        // Face upward and select a full-block hotbar item before placing the pillar.
+        int blockSlot = -1;
+        BlockState pillarState = null;
+        for (int slot = 0; slot < 9; slot++) {
+            var stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || !(stack.getItem() instanceof net.minecraft.item.BlockItem blockItem)) continue;
+            BlockState candidate = blockItem.getBlock().getDefaultState();
+            if (candidate.getCollisionShape(world, feet.up(2)).isEmpty()) continue;
+            blockSlot = slot + 1;
+            pillarState = candidate;
+            break;
         }
+        if (blockSlot >= 0 && pillarState != null) {
+            runPlayerCommand(bot, "look up");
+            runPlayerCommand(bot, "hotbar " + blockSlot);
+            for (int y = 2; y <= 4; y++) {
+                BlockPos above = feet.up(y);
+                if (world.getBlockState(above).isAir()) world.setBlockState(above, pillarState, 3);
+            }
+        }
+
         int leverSlot = -1;
         for (int slot = 0; slot < 9; slot++) {
             if (bot.getInventory().getStack(slot).isOf(Items.LEVER)) {
@@ -295,21 +314,23 @@ public final class MoleModeController {
             }
         }
         if (leverSlot < 0) return;
-        runPlayerCommand(bot, "hotbar " + leverSlot);
-        // If there is a side wall, put the head-side lever there; otherwise use
-        // the requested down-facing double-use sequence for feet + head positions.
         BlockPos leftWall = sideFromYaw(bot, true);
         BlockPos rightWall = sideFromYaw(bot, false);
         boolean hasLeftWall = !world.getBlockState(leftWall).getCollisionShape(world, leftWall).isEmpty();
         boolean hasRightWall = !world.getBlockState(rightWall).getCollisionShape(world, rightWall).isEmpty();
+
+        // Carpet command order: aim first, select the lever, then use.
         if (hasLeftWall || hasRightWall) {
             runPlayerCommand(bot, hasLeftWall ? "look left" : "look right");
+            runPlayerCommand(bot, "hotbar " + leverSlot);
             runPlayerCommand(bot, "use");
         } else {
             runPlayerCommand(bot, "look down");
+            runPlayerCommand(bot, "hotbar " + leverSlot);
             runPlayerCommand(bot, "use");
             runPlayerCommand(bot, "use");
         }
+        bot.setSneaking(true);
     }
 
     private static BlockPos sideFromYaw(ServerPlayerEntity bot, boolean left) {
