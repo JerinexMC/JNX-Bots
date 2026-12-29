@@ -101,7 +101,7 @@ public final class PearlPvpController {
 
         // Detect a target's escape pearl while it is still close enough to intercept.
         if (target.getHealth() <= 10.0f && bot.getHealth() >= target.getHealth() + 4.0f
-            && distance <= 5.0 && tick >= brain.cooldownUntil) {
+            && (distance <= 5.0 || brain.observedPearl != null) && tick >= brain.cooldownUntil) {
             Entity observed = brain.observedPearl == null ? null : bot.getEntityWorld().getEntity(brain.observedPearl);
             EnderPearlEntity escapePearl = observed instanceof EnderPearlEntity pearl && pearl.isAlive()
                 && pearl.getOwner() == target ? pearl : findTargetPearl(bot, target);
@@ -148,7 +148,7 @@ public final class PearlPvpController {
             int food = findFoodSlot(bot);
             if (food >= 0) {
                 if (brain.previousSlot < 0) brain.previousSlot = bot.getInventory().getSelectedSlot();
-                selectSlot(bot, food);
+                brain.mealSlot = selectSlot(bot, food);
                 var result = bot.interactionManager.interactItem(
                     bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
                 if (result.isAccepted()) {
