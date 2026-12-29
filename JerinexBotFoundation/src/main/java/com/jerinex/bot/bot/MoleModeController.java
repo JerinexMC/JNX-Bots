@@ -49,6 +49,8 @@ public final class MoleModeController {
             return false;
         }
         State state = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
+        if (state.nextTrapCheck == 0) state.nextTrapCheck = tick + 100 + Math.floorMod(tick + bot.getUuid().hashCode(), 101);
+        if (state.nextPressureCheck == 0) state.nextPressureCheck = tick + 300;
         state.active = isMoleEnvironment(bot);
         // Directional knockback applies to confirmed hits even outside Mole Mode.
         if (state.pendingLook != null && tick >= state.pendingLookTick) {
@@ -138,8 +140,10 @@ public final class MoleModeController {
             state.nextPressureCheck = tick + 300;
             BlockPos head = BlockPos.ofFloored(bot.getEyePos());
             BlockPos feet = bot.getBlockPos();
-            if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)
-                && isPressurePlate(world(bot).getBlockState(feet))) {
+            if ((world(bot).getBlockState(head).isOf(Blocks.COBWEB)
+                    || world(bot).getBlockState(feet.up()).isOf(Blocks.COBWEB))
+                && (isPressurePlate(world(bot).getBlockState(feet))
+                    || isPressurePlate(world(bot).getBlockState(feet.down())))) {
                 aimAt(bot, head);
                 runPlayerCommand(bot, "attack continuous");
                 state.miningPos = head;
