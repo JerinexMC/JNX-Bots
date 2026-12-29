@@ -353,6 +353,8 @@ public final class BotAiController {
         IncomingWindchargeController.reset(bot);
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
+        TEMP_DEFENSE_TARGETS.remove(key(botName));
+        DEFENSE_IGNORE_UNTIL.remove(key(botName));
         DURABILITY_COMPARISONS.remove(key(botName));
     }
 
@@ -3182,6 +3184,8 @@ public final class BotAiController {
             .filter(entity -> entity instanceof PlayerEntity)
             .map(entity -> (PlayerEntity) entity)
             .filter(player -> player != bot && isCombatTargetAllowed(player) && !isFriendly(bot, player)
+                && (BotManager.get(player.getName().getString()) == null
+                    || BotConfig.forBot(bot.getName().getString()).targetBots)
                 && bot.squaredDistanceTo(player) <= 36.0)
             .min(java.util.Comparator.comparingDouble(bot::squaredDistanceTo)).orElse(null);
         if (attacker != null && bot.squaredDistanceTo(attacker) > 12.25) {
