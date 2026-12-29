@@ -42,6 +42,7 @@ public final class MoleModeController {
         long delayedMineTick = -1;
         BlockPos pendingRescueLeverPos;
         long nextHealTick;
+        BlockPos pendingRescueLeverPos;
         boolean active;
     }
 
@@ -65,6 +66,19 @@ public final class MoleModeController {
         if (!state.active) {
             stopMining(bot, state);
             return false;
+        }
+
+        if (state.pendingRescueLeverPos != null && state.miningPos != null
+            && !world(bot).getBlockState(state.miningPos).isOf(Blocks.COBWEB)) {
+            runPlayerCommand(bot, "stop");
+            state.miningPos = null;
+            BlockPos leverPos = state.pendingRescueLeverPos;
+            state.pendingRescueLeverPos = null;
+            if (world(bot).getBlockState(leverPos).isAir()) {
+                world(bot).setBlockState(leverPos, Blocks.LEVER.getDefaultState(), 3);
+                world(bot).playSound(null, leverPos, SoundEvents.BLOCK_LEVER_CLICK,
+                    SoundCategory.BLOCKS, 0.8f, 1.0f);
+            }
         }
 
         if (state.delayedMinePos != null && tick >= state.delayedMineTick) {
@@ -151,10 +165,8 @@ public final class MoleModeController {
                 aimAt(bot, head);
                 runPlayerCommand(bot, "attack continuous");
                 state.miningPos = head;
-                // Place a lever on the nearest open side of the bot's head after starting
-                // the web break, without replacing an existing block.
-                BlockPos headWall = findAdjacentAirBesideSolid(bot, head);
-                if (headWall != null) world(bot).setBlockState(headWall, Blocks.LEVER.getDefaultState(), 3);
+                // The lever is placed immediately after the head cobweb is actually mined.
+                state.pendingRescueLeverPos = findAdjacentAirBesideSolid(bot, head);
                 return true;
             }
         }
