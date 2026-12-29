@@ -73,7 +73,7 @@ public final class MoleModeController {
             state.miningPos = null;
             BlockPos leverPos = state.pendingRescueLeverPos;
             state.pendingRescueLeverPos = null;
-            if (world(bot).getBlockState(leverPos).isAir()) {
+            if (leverPos != null && world(bot).getBlockState(leverPos).isAir()) {
                 world(bot).setBlockState(leverPos, Blocks.LEVER.getDefaultState(), 3);
                 world(bot).playSound(null, leverPos, SoundEvents.BLOCK_LEVER_CLICK,
                     SoundCategory.BLOCKS, 0.8f, 1.0f);
@@ -120,9 +120,13 @@ public final class MoleModeController {
             BlockPos head = BlockPos.ofFloored(target.getEyePos());
             if (world.getBlockState(head).isAir()) {
                 world.setBlockState(head, Blocks.LEVER.getDefaultState(), 3);
+                world.playSound(null, head, SoundEvents.BLOCK_LEVER_CLICK,
+                    SoundCategory.BLOCKS, 0.8f, 1.0f);
             }
             if (world.getBlockState(feet).isAir()) {
                 world.setBlockState(feet, Blocks.STONE_BUTTON.getDefaultState(), 3);
+                world.playSound(null, feet, SoundEvents.BLOCK_STONE_BUTTON_CLICK_ON,
+                    SoundCategory.BLOCKS, 0.8f, 1.0f);
             }
         }
 
