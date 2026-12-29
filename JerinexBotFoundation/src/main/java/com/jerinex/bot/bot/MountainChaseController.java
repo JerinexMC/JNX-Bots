@@ -3,6 +3,7 @@ package com.jerinex.bot.bot;
 import com.jerinex.bot.bot.BotPlacedBlockTracker;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.BlockItem;
@@ -36,6 +37,8 @@ public final class MountainChaseController {
         int selectedSlot = -1;
         int sourceSlot = -1;
         boolean swapped;
+        int treeRepositionTicks;
+        int treeSideSign = 1;
     }
 
     public static void reset(ServerPlayerEntity bot) {
@@ -82,6 +85,25 @@ public final class MountainChaseController {
             bot.setYaw(yaw);
             bot.setHeadYaw(yaw);
         }
+
+        // Trees need a lateral approach: a wind charge fired directly beneath
+        // leaves/logs is wasted because the bot's head collides with the canopy.
+        boolean treeAhead = hasTreeObstacleAhead(bot, target);
+        boolean headBlocked = isHeadSpaceBlocked(bot);
+        if (treeAhead && headBlocked) {
+            if (state.treeRepositionTicks <= 0) {
+                state.treeRepositionTicks = 10 + bot.getRandom().nextInt(7);
+                state.treeSideSign = bot.getRandom().nextBoolean() ? 1 : -1;
+            }
+            state.treeRepositionTicks--;
+            Vec3d side = new Vec3d(-toward.z, 0.0, toward.x)
+                .multiply(0.24 * state.treeSideSign);
+            bot.setSprinting(true);
+            bot.setVelocity(side.x, bot.getVelocity().y, side.z);
+            // Do not consume the one wind-charge attempt while the canopy blocks it.
+            return true;
+        }
+        state.treeRepositionTicks = 0;
 
         if (state.waitTicks > 0) {
             state.waitTicks--;
@@ -158,6 +180,34 @@ public final class MountainChaseController {
             bot.jump();
         }
         return true;
+    }
+
+    private static boolean hasTreeObstacleAhead(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        if (toward.lengthSquared() < 1.0E-5) return false;
+        toward = toward.normalize();
+        var world = bot.getEntityWorld();
+        BlockPos base = bot.getBlockPos();
+        for (double distance : new double[] {0.8, 1.3, 1.8, 2.3}) {
+            int x = MathHelper.floor(bot.getX() + toward.x * distance);
+            int z = MathHelper.floor(bot.getZ() + toward.z * distance);
+            for (int y = 0; y <= 7; y++) {
+                BlockState block = world.getBlockState(new BlockPos(x, base.getY() + y, z));
+                if (block.isIn(BlockTags.LOGS) || block.isIn(BlockTags.LEAVES)) return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isHeadSpaceBlocked(ServerPlayerEntity bot) {
+        var world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        for (int y = 1; y <= 3; y++) {
+            BlockPos pos = feet.up(y);
+            BlockState state = world.getBlockState(pos);
+            if (!state.getCollisionShape(world, pos).isEmpty()) return true;
+        }
+        return false;
     }
 
     private static int obstacleTopOrCurrent(int obstacleTop, ServerPlayerEntity bot) {
