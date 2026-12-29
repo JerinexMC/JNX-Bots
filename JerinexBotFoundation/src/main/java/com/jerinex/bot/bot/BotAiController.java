@@ -2761,7 +2761,7 @@ public final class BotAiController {
 
     private static boolean moveDiagonallyTowardWaterFloor(ServerPlayerEntity bot, BlockPos floor) {
         Vec3d destination = Vec3d.ofCenter(floor).add(0.0, 1.0, 0.0);
-        Vec3d delta = destination.subtract(bot.getPos());
+        Vec3d delta = destination.subtract(new Vec3d(bot.getX(), bot.getY(), bot.getZ()));
         if (delta.length() <= 0.80) return false;
         Vec3d movement = delta.normalize().multiply(0.18);
         bot.setSwimming(true);
