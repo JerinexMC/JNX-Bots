@@ -349,7 +349,7 @@ public final class BotSpawnCommands {
             .then(literal("mapclean").executes(ctx -> {
                 int removed = BotPlacedBlockTracker.clearAll(ctx.getSource().getServer());
                 ctx.getSource().sendFeedback(() -> Text.literal("Map cleaned: removed " + removed
-                    + " tracked bot-placed block(s)."), false);
+                    + " tracked player-, bot-, setblock-, and fill-placed block(s)."), false);
                 return removed;
             })));
 
