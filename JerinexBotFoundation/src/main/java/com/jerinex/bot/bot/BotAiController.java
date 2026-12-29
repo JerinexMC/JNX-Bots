@@ -46,6 +46,10 @@ public final class BotAiController {
     private static final Map<String, Long> TARGET_SCAN_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
     private static final Map<UUID, BoostAssignment> ACTIVE_BOOSTS = new HashMap<>();
+    private static final Map<UUID, Long> BOOST_RECALC_TICKS = new HashMap<>();
+    private static final Map<String, Long> ATTACKER_SCAN_TICKS = new HashMap<>();
+    private static final Map<String, Long> TEAMMATE_RESCUE_SCAN_TICKS = new HashMap<>();
+    private static final Map<String, UUID> TEAMMATE_RESCUE_CACHE = new HashMap<>();
     private static final Map<String, DurabilityComparison> DURABILITY_COMPARISONS = new HashMap<>();
     private static final long DURABILITY_REFRESH_TICKS = 10;
     private static final Random RANDOM = new Random();
@@ -369,6 +373,7 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
+            if (PearlPvpController.tick(bot, target, serverTick)) continue;
             // Mace threat checks are handled before other action owners.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
@@ -914,6 +919,9 @@ public final class BotAiController {
         }
 
         if (target == null || !target.isAlive()) return false;
+        long lastRecalculation = BOOST_RECALC_TICKS.getOrDefault(bot.getUuid(), Long.MIN_VALUE / 2);
+        if (serverTick - lastRecalculation < 8L) return false;
+        BOOST_RECALC_TICKS.put(bot.getUuid(), serverTick);
 
         java.util.List<ServerPlayerEntity> teammatesOnTarget = new java.util.ArrayList<>();
         for (ServerPlayerEntity candidate : BotManager.all()) {
@@ -2739,10 +2747,18 @@ public final class BotAiController {
         boolean cachedTargetValid = cachedEntity instanceof LivingEntity living
             && isCombatTargetAllowed(living) && living != bot && !isFriendly(bot, living);
         if (!cachedTargetValid) {
-            LivingEntity rescueTarget = findLowHealthTeammateThreat(bot);
-            if (rescueTarget != null) {
-                TARGET_CACHE.put(id, rescueTarget.getUuid());
-                return rescueTarget;
+            long lastRescueScan = TEAMMATE_RESCUE_SCAN_TICKS.getOrDefault(id, serverTick - 3L);
+            if (serverTick - lastRescueScan >= 3L) {
+                TEAMMATE_RESCUE_SCAN_TICKS.put(id, serverTick);
+                LivingEntity rescueTarget = findLowHealthTeammateThreat(bot);
+                if (rescueTarget != null) TEAMMATE_RESCUE_CACHE.put(id, rescueTarget.getUuid());
+                else TEAMMATE_RESCUE_CACHE.remove(id);
+            }
+            UUID rescueId = TEAMMATE_RESCUE_CACHE.get(id);
+            Entity rescueEntity = rescueId == null ? null : bot.getEntityWorld().getEntity(rescueId);
+            if (rescueEntity instanceof LivingEntity rescue && rescue.isAlive() && !isFriendly(bot, rescue)) {
+                TARGET_CACHE.put(id, rescue.getUuid());
+                return rescue;
             }
         }
         boolean cachedAttacker = cachedId != null && RECENT_ATTACKERS.getOrDefault(id, Map.of()).containsKey(cachedId);
@@ -2886,6 +2902,9 @@ public final class BotAiController {
     }
 
     private static void recordNearbyAttackers(ServerPlayerEntity bot, String id) {
+        long lastScan = ATTACKER_SCAN_TICKS.getOrDefault(id, serverTick - 3L);
+        if (serverTick - lastScan < 3L) return;
+        ATTACKER_SCAN_TICKS.put(id, serverTick);
         Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
         for (PlayerEntity player : bot.getEntityWorld().getPlayers()) {
             if (player == bot || !isCombatTargetAllowed(player) || isFriendly(bot, player) || !player.handSwinging) continue;

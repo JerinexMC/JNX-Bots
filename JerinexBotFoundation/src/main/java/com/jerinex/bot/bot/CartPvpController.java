@@ -77,7 +77,7 @@ public final class CartPvpController {
         int railSlot = findSlot(bot, Items.RAIL, false);
         int cartSlot = findSlot(bot, Items.TNT_MINECART, false);
         int bowSlot = findSlot(bot, Items.BOW, false);
-        int arrowSlot = findSlot(bot, Items.ARROW, false);
+        int arrowSlot = findAnyArrowSlot(bot);
         if (railSlot < 0 || cartSlot < 0 || bowSlot < 0 || arrowSlot < 0) return false;
 
         BlockPos ground = findTargetGround(bot, preferredTarget);
@@ -156,7 +156,7 @@ public final class CartPvpController {
                 return true;
             }
             sequence.cartId = cart.getUuid();
-            int bowSlot = findSlot(bot, Items.BOW, true);
+            int bowSlot = findSlot(bot, Items.BOW, false);
             if (bowSlot < 0 || !equip(bot, bowSlot, sequence)) {
                 finish(bot, sequence);
                 return false;
@@ -286,6 +286,16 @@ public final class CartPvpController {
     private static TntMinecartEntity findCartById(World world, UUID id) {
         Entity entity = world.getEntity(id);
         return entity instanceof TntMinecartEntity cart && cart.isAlive() ? cart : null;
+    }
+
+
+    private static int findAnyArrowSlot(ServerPlayerEntity bot) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (!stack.isEmpty() && (stack.isOf(Items.ARROW) || stack.isOf(Items.TIPPED_ARROW)
+                || stack.isOf(Items.SPECTRAL_ARROW))) return i;
+        }
+        return -1;
     }
 
     private static int findSlot(ServerPlayerEntity bot, net.minecraft.item.Item item, boolean flameBow) {

@@ -22,6 +22,9 @@ import java.util.UUID;
 public final class MaceController {
     private static final Map<UUID, Long> COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Combo> COMBOS = new HashMap<>();
+    private static final Map<UUID, TargetChoice> TARGET_CHOICES = new HashMap<>();
+
+    private record TargetChoice(UUID targetId, long checkedTick) {}
 
     private static final class Combo {
         int phase;
@@ -160,7 +163,7 @@ public final class MaceController {
         }
 
         if (!isCombatTargetAllowed(currentTarget) || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)) return false;
-        LivingEntity target = chooseTarget(bot, currentTarget);
+        LivingEntity target = chooseTarget(bot, currentTarget, tick);
         if (target == null) return false;
         // A zero-second cooldown means continuous eligible mace pressure, not just
         // the low-health / cobweb / golden-apple opportunity windows.
@@ -191,14 +194,23 @@ public final class MaceController {
             .count();
     }
 
-    private static LivingEntity chooseTarget(ServerPlayerEntity bot, LivingEntity preferred) {
+    private static LivingEntity chooseTarget(ServerPlayerEntity bot, LivingEntity preferred, long tick) {
+        TargetChoice cached = TARGET_CHOICES.get(bot.getUuid());
+        if (cached != null && tick - cached.checkedTick() < 4L) {
+            Entity entity = bot.getEntityWorld().getEntity(cached.targetId());
+            if (entity instanceof LivingEntity living && isCombatTargetAllowed(living)
+                && living.isAlive() && !bot.isTeammate(living)) return living;
+        }
         var nearby = bot.getEntityWorld().getPlayers().stream()
             .filter(player -> player != bot && isCombatTargetAllowed(player) && !bot.isTeammate(player)
                 && bot.squaredDistanceTo(player) <= 64.0)
             .toList();
-        if (nearby.size() < 2) return preferred;
-        return nearby.stream().min((a, b) -> Double.compare(vulnerability(bot, a), vulnerability(bot, b)))
-            .map(player -> (LivingEntity) player).orElse(preferred);
+        LivingEntity selected = nearby.size() < 2 ? preferred
+            : nearby.stream().min((a, b) -> Double.compare(vulnerability(bot, a), vulnerability(bot, b)))
+                .map(player -> (LivingEntity) player).orElse(preferred);
+        if (selected != null) TARGET_CHOICES.put(bot.getUuid(), new TargetChoice(selected.getUuid(), tick));
+        else TARGET_CHOICES.remove(bot.getUuid());
+        return selected;
     }
 
     private static double vulnerability(ServerPlayerEntity bot, PlayerEntity target) {
