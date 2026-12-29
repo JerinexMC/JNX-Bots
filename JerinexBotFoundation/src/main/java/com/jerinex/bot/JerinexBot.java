@@ -1,9 +1,12 @@
 package com.jerinex.bot;
 
 import com.jerinex.bot.bot.BotManager;
+import com.jerinex.bot.bot.BotPlacedBlockTracker;
 import com.jerinex.bot.bot.MaceController;
 import com.jerinex.bot.bot.MaceThreatController;
 import net.minecraft.item.Items;
+import net.minecraft.item.BlockItem;
+import net.minecraft.util.math.BlockPos;
 import com.jerinex.bot.bot.BotAiController;
 import com.jerinex.bot.command.BotCommands;
 import com.jerinex.bot.command.BotSpawnCommands;
@@ -43,11 +46,27 @@ public final class JerinexBot implements ModInitializer {
                 BotCommands.register(dispatcher)
         );
 
-        // Record mace cooldown as soon as a player attempts a mace attack, including
-        // swings that are blocked or do not produce a damage callback.
+        // Enforce mace cooldown on the actual attack event. The visual item cooldown alone
+        // does not prevent melee damage; FAIL cancels the attempted hit server-side.
         AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {
             if (!world.isClient() && player.getStackInHand(hand).isOf(Items.MACE)) {
+                if (MaceController.isOnCooldown(player.getUuid())
+                    || player.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack())) {
+                    return ActionResult.FAIL;
+                }
                 MaceController.recordAttack(player);
+            }
+            return ActionResult.PASS;
+        });
+
+        // Track actual player block-placement positions without treating ordinary clicks
+        // as placements. Both clicked and adjacent positions are candidates because
+        // replaceable blocks can be placed into the clicked position.
+        UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+            if (!world.isClient() && player.getStackInHand(hand).getItem() instanceof BlockItem) {
+                BlockPos clicked = hitResult.getBlockPos();
+                BotPlacedBlockTracker.recordPlayerPlacement(world, clicked);
+                BotPlacedBlockTracker.recordPlayerPlacement(world, clicked.offset(hitResult.getSide()));
             }
             return ActionResult.PASS;
         });
