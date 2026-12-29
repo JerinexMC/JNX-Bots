@@ -13,6 +13,8 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.hit.BlockHitResult;
+import net.minecraft.util.hit.HitResult;
 import net.minecraft.world.World;
 
 import java.util.HashMap;
@@ -94,13 +96,21 @@ public final class MoleModeController {
             state.nextTrapCheck = tick + 100 + Math.floorMod(target.getUuid().hashCode() + (int)tick, 101);
             BlockPos head = BlockPos.ofFloored(target.getEyePos());
             if (isLeverOrButton(world(bot).getBlockState(head))) {
-                selectHotbarItem(bot, Items.WATER_BUCKET);
-                world(bot).setBlockState(head, Blocks.WATER.getDefaultState(), 3);
-                world(bot).playSound(null, head, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
-                // The water-to-web swap is intentionally immediate.
+                // Water/air setblocks are forbidden while the bot is head-webbed or
+                // its crosshair is on a lever hitbox. Cobweb placement remains independent.
+                if (canUseWaterSetblock(bot)) {
+                    selectHotbarItem(bot, Items.WATER_BUCKET);
+                    world(bot).setBlockState(head, Blocks.WATER.getDefaultState(), 3);
+                    world(bot).playSound(null, head, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                }
+                // The water-to-web swap is intentionally immediate, and only fills the
+                // target's replaceable head space rather than overwriting solid blocks.
                 selectHotbarItem(bot, Items.COBWEB);
-                world(bot).setBlockState(head, Blocks.COBWEB.getDefaultState(), 3);
-                world(bot).playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                if (world(bot).getBlockState(head).isAir() || world(bot).getBlockState(head).isOf(Blocks.WATER)
+                    || isLeverOrButton(world(bot).getBlockState(head))) {
+                    world(bot).setBlockState(head, Blocks.COBWEB.getDefaultState(), 3);
+                    world(bot).playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                }
                 BlockPos below = head.down();
                 if (isDiggable(world(bot), below)) {
                     aimAt(bot, below);
@@ -188,7 +198,7 @@ public final class MoleModeController {
                     BlockState block = world.getBlockState(pos);
                     if (block.isAir() || block.getCollisionShape(world, pos).isEmpty()) continue;
                     String id = Registries.BLOCK.getId(block.getBlock()).getPath();
-                    boolean undergroundBlock = id.contains("ore") || id.contains("deepslate")
+                    boolean undergroundBlock = isProtectedMoleBlock(block) || id.contains("ore") || id.contains("deepslate")
                         || id.contains("andesite") || id.contains("diorite") || id.contains("granite")
                         || id.contains("tuff") || id.contains("calcite") || id.contains("dripstone")
                         || id.contains("netherrack") || id.contains("blackstone") || id.contains("basalt")
@@ -208,6 +218,22 @@ public final class MoleModeController {
             }
         }
         return underground && nearbyWallOrGround && roofClose;
+    }
+
+    private static boolean canUseWaterSetblock(ServerPlayerEntity bot) {
+        BlockPos head = BlockPos.ofFloored(bot.getEyePos());
+        if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)) return false;
+        HitResult hit = bot.raycast(4.0, 1.0f, false);
+        if (hit.getType() == HitResult.Type.BLOCK && hit instanceof BlockHitResult blockHit
+            && isLeverOrButton(world(bot).getBlockState(blockHit.getBlockPos()))) return false;
+        return true;
+    }
+
+    private static boolean isProtectedMoleBlock(BlockState state) {
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath();
+        return state.isOf(Blocks.OBSIDIAN) || state.isOf(Blocks.CRYING_OBSIDIAN)
+            || state.isOf(Blocks.NETHER_WART_BLOCK) || state.isOf(Blocks.WARPED_WART_BLOCK)
+            || id.endsWith("_wool");
     }
 
     private static boolean isDiggable(World world, BlockPos pos) {
