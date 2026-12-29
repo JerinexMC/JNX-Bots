@@ -15,7 +15,6 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.text.Text;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -37,8 +36,6 @@ public final class BlockChaseController {
         boolean placedThisJump;
         int lookDownTicks;
         float previousPitch;
-        int lastPlacedBlockTopY = Integer.MIN_VALUE;
-        long lastDebugTick;
     }
 
     public static void reset(ServerPlayerEntity bot) {
@@ -124,17 +121,6 @@ public final class BlockChaseController {
                     ice ? SoundEvents.BLOCK_GLASS_PLACE : SoundEvents.BLOCK_STONE_PLACE,
                     SoundCategory.BLOCKS, 0.9f, ice ? 1.15f : 0.95f);
                 state.placedThisJump = true;
-                state.lastPlacedBlockTopY = placePos.getY() + 1;
-                int placedBlockGroundTopY = findGroundTopY(world, placePos.down());
-                if (placedBlockGroundTopY != Integer.MIN_VALUE) {
-                    int blocksAboveGround = Math.max(0, placePos.getY() - placedBlockGroundTopY);
-                    String message = String.format(java.util.Locale.ROOT,
-                        "[BlockChase] %s placed a block %d blocks above ground",
-                        bot.getName().getString(), blocksAboveGround);
-                    for (ServerPlayerEntity viewer : world.getPlayers()) {
-                        if (viewer != bot) viewer.sendMessage(Text.literal(message), false);
-                    }
-                }
             }
         }
 
@@ -149,18 +135,6 @@ public final class BlockChaseController {
         }
         bot.setSprinting(true);
 
-        // Debug the vertical gap above the last block this bot successfully placed.
-        long now = bot.getEntityWorld().getTime();
-        if (state.lastPlacedBlockTopY != Integer.MIN_VALUE && now - state.lastDebugTick >= 10) {
-            state.lastDebugTick = now;
-            double blocksAbovePlacedBlock = Math.max(0.0, bot.getY() - state.lastPlacedBlockTopY);
-            String message = String.format(java.util.Locale.ROOT,
-                "[BlockChase] %s: %.1f blocks above placed block",
-                bot.getName().getString(), blocksAbovePlacedBlock);
-            for (ServerPlayerEntity viewer : bot.getEntityWorld().getPlayers()) {
-                if (viewer != bot) viewer.sendMessage(Text.literal(message), false);
-            }
-        }
     }
 
     private static int findGroundTopY(net.minecraft.world.World world, BlockPos start) {
