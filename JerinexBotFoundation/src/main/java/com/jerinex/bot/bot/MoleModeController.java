@@ -5,6 +5,7 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.Items;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -13,6 +14,7 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.world.World;
@@ -38,6 +40,8 @@ public final class MoleModeController {
         BlockPos miningPos;
         BlockPos delayedMinePos;
         long delayedMineTick = -1;
+        BlockPos pendingRescueLeverPos;
+        long nextHealTick;
         boolean active;
     }
 
@@ -61,6 +65,19 @@ public final class MoleModeController {
         if (!state.active) {
             stopMining(bot, state);
             return false;
+        }
+
+        if (state.pendingRescueLeverPos != null && state.miningPos != null
+            && !world(bot).getBlockState(state.miningPos).isOf(Blocks.COBWEB)) {
+            runPlayerCommand(bot, "stop");
+            state.miningPos = null;
+            BlockPos leverPos = state.pendingRescueLeverPos;
+            state.pendingRescueLeverPos = null;
+            if (leverPos != null && world(bot).getBlockState(leverPos).isAir()) {
+                world(bot).setBlockState(leverPos, Blocks.LEVER.getDefaultState(), 3);
+                world(bot).playSound(null, leverPos, SoundEvents.BLOCK_LEVER_CLICK,
+                    SoundCategory.BLOCKS, 0.8f, 1.0f);
+            }
         }
 
         if (state.delayedMinePos != null && tick >= state.delayedMineTick) {
@@ -103,9 +120,13 @@ public final class MoleModeController {
             BlockPos head = BlockPos.ofFloored(target.getEyePos());
             if (world.getBlockState(head).isAir()) {
                 world.setBlockState(head, Blocks.LEVER.getDefaultState(), 3);
+                world.playSound(null, head, SoundEvents.BLOCK_LEVER_CLICK,
+                    SoundCategory.BLOCKS, 0.8f, 1.0f);
             }
             if (world.getBlockState(feet).isAir()) {
                 world.setBlockState(feet, Blocks.STONE_BUTTON.getDefaultState(), 3);
+                world.playSound(null, feet, SoundEvents.BLOCK_STONE_BUTTON_CLICK_ON,
+                    SoundCategory.BLOCKS, 0.8f, 1.0f);
             }
         }
 
@@ -147,15 +168,32 @@ public final class MoleModeController {
                 aimAt(bot, head);
                 runPlayerCommand(bot, "attack continuous");
                 state.miningPos = head;
-                // Place a lever on the nearest open side of the bot's head after starting
-                // the web break, without replacing an existing block.
-                BlockPos headWall = findAdjacentAirBesideSolid(bot, head);
-                if (headWall != null) world(bot).setBlockState(headWall, Blocks.LEVER.getDefaultState(), 3);
+                // The lever is placed immediately after the head cobweb is actually mined.
+                state.pendingRescueLeverPos = findAdjacentAirBesideSolid(bot, head);
                 return true;
             }
         }
 
-        // Mole-mode healing is ordinary eating; no wind-charge heal is started here.
+        // Mole mode never starts a wind-charge heal. Use ordinary food, with a
+        // brief self water/air/web reset only when the opponent is not already webbed.
+        if (tick >= state.nextHealTick && bot.getHealth() <= 14.0f && hasFood(bot)) {
+            state.nextHealTick = tick + 10;
+            if (!isEntityWebbed(target) && canUseWaterSetblock(bot)) {
+                BlockPos ownHead = BlockPos.ofFloored(bot.getEyePos());
+                BlockPos ownFeet = bot.getBlockPos();
+                BlockPos webPos = world(bot).getBlockState(ownHead).isAir() ? ownHead
+                    : (world(bot).getBlockState(ownFeet).isAir() ? ownFeet : null);
+                if (webPos != null) {
+                    world(bot).setBlockState(webPos, Blocks.WATER.getDefaultState(), 3);
+                    world(bot).playSound(null, webPos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    world(bot).setBlockState(webPos, Blocks.AIR.getDefaultState(), 3);
+                    world(bot).playSound(null, webPos, SoundEvents.ITEM_BUCKET_FILL, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    world(bot).setBlockState(webPos, Blocks.COBWEB.getDefaultState(), 3);
+                    world(bot).playSound(null, webPos, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                }
+            }
+            if (startEating(bot)) return true;
+        }
         return false;
     }
 
@@ -205,6 +243,38 @@ public final class MoleModeController {
         if (bot == null) return;
         State state = STATES.remove(bot.getUuid());
         if (state != null) stopMining(bot, state);
+    }
+
+    private static boolean isEntityWebbed(LivingEntity entity) {
+        BlockPos feet = entity.getBlockPos();
+        World world = entity.getEntityWorld();
+        return world.getBlockState(feet).isOf(Blocks.COBWEB)
+            || world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(entity.getEyePos())).isOf(Blocks.COBWEB);
+    }
+
+    private static boolean hasFood(ServerPlayerEntity bot) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            if (bot.getInventory().getStack(i).get(DataComponentTypes.FOOD) != null) return true;
+        }
+        return false;
+    }
+
+    private static boolean startEating(ServerPlayerEntity bot) {
+        if (bot.isUsingItem()) return true;
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            var stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || stack.get(DataComponentTypes.FOOD) == null) continue;
+            int previous = bot.getInventory().getSelectedSlot();
+            if (slot >= 9) {
+                bot.getInventory().swapSlotWithHotbar(slot);
+                slot = previous;
+            }
+            bot.getInventory().setSelectedSlot(slot);
+            return bot.interactionManager.interactItem(bot, world(bot),
+                bot.getInventory().getStack(slot), Hand.MAIN_HAND).isAccepted();
+        }
+        return false;
     }
 
     private static boolean isMoleEnvironment(ServerPlayerEntity bot) {

@@ -60,6 +60,8 @@ public final class BotAiController {
 
     private BotAiController() {}
 
+    public static long currentTick() { return serverTick; }
+
     private record BoostAssignment(UUID boostedBot, UUID opponent) {}
 
     private record DurabilityComparison(UUID targetId, long checkedTick, int botRemaining, int targetRemaining) {
@@ -389,6 +391,7 @@ public final class BotAiController {
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
             if (MoleModeController.tick(bot, target, serverTick)) continue;
+            if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
             if (PearlPvpController.tick(bot, target, serverTick)) continue;
             // Mace threat checks are handled before other action owners.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
@@ -3444,6 +3447,7 @@ public final class BotAiController {
         }
         CobwebController.cancelDefensiveMining(bot);
         MoleModeController.reset(bot);
+        AdvancedChaseController.reset(bot);
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
