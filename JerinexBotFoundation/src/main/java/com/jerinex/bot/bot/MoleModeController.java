@@ -282,7 +282,8 @@ public final class MoleModeController {
     private static void placePostTrapStructure(ServerPlayerEntity bot) {
         World world = world(bot);
         BlockPos feet = bot.getBlockPos();
-        for (int y = 1; y <= 3; y++) {
+        // Keep the pillar above the bot's head clear of its own collision box.
+        for (int y = 2; y <= 4; y++) {
             BlockPos above = feet.up(y);
             if (world.getBlockState(above).isAir()) world.setBlockState(above, Blocks.STONE.getDefaultState(), 3);
         }
@@ -294,18 +295,28 @@ public final class MoleModeController {
             }
         }
         if (leverSlot < 0) return;
-        // Feet placement: look down, select the lever, use once.
-        runPlayerCommand(bot, "look down");
         runPlayerCommand(bot, "hotbar " + leverSlot);
-        runPlayerCommand(bot, "use");
-        // If a usable side wall exists, place a second lever on the head-side wall.
-        boolean wallLeft = !world.getBlockState(feet.north()).isAir() || !world.getBlockState(feet.south()).isAir();
-        if (wallLeft) {
+        // If there is a side wall, put the head-side lever there; otherwise use
+        // the requested down-facing double-use sequence for feet + head positions.
+        BlockPos leftWall = sideFromYaw(bot, true);
+        BlockPos rightWall = sideFromYaw(bot, false);
+        boolean hasLeftWall = !world.getBlockState(leftWall).getCollisionShape(world, leftWall).isEmpty();
+        boolean hasRightWall = !world.getBlockState(rightWall).getCollisionShape(world, rightWall).isEmpty();
+        if (hasLeftWall || hasRightWall) {
+            runPlayerCommand(bot, hasLeftWall ? "look left" : "look right");
             runPlayerCommand(bot, "use");
         } else {
-            runPlayerCommand(bot, "look left");
+            runPlayerCommand(bot, "look down");
+            runPlayerCommand(bot, "use");
             runPlayerCommand(bot, "use");
         }
+    }
+
+    private static BlockPos sideFromYaw(ServerPlayerEntity bot, boolean left) {
+        double yaw = Math.toRadians(bot.getYaw() + (left ? -90.0 : 90.0));
+        int x = (int)Math.round(-Math.sin(yaw));
+        int z = (int)Math.round(Math.cos(yaw));
+        return bot.getBlockPos().add(x, 0, z);
     }
 
     private static boolean isEntityWebbed(LivingEntity entity) {
