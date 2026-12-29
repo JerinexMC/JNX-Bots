@@ -365,13 +365,12 @@ public final class BotAiController {
             if (bot == null || !bot.isAlive()) continue;
 
             // Keep reusable combat supplies in the hotbar as stacks run low or empty.
-            InventoryRefillController.tick(bot);
+            if (serverTick % 5 == 0) InventoryRefillController.tick(bot);
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
-            // Detect mace launches before Mole, incoming-windcharge dodges, or other action owners.
+            // Mace threat checks are handled before other action owners.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
-            if (MoleController.tick(bot, target, serverTick)) continue;
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
             State priorState = STATES.get(id);
             boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
@@ -398,7 +397,7 @@ public final class BotAiController {
                 serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
             if (IncomingWindchargeController.tick(bot, serverTick)) continue;
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
-                && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 20) >= 20) {
+                && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 10) >= 10) {
                 equipBestArmor(bot);
                 ARMOR_CHECK_TICKS.put(id, serverTick);
             }
@@ -406,7 +405,7 @@ public final class BotAiController {
                 stop(bot);
                 continue;
             }
-            if (target != null && target.isAlive() && MountainChaseController.tick(bot, target)) continue;
+            if (target != null && target.isAlive() && serverTick % 5 == 0 && MountainChaseController.tick(bot, target)) continue;
             if (TeamFollowController.tick(bot, target)) continue;
             if (tickBoosting(bot, target)) continue;
             if (target == null || !target.isAlive()) {
@@ -888,7 +887,7 @@ public final class BotAiController {
             }
 
             if (state.openingDelay > 0) state.openingDelay--;
-            BlockChaseController.tick(bot, target);
+            if (serverTick % 3 == 0) BlockChaseController.tick(bot, target);
         }
     }
 

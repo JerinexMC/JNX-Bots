@@ -28,6 +28,7 @@ public final class BotManager {
     private static final int FAKE_TAB_REFRESH_INTERVAL_TICKS = 100;
     private static final Map<UUID, Integer> FAKE_TAB_LATENCIES = new ConcurrentHashMap<>();
     private static long fakeTabRefreshTicks;
+    private static int randomPing() { return ThreadLocalRandom.current().nextInt(21, 59); }
 
     private BotManager() {}
 
@@ -86,6 +87,7 @@ public final class BotManager {
         ServerPlayerEntity bot = source.getServer().getPlayerManager().getPlayer(name);
         if (bot != null && bot.isAlive()) {
             BOTS.put(key, bot);
+            FAKE_TAB_LATENCIES.put(bot.getUuid(), randomPing());
             DIFFICULTIES.put(key, normalizedDifficulty);
             return bot;
         }
@@ -128,6 +130,7 @@ public final class BotManager {
         String key = normalize(name);
         PENDING.remove(key);
         BOTS.put(key, player);
+        FAKE_TAB_LATENCIES.put(player.getUuid(), randomPing());
         applySkin(player, server);
         refreshFakeTabLatencies(server, true);
         return player;
@@ -196,6 +199,7 @@ public final class BotManager {
             ServerPlayerEntity player = server.getPlayerManager().getPlayer(pending.name());
             if (player != null && player.isAlive()) {
                 BOTS.put(key, player);
+                FAKE_TAB_LATENCIES.put(player.getUuid(), randomPing());
                 DIFFICULTIES.putIfAbsent(key, "default");
                 applySkin(player, server);
                 PENDING.remove(key);
@@ -221,41 +225,19 @@ public final class BotManager {
         return FAKE_TAB_LATENCIES.get(playerId);
     }
 
-    /**
-     * In integrated singleplayer, make each registered bot's TAB ping imitate a randomly
-     * selected real player's current latency. This only changes player-list packets;
-     * the bot's actual network latency and every real player's latency remain untouched.
-     */
+    /** Give every registered bot an independent cosmetic TAB ping from 21–58 ms. */
     private static void refreshFakeTabLatencies(MinecraftServer server, boolean force) {
-        if (!server.isSingleplayer()) {
-            FAKE_TAB_LATENCIES.clear();
-            return;
-        }
-
         fakeTabRefreshTicks++;
         boolean missingBot = BOTS.values().stream().anyMatch(bot -> !FAKE_TAB_LATENCIES.containsKey(bot.getUuid()));
         if (!force && !missingBot && fakeTabRefreshTicks % FAKE_TAB_REFRESH_INTERVAL_TICKS != 0) return;
-
-        java.util.List<ServerPlayerEntity> realPlayers = server.getPlayerManager().getPlayerList().stream()
-            .filter(player -> get(player.getName().getString()) == null)
-            .toList();
-
-        java.util.List<ServerPlayerEntity> latencySources = realPlayers.stream()
-            .filter(player -> networkHandler(player).getLatency() > 0)
-            .toList();
-
+        java.util.List<ServerPlayerEntity> viewers = server.getPlayerManager().getPlayerList().stream()
+            .filter(player -> get(player.getName().getString()) == null).toList();
         for (ServerPlayerEntity bot : BOTS.values()) {
             if (!bot.isAlive()) continue;
-            int displayedLatency = 42;
-            if (!latencySources.isEmpty()) {
-                ServerPlayerEntity sample = latencySources.get(ThreadLocalRandom.current().nextInt(latencySources.size()));
-                displayedLatency = Math.max(1, networkHandler(sample).getLatency());
-            }
+            int displayedLatency = randomPing();
             FAKE_TAB_LATENCIES.put(bot.getUuid(), displayedLatency);
             PlayerListS2CPacket packet = new PlayerListS2CPacket(PlayerListS2CPacket.Action.UPDATE_LATENCY, bot);
-            for (ServerPlayerEntity viewer : realPlayers) {
-                networkHandler(viewer).sendPacket(packet);
-            }
+            for (ServerPlayerEntity viewer : viewers) networkHandler(viewer).sendPacket(packet);
         }
     }
 
