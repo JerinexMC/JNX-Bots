@@ -2588,7 +2588,7 @@ public final class BotAiController {
         boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
             || crowdedEmergencyEat || armorDisadvantageEat) && bot.getHungerManager().getFoodLevel() < 20;
 
-        if (bot.isTouchingWater() && needsToEat && !bot.isUsingItem()) {
+        if (bot.isTouchingWater() && needsToEat && hasFoodInInventory(bot) && !bot.isUsingItem()) {
             if (!state.underwaterEatPreparing) {
                 state.underwaterEatPreparing = true;
                 state.underwaterEatPrepTicks = 20;
@@ -2754,7 +2754,7 @@ public final class BotAiController {
     private static boolean moveDiagonallyTowardWaterFloor(ServerPlayerEntity bot, BlockPos floor) {
         Vec3d destination = Vec3d.ofCenter(floor).add(0.0, 1.0, 0.0);
         Vec3d delta = destination.subtract(bot.getPos());
-        if (delta.length() <= 1.35) return false;
+        if (delta.length() <= 0.80) return false;
         Vec3d movement = delta.normalize().multiply(0.18);
         bot.setSwimming(true);
         float yaw = (float)(Math.toDegrees(Math.atan2(movement.z, movement.x)) - 90.0);
@@ -3142,8 +3142,8 @@ public final class BotAiController {
     private static LivingEntity resolveTemporaryDefenseTarget(ServerPlayerEntity bot, String id, LivingEntity assigned) {
         UUID baseId = BASE_TARGETS.get(id);
         Entity baseEntity = baseId == null ? null : bot.getEntityWorld().getEntity(baseId);
-        if (baseEntity instanceof LivingEntity baseTarget && isCombatTargetAllowed(baseTarget)
-            && baseTarget != bot && !isFriendly(bot, baseTarget)) assigned = baseTarget;
+        if (resolveTeamFightTarget(bot) == null && baseEntity instanceof LivingEntity baseTarget
+            && isCombatTargetAllowed(baseTarget) && baseTarget != bot && !isFriendly(bot, baseTarget)) assigned = baseTarget;
         if (assigned == null || !assigned.isAlive()) {
             TEMP_DEFENSE_TARGETS.remove(id);
             return assigned;
