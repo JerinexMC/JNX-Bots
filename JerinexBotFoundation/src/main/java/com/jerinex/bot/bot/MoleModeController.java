@@ -41,6 +41,7 @@ public final class MoleModeController {
         BlockPos delayedMinePos;
         long delayedMineTick = -1;
         BlockPos pendingRescueLeverPos;
+        BlockPos pendingMoleWebPos;
         long nextHealTick;
         boolean active;
     }
@@ -80,10 +81,32 @@ public final class MoleModeController {
             }
         }
 
+        // Protected mole blocks are broken only for the requested web-and-drop sequence.
+        if (state.pendingMoleWebPos != null && world(bot).getBlockState(state.pendingMoleWebPos).isAir()) {
+            BlockPos opened = state.pendingMoleWebPos;
+            state.pendingMoleWebPos = null;
+            runPlayerCommand(bot, "stop");
+            state.miningPos = null;
+            world(bot).setBlockState(opened, Blocks.COBWEB.getDefaultState(), 3);
+            world(bot).playSound(null, opened, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+            if (target.getBlockPos().getY() == bot.getBlockPos().getY() && isDiggable(world(bot), opened.down())) {
+                state.miningPos = opened.down().toImmutable();
+                aimAt(bot, state.miningPos);
+                runPlayerCommand(bot, "attack continuous");
+                return true;
+            }
+        }
         if (state.delayedMinePos != null && tick >= state.delayedMineTick) {
             BlockPos mine = state.delayedMinePos;
             state.delayedMinePos = null;
             state.delayedMineTick = -1;
+            if (isProtectedMoleBlock(world(bot).getBlockState(mine))) {
+                state.pendingMoleWebPos = mine.toImmutable();
+                state.miningPos = mine.toImmutable();
+                aimAt(bot, mine);
+                runPlayerCommand(bot, "attack continuous");
+                return true;
+            }
             if (isDiggable(world(bot), mine)) {
                 state.miningPos = mine;
                 aimAt(bot, mine);
@@ -313,7 +336,8 @@ public final class MoleModeController {
 
     private static boolean canUseWaterSetblock(ServerPlayerEntity bot) {
         BlockPos head = BlockPos.ofFloored(bot.getEyePos());
-        if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)) return false;
+        if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)
+            || world(bot).getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)) return false;
         HitResult hit = bot.raycast(4.0, 1.0f, false);
         if (hit.getType() == HitResult.Type.BLOCK && hit instanceof BlockHitResult blockHit
             && isLeverOrButton(world(bot).getBlockState(blockHit.getBlockPos()))) return false;
