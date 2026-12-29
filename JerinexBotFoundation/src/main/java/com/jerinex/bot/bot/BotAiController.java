@@ -1181,12 +1181,18 @@ public final class BotAiController {
 
     private static void equipOffhandFromInventory(ServerPlayerEntity bot, String wanted) {
         var inventory = bot.getInventory();
-        for (int slot = 0; slot < inventory.size(); slot++) {
+        // Only scan the 36 main-inventory slots. Armor and offhand are equipment,
+        // not source slots; excluding them prevents accidental equipment-slot swaps.
+        for (int slot = 0; slot < 36; slot++) {
             ItemStack candidate = inventory.getStack(slot);
             if (candidate.isEmpty() || !Registries.ITEM.getId(candidate.getItem()).getPath().equals(wanted)) continue;
-            ItemStack previous = bot.getOffHandStack().copy();
-            inventory.setStack(slot, previous);
-            bot.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND, candidate.copy());
+            ItemStack previousOffhand = bot.getOffHandStack().copy();
+            ItemStack replacement = candidate.copy();
+            inventory.setStack(slot, previousOffhand);
+            bot.equipStack(net.minecraft.entity.EquipmentSlot.OFFHAND, replacement);
+            inventory.markDirty();
+            bot.currentScreenHandler.sendContentUpdates();
+            bot.playerScreenHandler.sendContentUpdates();
             return;
         }
     }

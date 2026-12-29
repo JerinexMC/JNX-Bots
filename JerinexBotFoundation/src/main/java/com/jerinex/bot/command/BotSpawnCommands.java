@@ -78,6 +78,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("2v2")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -91,6 +95,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("3v3")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -104,6 +112,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("4v4")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -117,6 +129,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("5v5")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -130,6 +146,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("6v6")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -143,6 +163,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("7v7")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -156,6 +180,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("8v8")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -169,6 +197,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("9v9")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -182,6 +214,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("10v10")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -195,6 +231,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("11v11")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -208,6 +248,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("12v12")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -221,6 +265,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("13v13")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -234,6 +282,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("14v14")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -247,6 +299,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("15v15")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -260,6 +316,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("16v16")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -273,6 +333,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("17v17")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -286,6 +350,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("18v18")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -299,6 +367,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("19v19")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -312,6 +384,10 @@ public final class BotSpawnCommands {
         dispatcher.register(literal("nexbot")
             .then(literal("20v20")
                 .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        suggestKits(builder);
+                        return builder.buildFuture();
+                    })
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> {
                             suggestModes(builder);
@@ -380,7 +456,7 @@ public final class BotSpawnCommands {
             source.sendError(Text.literal("Run /nexbot " + teamSize + "v" + teamSize + " as a player."));
             return 0;
         }
-        if (!BotKitManager.exists(kit)) {
+        if (!kit.equalsIgnoreCase("random") && !BotKitManager.exists(kit)) {
             source.sendError(Text.literal("Unknown kit '" + kit + "'. Available kits: " + String.join(", ", BotKitManager.names())));
             return 0;
         }
@@ -441,7 +517,8 @@ public final class BotSpawnCommands {
                     spawned++;
                     Team team = ally ? playerTeam : botTeam;
                     source.getServer().getScoreboard().addScoreHolderToTeam(name, team);
-                    if (BotManager.giveKitWhenRegistered(name, kit, source.getServer())) kitsGiven++;
+                    String selectedKit = kit.equalsIgnoreCase("random") ? BotKitManager.randomKit() : kit;
+                    if (selectedKit != null && BotManager.giveKitWhenRegistered(name, selectedKit, source.getServer())) kitsGiven++;
                     if (bot != null) joined++;
                 } catch (Exception spawnFailure) {
                     source.sendError(Text.literal("Could not spawn " + name + ": " + spawnFailure.getMessage()));
@@ -609,6 +686,11 @@ public final class BotSpawnCommands {
 
     private static boolean validMode(String mode) {
         return Set.of("default", "easy", "medium", "hard", "random").contains(mode.toLowerCase(Locale.ROOT));
+    }
+
+    private static void suggestKits(com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
+        builder.suggest("random");
+        for (String kit : BotKitManager.names()) builder.suggest(kit);
     }
 
     private static void suggestModes(com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {

@@ -18,6 +18,7 @@ import java.util.*;
 public final class BotKitManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("jerinexbot-kits.json");
+    private static final Path RANDOM_WEIGHTS_FILE = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("jerinexbot-kit-weights.json");
     private static final Map<String, JsonElement> CUSTOM_KITS = new TreeMap<>();
     private static final Set<String> BUILT_INS = Set.of("sword", "money_smp", "diamond_smp", "netherite_smp");
     private static boolean loaded;
@@ -125,6 +126,35 @@ public final class BotKitManager {
 
     private static JsonElement custom(String key) { ensureLoaded(); return CUSTOM_KITS.get(key); }
     public static synchronized boolean exists(String name) { return name != null && (isBuiltIn(name) || custom(normalize(name)) != null); }
+
+    /** Pick a kit using optional percentage weights from config/jerinexbot-kit-weights.json. */
+    public static synchronized String randomKit() {
+        List<String> available = names();
+        if (available.isEmpty()) return null;
+        Map<String, Double> weights = new LinkedHashMap<>();
+        try {
+            if (Files.exists(RANDOM_WEIGHTS_FILE)) {
+                JsonObject configured = JsonParser.parseString(Files.readString(RANDOM_WEIGHTS_FILE)).getAsJsonObject();
+                for (Map.Entry<String, JsonElement> entry : configured.entrySet()) {
+                    String name = normalize(entry.getKey());
+                    if (!available.contains(name) || !entry.getValue().isJsonPrimitive()
+                        || !entry.getValue().getAsJsonPrimitive().isNumber()) continue;
+                    double weight = entry.getValue().getAsDouble();
+                    if (Double.isFinite(weight) && weight > 0.0) weights.put(name, weight);
+                }
+            }
+        } catch (Exception exception) {
+            System.err.println("[JerinexBot] Could not read kit weights: " + exception.getMessage());
+        }
+        if (weights.isEmpty()) return available.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(available.size()));
+        double total = weights.values().stream().mapToDouble(Double::doubleValue).sum();
+        double roll = java.util.concurrent.ThreadLocalRandom.current().nextDouble(total);
+        for (Map.Entry<String, Double> entry : weights.entrySet()) {
+            roll -= entry.getValue();
+            if (roll < 0.0) return entry.getKey();
+        }
+        return weights.keySet().iterator().next();
+    }
 
     private static JsonArray buildPreset(String name, RegistryOps<NbtElement> ops) {
         JsonArray a = new JsonArray();

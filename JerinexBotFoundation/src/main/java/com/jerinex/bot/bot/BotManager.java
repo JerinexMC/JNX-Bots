@@ -29,6 +29,7 @@ public final class BotManager {
     private static final Map<UUID, Integer> FAKE_TAB_LATENCIES = new ConcurrentHashMap<>();
     private static long fakeTabRefreshTicks;
     private static int randomPing() { return ThreadLocalRandom.current().nextInt(21, 59); }
+    private static int randomPing(int current) { return Math.max(21, Math.min(58, current + ThreadLocalRandom.current().nextInt(-1, 2))); }
 
     private BotManager() {}
 
@@ -234,7 +235,8 @@ public final class BotManager {
             .filter(player -> get(player.getName().getString()) == null).toList();
         for (ServerPlayerEntity bot : BOTS.values()) {
             if (!bot.isAlive()) continue;
-            int displayedLatency = randomPing();
+            int previousLatency = FAKE_TAB_LATENCIES.getOrDefault(bot.getUuid(), 48);
+            int displayedLatency = randomPing(previousLatency);
             FAKE_TAB_LATENCIES.put(bot.getUuid(), displayedLatency);
             PlayerListS2CPacket packet = new PlayerListS2CPacket(PlayerListS2CPacket.Action.UPDATE_LATENCY, bot);
             for (ServerPlayerEntity viewer : viewers) networkHandler(viewer).sendPacket(packet);
