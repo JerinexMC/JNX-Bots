@@ -123,11 +123,22 @@ public final class MaceController {
                     && !bot.isOnGround() && bot.getVelocity().y < 0.0
                     && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
-                    equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
-                        Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
-                    heroAttack(bot, target, server);
-                    combo.phase = 2;
-                    combo.actionAt = tick + 1;
+                    // Occasionally fake an eat during the fall, then cancel it and
+                    // use that brief item-use window to surprise-swap into a mace hit.
+                    int baitFoodSlot = findBaitFoodSlot(bot);
+                    if (baitFoodSlot >= 0 && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.20f) {
+                        equip(bot, bot.getInventory().getStack(baitFoodSlot).getItem(), server);
+                        bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
+                            bot.getMainHandStack(), Hand.MAIN_HAND);
+                        combo.phase = 8;
+                        combo.actionAt = tick + 1;
+                    } else {
+                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
+                            Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
+                        heroAttack(bot, target, server);
+                        combo.phase = 2;
+                        combo.actionAt = tick + 1;
+                    }
                 } else if (bot.isOnGround() && tick > combo.startedAt + 2) {
                     finish(bot, server);
                 }
@@ -190,6 +201,36 @@ public final class MaceController {
                         recordAttack(bot);
                     }
                     equipBestSword(bot, server);
+                    combo.phase = 3;
+                }
+                return true;
+            }
+            if (combo.phase == 8) {
+                if (tick >= combo.actionAt) {
+                    bot.clearActiveItem();
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && !isMaceCoolingDown(bot)) {
+                        equip(bot, Items.MACE, server);
+                        face(bot, target);
+                        combo.phase = 9;
+                        combo.actionAt = tick + 1;
+                    } else {
+                        combo.phase = 3;
+                    }
+                }
+                return true;
+            }
+            if (combo.phase == 9) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
+                        && !isMaceCoolingDown(bot)) {
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        recordAttack(bot);
+                    }
                     combo.phase = 3;
                 }
                 return true;
@@ -336,6 +377,21 @@ public final class MaceController {
 
     private static boolean isShielding(LivingEntity target) {
         return target.isBlocking() || (target.isUsingItem() && target.getActiveItem().isOf(Items.SHIELD));
+    }
+
+    private static int findBaitFoodSlot(ServerPlayerEntity bot) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            var stack = bot.getInventory().getStack(i);
+            if (stack.isEmpty()) continue;
+            var item = stack.getItem();
+            if (item == Items.GOLDEN_APPLE || item == Items.ENCHANTED_GOLDEN_APPLE
+                || item == Items.COOKED_BEEF || item == Items.COOKED_PORKCHOP
+                || item == Items.COOKED_CHICKEN || item == Items.COOKED_MUTTON
+                || item == Items.BREAD || item == Items.GOLDEN_CARROT
+                || item == Items.BAKED_POTATO || item == Items.CARROT
+                || item == Items.APPLE) return i;
+        }
+        return -1;
     }
 
     private static boolean hasAnyAxe(ServerPlayerEntity bot) {
