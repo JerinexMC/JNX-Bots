@@ -50,6 +50,12 @@ public final class MoleModeController {
         }
         State state = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
         state.active = isMoleEnvironment(bot);
+        // Directional knockback applies to confirmed hits even outside Mole Mode.
+        if (state.pendingLook != null && tick >= state.pendingLookTick) {
+            runPlayerCommand(bot, "look " + state.pendingLook);
+            state.pendingLook = null;
+            state.pendingLookTick = -1;
+        }
         if (!state.active) {
             stopMining(bot, state);
             return false;
@@ -65,14 +71,6 @@ public final class MoleModeController {
                 runPlayerCommand(bot, "attack continuous");
                 return true;
             }
-        }
-
-        // Execute directional displacement one tick after the hit, then return control
-        // to the normal combat aim on the following AI tick.
-        if (state.pendingLook != null && tick >= state.pendingLookTick) {
-            runPlayerCommand(bot, "look " + state.pendingLook);
-            state.pendingLook = null;
-            state.pendingLookTick = -1;
         }
 
         if (tick >= state.nextDownCheck) {
@@ -166,7 +164,7 @@ public final class MoleModeController {
     public static void onSuccessfulHit(ServerPlayerEntity bot, LivingEntity target, long tick) {
         if (bot == null || target == null) return;
         State state = STATES.get(bot.getUuid());
-        if (state == null || !state.active) return;
+        if (state == null) return;
 
         String direction = null;
         BlockPos center = target.getBlockPos();
