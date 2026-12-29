@@ -48,6 +48,8 @@ public final class BotAiController {
     private static final Map<UUID, BoostAssignment> ACTIVE_BOOSTS = new HashMap<>();
     private static final Map<UUID, Long> BOOST_RECALC_TICKS = new HashMap<>();
     private static final Map<String, Long> ATTACKER_SCAN_TICKS = new HashMap<>();
+    private static final Map<String, UUID> TEMP_DEFENSE_TARGETS = new HashMap<>();
+    private static final Map<String, Long> DEFENSE_IGNORE_UNTIL = new HashMap<>();
     private static final Map<String, Long> TEAMMATE_RESCUE_SCAN_TICKS = new HashMap<>();
     private static final Map<String, UUID> TEAMMATE_RESCUE_CACHE = new HashMap<>();
     private static final Map<String, DurabilityComparison> DURABILITY_COMPARISONS = new HashMap<>();
@@ -206,6 +208,12 @@ public final class BotAiController {
         float potionPreviousPitch;
         long potionActionTick;
         int windHealPhase;
+        BlockPos windHealWaterFloor;
+        int underwaterEatPrepTicks;
+        float underwaterEatPreviousPitch;
+        boolean underwaterEatPreparing;
+        int waterEscapePhase;
+        int waterEscapeTicks;
         int windHealSlot = -1;
         int windHealPreviousSlot = -1;
         float windHealPreviousPitch;
@@ -320,6 +328,8 @@ public final class BotAiController {
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
         RECENT_ATTACKERS.remove(id);
+        TEMP_DEFENSE_TARGETS.remove(id);
+        DEFENSE_IGNORE_UNTIL.remove(id);
         DURABILITY_COMPARISONS.remove(id);
     }
 
@@ -330,6 +340,8 @@ public final class BotAiController {
         EmergencyTotemController.reset(bot);
         IncomingWindchargeController.reset(bot);
         STATES.remove(key(botName));
+        TEMP_DEFENSE_TARGETS.remove(key(botName));
+        DEFENSE_IGNORE_UNTIL.remove(key(botName));
         DURABILITY_COMPARISONS.remove(key(botName));
     }
 
@@ -341,6 +353,8 @@ public final class BotAiController {
         IncomingWindchargeController.reset(bot);
         TARGETS.remove(key(botName));
         STATES.remove(key(botName));
+        TEMP_DEFENSE_TARGETS.remove(key(botName));
+        DEFENSE_IGNORE_UNTIL.remove(key(botName));
         DURABILITY_COMPARISONS.remove(key(botName));
     }
 
@@ -373,6 +387,7 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
+            target = resolveTemporaryDefenseTarget(bot, id, target);
             if (PearlPvpController.tick(bot, target, serverTick)) continue;
             // Mace threat checks are handled before other action owners.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
@@ -426,7 +441,12 @@ public final class BotAiController {
             EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
 
-            State state = STATES.computeIfAbsent(id, ignored -> newState(bot, target));
+            State state = STATES.get(id);
+            if (state == null) {
+                state = newState(bot, target);
+                STATES.put(id, state);
+            }
+            if (tickUnderwaterEscape(bot, state)) continue;
             if (!target.getUuid().equals(state.target)) {
                 state = newState(bot, target);
                 STATES.put(id, state);
@@ -839,7 +859,10 @@ public final class BotAiController {
                         state.shieldPressureHits++;
                     }
                     float targetHealthBeforeAttack = target.getHealth();
-                    bot.attack(target);
+                    boolean underwaterMiss = bot.isTouchingWater()
+                        && target.isTouchingWater() && target.isSwimming()
+                        && RANDOM.nextFloat() < 0.30f;
+                    if (!underwaterMiss) bot.attack(target);
                     bot.swingHand(Hand.MAIN_HAND);
                     if (state.firstEncounterAxeActive && target.getHealth() < targetHealthBeforeAttack) {
                         state.firstEncounterAxeHits++;
@@ -1503,7 +1526,16 @@ public final class BotAiController {
     }
 
     private static void updateEncounter(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
-        state.armorDisadvantageMode = isMissingArmor(bot) && !isMissingArmor(target);
+        // A broken/missing opponent helmet ends the armor-advantage retreat condition.
+        // Clear a stale backpedal immediately instead of leaving the bot in a permanent run-away state.
+        boolean armorRetreatStillValid = isMissingArmor(bot) && !isMissingArmor(target)
+            && hasIntactHelmet(target);
+        if (state.armorDisadvantageMode && !armorRetreatStillValid) {
+            if (state.movementMode == 1) state.movementMode = 0;
+            state.movementTicks = 0;
+            state.disengageUntil = 0;
+        }
+        state.armorDisadvantageMode = armorRetreatStillValid;
         while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
             state.hitsTaken.removeFirst();
         }
@@ -2120,6 +2152,28 @@ public final class BotAiController {
             state.windHealThenEat = preEatCharge;
             state.windHealGroundEatUsed = false;
             state.windChargeAttackPending = false;
+            if (preEatCharge && bot.isTouchingWater()) {
+                BlockPos floor = findNearbyWaterFloor(bot);
+                double floorDistance = floor == null ? Double.POSITIVE_INFINITY : bot.getY() - (floor.getY() + 1.0);
+                // At three hearts or less, do not spend precious time reaching a deep floor.
+                if (floor == null || (bot.getHealth() <= 6.0f && floorDistance >= 6.0)) {
+                    if (state.windHealChargeWasSwapped && state.windHealSourceSlot >= 9) {
+                        bot.getInventory().swapSlotWithHotbar(state.windHealSourceSlot);
+                    }
+                    bot.getInventory().setSelectedSlot(state.windHealPreviousSlot);
+                    state.windHealSlot = -1;
+                    state.windHealSourceSlot = -1;
+                    state.windHealChargeWasSwapped = false;
+                    state.windHealThenEat = false;
+                    return false;
+                }
+                state.windHealWaterFloor = floor;
+                state.nextWindchargeHealTick = serverTick + 20;
+                bot.getInventory().setSelectedSlot(chargeSlot);
+                state.windHealPhase = 5;
+                state.windHealTicks = 0;
+                return true;
+            }
             if (preEatCharge) {
                 state.nextWindchargeHealTick = serverTick + 20;
             } else {
@@ -2138,10 +2192,10 @@ public final class BotAiController {
         if (state.windHealPhase == 1) {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
             if (state.windHealThenEat) {
-                // Vertical healing launch: settle at a full 90-degree downward aim
-                // for a complete tick, then jump and use the charge together.
-                bot.setPitch(90.0f);
-                bot.setHeadYaw(bot.getYaw());
+                // Land healing retreat: body faces the escape lane, head looks back at
+                // the opponent, and ordinary combat aim never runs during this sequence.
+                moveForwardLookingBack(bot, target);
+                bot.setPitch(pitchToTarget(bot, target));
                 if (--state.windHealTicks <= 0) {
                     if (bot.isOnGround()) bot.jump();
                     runBotPlayerCommand(bot, "use once");
@@ -2161,8 +2215,40 @@ public final class BotAiController {
             return true;
         }
 
+        if (state.windHealPhase == 5) {
+            bot.getInventory().setSelectedSlot(state.windHealSlot);
+            if (isCobwebbed(bot) || state.windHealWaterFloor == null) {
+                finishWindchargeHeal(bot, state);
+                return false;
+            }
+            if (!moveDiagonallyTowardWaterFloor(bot, state.windHealWaterFloor)) {
+                double horizontalFloorDistance = Math.sqrt(
+                    Math.pow(bot.getX() - (state.windHealWaterFloor.getX() + 0.5), 2.0)
+                        + Math.pow(bot.getZ() - (state.windHealWaterFloor.getZ() + 0.5), 2.0));
+                if (bot.isOnGround() || (bot.getY() <= state.windHealWaterFloor.getY() + 1.25
+                    && horizontalFloorDistance <= 1.5)) {
+                    bot.setPitch(90.0f);
+                    bot.setHeadYaw(bot.getYaw());
+                    bot.jump();
+                    runBotPlayerCommand(bot, "use once");
+                    state.windHealPhase = 6;
+                    state.windHealTicks = 2;
+                }
+            }
+            return true;
+        }
+
+        if (state.windHealPhase == 6) {
+            bot.getInventory().setSelectedSlot(state.windHealSlot);
+            if (--state.windHealTicks > 0) return true;
+            state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(3);
+            state.windHealPhase = 3;
+            return true;
+        }
+
         if (state.windHealPhase == 2) {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
+            if (state.windHealThenEat && !bot.isTouchingWater()) moveForwardLookingBack(bot, target);
             if (--state.windHealTicks > 0) return true;
             bot.setPitch(state.windHealPreviousPitch);
             if (!state.windHealThenEat) {
@@ -2176,7 +2262,8 @@ public final class BotAiController {
 
         if (state.windHealPhase == 3) {
             if (bot.isUsingItem()) {
-                moveBackwardWhileEating(bot, target);
+                if (bot.isTouchingWater()) moveUnderwaterForwardDown(bot);
+                else moveForwardLookingBack(bot, target);
                 return true;
             }
             int foodSlot = -1;
@@ -2216,7 +2303,8 @@ public final class BotAiController {
             if (foodResult.isAccepted()) {
                 state.windHealFoodUsesRemaining--;
                 state.windHealPhase = 4;
-                moveBackwardWhileEating(bot, target);
+                if (bot.isTouchingWater()) moveUnderwaterForwardDown(bot);
+                else moveForwardLookingBack(bot, target);
                 return true;
             }
             restoreWindHealFoodSlot(bot, state);
@@ -2340,6 +2428,7 @@ public final class BotAiController {
         }
         bot.setPitch(state.windHealPreviousPitch);
         state.windHealPhase = 0;
+        state.windHealWaterFloor = null;
         state.windHealSlot = -1;
         state.windHealSourceSlot = -1;
         state.windHealChargeWasSwapped = false;
@@ -2479,6 +2568,11 @@ public final class BotAiController {
         state.potionActionTick = 0L;
     }
 
+    private static boolean hasIntactHelmet(LivingEntity entity) {
+        ItemStack helmet = entity.getEquippedStack(net.minecraft.entity.EquipmentSlot.HEAD);
+        return !helmet.isEmpty() && (!helmet.isDamageable() || helmet.getDamage() < helmet.getMaxDamage());
+    }
+
     private static boolean isMissingArmor(LivingEntity entity) {
         for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
             net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
@@ -2506,11 +2600,32 @@ public final class BotAiController {
         boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
             || crowdedEmergencyEat || armorDisadvantageEat) && bot.getHungerManager().getFoodLevel() < 20;
 
+        if (bot.isTouchingWater() && needsToEat && hasFoodInInventory(bot) && !bot.isUsingItem()) {
+            if (!state.underwaterEatPreparing) {
+                state.underwaterEatPreparing = true;
+                state.underwaterEatPrepTicks = 20;
+                state.underwaterEatPreviousPitch = bot.getPitch();
+            }
+            if (state.underwaterEatPrepTicks > 0) {
+                state.underwaterEatPrepTicks--;
+                moveUnderwaterForwardDown(bot);
+                if (state.underwaterEatPrepTicks > 0) return;
+            }
+            state.underwaterEatPreparing = false;
+            bot.setPitch(state.underwaterEatPreviousPitch);
+        } else if (!bot.isTouchingWater()) {
+            state.underwaterEatPreparing = false;
+            state.underwaterEatPrepTicks = 0;
+        }
+
         if (bot.isUsingItem() && !active.isEmpty() && isFoodItem(Registries.ITEM.getId(active.getItem()).getPath())) {
             if (!state.autoEating) {
                 state.autoEating = true;
-                state.autoEatUsesRemaining = crowded ? 2 + RANDOM.nextInt(2) : 1;
+                state.autoEatUsesRemaining = bot.isTouchingWater()
+                    ? (bot.getHealth() <= 6.0f ? 3 : bot.getHealth() <= 12.0f ? 2 : 1)
+                    : (crowded ? 2 + RANDOM.nextInt(2) : 1);
             }
+            if (bot.isTouchingWater()) moveUnderwaterForwardDown(bot);
             state.autoEatWasUsing = true;
             if (state.armorDisadvantageMode) {
                 state.armorEatHitBaseline = state.hitsTaken.size();
@@ -2547,7 +2662,9 @@ public final class BotAiController {
 
         if (!needsToEat || bot.isUsingItem()) return;
         state.autoEating = true;
-        state.autoEatUsesRemaining = crowded ? 2 + RANDOM.nextInt(2) : 1;
+        state.autoEatUsesRemaining = bot.isTouchingWater()
+            ? (bot.getHealth() <= 6.0f ? 3 : bot.getHealth() <= 12.0f ? 2 : 1)
+            : (crowded ? 2 + RANDOM.nextInt(2) : 1);
         if (startAutoEatUse(bot, state)) {
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
         } else {
@@ -2598,6 +2715,101 @@ public final class BotAiController {
         state.autoEatPreviousSlot = -1;
         state.autoEatSourceSlot = -1;
         state.autoEatWasSwapped = false;
+    }
+
+    private static void moveForwardLookingBack(ServerPlayerEntity bot, LivingEntity target) {
+        float lookYaw = yawToTarget(bot, target);
+        float escapeYaw = MathHelper.wrapDegrees(lookYaw + 180.0f);
+        bot.setYaw(escapeYaw);
+        bot.setHeadYaw(lookYaw);
+        Vec3d forward = new Vec3d(-Math.sin(Math.toRadians(escapeYaw)), 0.0,
+            Math.cos(Math.toRadians(escapeYaw))).normalize().multiply(0.22);
+        bot.forwardSpeed = 1.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(true);
+        bot.setVelocity(forward.x, bot.getVelocity().y, forward.z);
+        if (bot.isOnGround()) bot.jump();
+    }
+
+    private static void moveUnderwaterForwardDown(ServerPlayerEntity bot) {
+        bot.setSwimming(true);
+        bot.setPitch(90.0f);
+        bot.setHeadYaw(bot.getYaw());
+        Vec3d forward = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())), -0.12,
+            Math.cos(Math.toRadians(bot.getYaw()))).normalize().multiply(0.18);
+        bot.forwardSpeed = 1.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(false);
+        bot.setVelocity(forward.x, forward.y, forward.z);
+    }
+
+    private static BlockPos findNearbyWaterFloor(ServerPlayerEntity bot) {
+        BlockPos origin = bot.getBlockPos();
+        BlockPos best = null;
+        double bestScore = Double.MAX_VALUE;
+        var world = bot.getEntityWorld();
+        for (int dy = 1; dy <= 10; dy++) {
+            for (int dx = -2; dx <= 2; dx++) {
+                for (int dz = -2; dz <= 2; dz++) {
+                    BlockPos candidate = origin.add(dx, -dy, dz);
+                    var block = world.getBlockState(candidate);
+                    if (block.isAir() || block.isOf(Blocks.WATER) || !block.getFluidState().isEmpty()) continue;
+                    if (!block.isSolidBlock(world, candidate)) continue;
+                    double score = dy * 1.0 + Math.sqrt(dx * dx + dz * dz) * 1.5;
+                    if (score < bestScore) { bestScore = score; best = candidate; }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static boolean moveDiagonallyTowardWaterFloor(ServerPlayerEntity bot, BlockPos floor) {
+        Vec3d destination = Vec3d.ofCenter(floor).add(0.0, 1.0, 0.0);
+        Vec3d delta = destination.subtract(new Vec3d(bot.getX(), bot.getY(), bot.getZ()));
+        if (delta.length() <= 0.80) return false;
+        Vec3d movement = delta.normalize().multiply(0.18);
+        bot.setSwimming(true);
+        float yaw = (float)(Math.toDegrees(Math.atan2(movement.z, movement.x)) - 90.0);
+        bot.setYaw(yaw);
+        bot.setHeadYaw(yaw);
+        bot.setPitch((float)-Math.toDegrees(Math.atan2(movement.y,
+            Math.sqrt(movement.x * movement.x + movement.z * movement.z))));
+        bot.setVelocity(movement.x, movement.y, movement.z);
+        return true;
+    }
+
+    private static boolean tickUnderwaterEscape(ServerPlayerEntity bot, State state) {
+        if (state.waterEscapePhase == 0 && bot.isTouchingWater() && bot.getAir() <= 60) {
+            state.waterEscapePhase = 1;
+            state.waterEscapeTicks = 100;
+        }
+        if (state.waterEscapePhase == 0) return false;
+        if (state.waterEscapePhase == 1) {
+            bot.setSwimming(true);
+            bot.setPitch(-45.0f);
+            bot.setHeadYaw(bot.getYaw());
+            Vec3d forward = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())), 0.0,
+                Math.cos(Math.toRadians(bot.getYaw()))).normalize().multiply(0.18);
+            bot.setVelocity(forward.x, 0.28, forward.z);
+            if (bot.getAir() >= 290 || --state.waterEscapeTicks <= 0) {
+                state.waterEscapePhase = 2;
+                state.waterEscapeTicks = 10;
+            }
+            return true;
+        }
+        if (state.waterEscapePhase == 2) {
+            if (state.waterEscapeTicks-- > 0) {
+                bot.setSwimming(true);
+                bot.setPitch(45.0f);
+                Vec3d forward = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())), 0.0,
+                    Math.cos(Math.toRadians(bot.getYaw()))).normalize().multiply(0.15);
+                bot.setVelocity(forward.x, -0.18, forward.z);
+                return true;
+            }
+            state.waterEscapePhase = 0;
+            bot.setPitch(0.0f);
+        }
+        return false;
     }
 
     private static void moveBackwardWhileEating(ServerPlayerEntity bot, LivingEntity target) {
@@ -2937,6 +3149,54 @@ public final class BotAiController {
         }
         if (weakest != null) BASE_TARGETS.put(id, weakest.getUuid());
         return weakest;
+    }
+
+    private static LivingEntity resolveTemporaryDefenseTarget(ServerPlayerEntity bot, String id, LivingEntity assigned) {
+        UUID baseId = BASE_TARGETS.get(id);
+        Entity baseEntity = baseId == null ? null : bot.getEntityWorld().getEntity(baseId);
+        if (resolveTeamFightTarget(bot) == null && baseEntity instanceof LivingEntity baseTarget
+            && isCombatTargetAllowed(baseTarget) && baseTarget != bot && !isFriendly(bot, baseTarget)) assigned = baseTarget;
+        if (assigned == null || !assigned.isAlive()) {
+            TEMP_DEFENSE_TARGETS.remove(id);
+            return assigned;
+        }
+        // A vulnerable assigned opponent (five hearts or less) always keeps priority.
+        if (assigned.getHealth() <= 10.0f || bot.squaredDistanceTo(assigned) < 16.0) {
+            TEMP_DEFENSE_TARGETS.remove(id);
+            return assigned;
+        }
+        UUID activeId = TEMP_DEFENSE_TARGETS.get(id);
+        if (activeId != null) {
+            Entity activeEntity = bot.getEntityWorld().getEntity(activeId);
+            if (activeEntity instanceof PlayerEntity active && isCombatTargetAllowed(active)
+                && !isFriendly(bot, active)) {
+                double distance = Math.sqrt(bot.squaredDistanceTo(active));
+                if (distance > 3.5) return active;
+                TEMP_DEFENSE_TARGETS.remove(id);
+                Map<UUID, Long> recent = RECENT_ATTACKERS.get(id);
+                if (recent != null) recent.remove(activeId);
+                DEFENSE_IGNORE_UNTIL.put(id, serverTick + 20);
+                return assigned;
+            }
+            TEMP_DEFENSE_TARGETS.remove(id);
+        }
+        Map<UUID, Long> attackers = RECENT_ATTACKERS.getOrDefault(id, Map.of());
+        if (serverTick < DEFENSE_IGNORE_UNTIL.getOrDefault(id, 0L)) return assigned;
+        PlayerEntity attacker = attackers.entrySet().stream()
+            .filter(entry -> serverTick - entry.getValue() <= 10)
+            .map(entry -> bot.getEntityWorld().getEntity(entry.getKey()))
+            .filter(entity -> entity instanceof PlayerEntity)
+            .map(entity -> (PlayerEntity) entity)
+            .filter(player -> player != bot && isCombatTargetAllowed(player) && !isFriendly(bot, player)
+                && (BotManager.get(player.getName().getString()) == null
+                    || BotConfig.forBot(bot.getName().getString()).targetBots)
+                && bot.squaredDistanceTo(player) <= 36.0)
+            .min(java.util.Comparator.comparingDouble(bot::squaredDistanceTo)).orElse(null);
+        if (attacker != null && bot.squaredDistanceTo(attacker) > 12.25) {
+            TEMP_DEFENSE_TARGETS.put(id, attacker.getUuid());
+            return attacker;
+        }
+        return assigned;
     }
 
     private static void recordNearbyAttackers(ServerPlayerEntity bot, String id) {
