@@ -95,6 +95,7 @@ public final class PearlPvpController {
                 .add(0.0, 1.0, 0.0);
             if (throwPearl(bot, predicted, brain)) {
                 brain.cooldownUntil = tick + PEARL_COOLDOWN_TICKS;
+                brain.previousSlot = -1;
                 scheduleCritJump(brain, distance, tick);
                 return false;
             }
@@ -123,6 +124,7 @@ public final class PearlPvpController {
                         .add(brain.observedPearlVelocity.multiply(8.0)).add(0.0, -2.0, 0.0);
                     if (throwPearl(bot, predictedLanding, brain)) {
                         brain.cooldownUntil = tick + PEARL_COOLDOWN_TICKS;
+                        brain.previousSlot = -1;
                         scheduleCritJump(brain, Math.sqrt(bot.squaredDistanceTo(predictedLanding)), tick);
                         brain.observedPearl = null;
                         return false;
