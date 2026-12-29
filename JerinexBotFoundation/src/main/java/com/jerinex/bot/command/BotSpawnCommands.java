@@ -76,6 +76,45 @@ public final class BotSpawnCommands {
 
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(literal("nexbot")
+            .then(literal("2v2")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 2,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 2,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("3v3")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 3,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 3,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("4v4")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 4,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 4,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
             .then(literal("5v5")
                 .then(argument("kit", StringArgumentType.word())
                     .then(argument("mode", StringArgumentType.word())
@@ -83,11 +122,207 @@ public final class BotSpawnCommands {
                             suggestModes(builder);
                             return builder.buildFuture();
                         })
-                        .executes(ctx -> fiveVFive(ctx.getSource(),
+                        .executes(ctx -> startNvN(ctx.getSource(), 5,
                             StringArgumentType.getString(ctx, "kit"),
                             StringArgumentType.getString(ctx, "mode"))))
-                    .executes(ctx -> fiveVFive(ctx.getSource(),
+                    .executes(ctx -> startNvN(ctx.getSource(), 5,
                         StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("6v6")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 6,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 6,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("7v7")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 7,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 7,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("8v8")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 8,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 8,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("9v9")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 9,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 9,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("10v10")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 10,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 10,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("11v11")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 11,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 11,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("12v12")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 12,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 12,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("13v13")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 13,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 13,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("14v14")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 14,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 14,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("15v15")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 15,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 15,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("16v16")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 16,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 16,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("17v17")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 17,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 17,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("18v18")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 18,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 18,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("19v19")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 19,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 19,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("20v20")
+                .then(argument("kit", StringArgumentType.word())
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> {
+                            suggestModes(builder);
+                            return builder.buildFuture();
+                        })
+                        .executes(ctx -> startNvN(ctx.getSource(), 20,
+                            StringArgumentType.getString(ctx, "kit"),
+                            StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 20,
+                        StringArgumentType.getString(ctx, "kit"), "default")))));
+
 
         dispatcher.register(literal("bot")
             .then(literal("spawn")
@@ -139,10 +374,10 @@ public final class BotSpawnCommands {
         if (botTeam != null) botTeam.setColor(Formatting.RESET);
     }
 
-    private static int fiveVFive(ServerCommandSource source, String kit, String mode) {
+    private static int startNvN(ServerCommandSource source, int teamSize, String kit, String mode) {
         ServerPlayerEntity player = source.getPlayer();
         if (player == null) {
-            source.sendError(Text.literal("Run /nexbot 5v5 as a player."));
+            source.sendError(Text.literal("Run /nexbot " + teamSize + "v" + teamSize + " as a player."));
             return 0;
         }
         if (!BotKitManager.exists(kit)) {
@@ -163,12 +398,14 @@ public final class BotSpawnCommands {
             source.getServer().getScoreboard().addScoreHolderToTeam(player.getName().getString(), playerTeam);
 
             Set<String> used = new HashSet<>();
-            List<String> allyNames = pickNames(4, mode, used);
-            List<String> enemyNames = pickNames(5, mode, used);
-            if (allyNames.size() < 4 || enemyNames.size() < 5) {
-                source.sendError(Text.literal("Not enough unused names are available for a full 5v5. Despawn some named bots and try again."));
+            List<String> allyNames = pickNames(teamSize - 1, mode, used);
+            List<String> enemyNames = pickNames(teamSize, mode, used);
+            if (allyNames.size() < teamSize - 1 || enemyNames.size() < teamSize) {
+                source.sendError(Text.literal("Not enough unused names are available for a full " + teamSize + "v" + teamSize
+                    + ". Despawn some named bots and try again."));
                 return 0;
             }
+
             Vec3d forward = player.getRotationVec(1.0F);
             double baseX = player.getX();
             double baseZ = player.getZ();
@@ -176,18 +413,18 @@ public final class BotSpawnCommands {
             int kitsGiven = 0;
             int joined = 0;
 
-            for (int i = 0; i < 9; i++) {
-                boolean ally = i < 4;
-                String name = ally ? allyNames.get(i) : enemyNames.get(i - 4);
+            for (int i = 0; i < (teamSize * 2 - 1); i++) {
+                boolean ally = i < teamSize - 1;
+                int teamIndex = ally ? i : i - (teamSize - 1);
+                String name = ally ? allyNames.get(teamIndex) : enemyNames.get(teamIndex);
                 double x;
                 double z;
                 if (ally) {
-                    double angle = (Math.PI * 2.0 * i / 4.0) + Math.PI / 4.0;
+                    double angle = (Math.PI * 2.0 * i / Math.max(1, teamSize - 1)) + Math.PI / 4.0;
                     x = baseX + Math.cos(angle) * 3.0;
                     z = baseZ + Math.sin(angle) * 3.0;
                 } else {
-                    int enemyIndex = i - 4;
-                    double side = (enemyIndex - 2) * 2.2;
+                    double side = (teamIndex - (teamSize - 1) / 2.0) * 2.2;
                     x = baseX + forward.x * 30.0 + (-forward.z) * side;
                     z = baseZ + forward.z * 30.0 + forward.x * side;
                 }
@@ -198,9 +435,8 @@ public final class BotSpawnCommands {
                     continue;
                 }
 
-                String difficulty = difficultyFor(mode);
                 try {
-                    ServerPlayerEntity bot = BotManager.spawnAt(name, source, difficulty,
+                    ServerPlayerEntity bot = BotManager.spawnAt(name, source, difficultyFor(mode),
                         new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
                     spawned++;
                     Team team = ally ? playerTeam : botTeam;
@@ -215,16 +451,16 @@ public final class BotSpawnCommands {
             int totalSpawned = spawned;
             int totalKits = kitsGiven;
             int immediatelyRegistered = joined;
-            source.sendFeedback(() -> Text.literal("5v5 started: you + 4 TeamPlayer bots versus 5 TeamBot bots. "
+            source.sendFeedback(() -> Text.literal(teamSize + "v" + teamSize + " started: you + "
+                + (teamSize - 1) + " TeamPlayer bots versus " + teamSize + " TeamBot bots. "
                 + "Spawn requests: " + totalSpawned + ", bots registered immediately: " + immediatelyRegistered
                 + ", kits applied or queued: " + totalKits + ". TeamPlayer and TeamBot are ready."), false);
             return totalSpawned;
         } catch (Exception exception) {
-            source.sendError(Text.literal("Could not start 5v5: " + exception.getMessage()));
+            source.sendError(Text.literal("Could not start " + teamSize + "v" + teamSize + ": " + exception.getMessage()));
             return 0;
         }
     }
-
 
     private static int spawnRandom(ServerCommandSource source, String mode) {
         if (!validMode(mode)) {
