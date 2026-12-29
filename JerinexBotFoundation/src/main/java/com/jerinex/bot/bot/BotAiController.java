@@ -1521,9 +1521,15 @@ public final class BotAiController {
 
     private static void updateEncounter(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
         // A broken/missing opponent helmet ends the armor-advantage retreat condition.
-        // Do not keep retreating just because the bot's own armor is damaged.
-        state.armorDisadvantageMode = isMissingArmor(bot) && !isMissingArmor(target)
+        // Clear a stale backpedal immediately instead of leaving the bot in a permanent run-away state.
+        boolean armorRetreatStillValid = isMissingArmor(bot) && !isMissingArmor(target)
             && hasIntactHelmet(target);
+        if (state.armorDisadvantageMode && !armorRetreatStillValid) {
+            if (state.movementMode == 1) state.movementMode = 0;
+            state.movementTicks = 0;
+            state.disengageUntil = 0;
+        }
+        state.armorDisadvantageMode = armorRetreatStillValid;
         while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
             state.hitsTaken.removeFirst();
         }
@@ -2217,7 +2223,7 @@ public final class BotAiController {
                     && horizontalFloorDistance <= 1.5)) {
                     bot.setPitch(90.0f);
                     bot.setHeadYaw(bot.getYaw());
-                    if (bot.isOnGround()) bot.jump();
+                    bot.jump();
                     runBotPlayerCommand(bot, "use once");
                     state.windHealPhase = 6;
                     state.windHealTicks = 2;
