@@ -31,6 +31,8 @@ public final class PearlPvpController {
         long cooldownUntil;
         UUID observedPearl;
         long observedPearlTick;
+        Vec3d observedPearlPosition = Vec3d.ZERO;
+        Vec3d observedPearlVelocity = Vec3d.ZERO;
         boolean healing;
         boolean waitingForMeal;
         int mealsRemaining;
@@ -110,12 +112,16 @@ public final class PearlPvpController {
                     brain.observedPearl = escapePearl.getUuid();
                     brain.observedPearlTick = tick;
                 }
+                brain.observedPearlPosition = escapePearl.getPos();
+                brain.observedPearlVelocity = escapePearl.getVelocity();
+            }
+            if (brain.observedPearl != null && tick - brain.observedPearlTick <= 40L) {
                 long reaction = difficulty.equals("hard")
                     ? (RANDOM.nextFloat() < 0.35f ? 5L : 10L) : 20L;
-                if (tick - brain.observedPearlTick >= reaction) {
-                    Vec3d velocity = escapePearl.getVelocity();
-                    Vec3d predictedLanding = escapePearl.getPos().add(velocity.multiply(8.0))
-                        .add(0.0, -2.0, 0.0);
+                if (tick - brain.observedPearlTick >= reaction
+                    && brain.observedPearlVelocity.lengthSquared() > 0.001) {
+                    Vec3d predictedLanding = brain.observedPearlPosition
+                        .add(brain.observedPearlVelocity.multiply(8.0)).add(0.0, -2.0, 0.0);
                     if (throwPearl(bot, predictedLanding, brain)) {
                         brain.cooldownUntil = tick + PEARL_COOLDOWN_TICKS;
                         scheduleCritJump(brain, Math.sqrt(bot.squaredDistanceTo(predictedLanding)), tick);
