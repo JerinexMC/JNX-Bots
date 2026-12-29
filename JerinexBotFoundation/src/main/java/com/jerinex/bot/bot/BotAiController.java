@@ -328,6 +328,8 @@ public final class BotAiController {
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
         RECENT_ATTACKERS.remove(id);
+        TEMP_DEFENSE_TARGETS.remove(id);
+        DEFENSE_IGNORE_UNTIL.remove(id);
         DURABILITY_COMPARISONS.remove(id);
     }
 
@@ -338,6 +340,8 @@ public final class BotAiController {
         EmergencyTotemController.reset(bot);
         IncomingWindchargeController.reset(bot);
         STATES.remove(key(botName));
+        TEMP_DEFENSE_TARGETS.remove(key(botName));
+        DEFENSE_IGNORE_UNTIL.remove(key(botName));
         DURABILITY_COMPARISONS.remove(key(botName));
     }
 
@@ -2206,7 +2210,11 @@ public final class BotAiController {
                 return false;
             }
             if (!moveDiagonallyTowardWaterFloor(bot, state.windHealWaterFloor)) {
-                if (bot.isOnGround() || bot.getY() <= state.windHealWaterFloor.getY() + 2.0) {
+                double horizontalFloorDistance = Math.sqrt(
+                    Math.pow(bot.getX() - (state.windHealWaterFloor.getX() + 0.5), 2.0)
+                        + Math.pow(bot.getZ() - (state.windHealWaterFloor.getZ() + 0.5), 2.0));
+                if (bot.isOnGround() || (bot.getY() <= state.windHealWaterFloor.getY() + 1.25
+                    && horizontalFloorDistance <= 1.5)) {
                     bot.setPitch(90.0f);
                     bot.setHeadYaw(bot.getYaw());
                     if (bot.isOnGround()) bot.jump();
@@ -3132,12 +3140,16 @@ public final class BotAiController {
     }
 
     private static LivingEntity resolveTemporaryDefenseTarget(ServerPlayerEntity bot, String id, LivingEntity assigned) {
+        UUID baseId = BASE_TARGETS.get(id);
+        Entity baseEntity = baseId == null ? null : bot.getEntityWorld().getEntity(baseId);
+        if (baseEntity instanceof LivingEntity baseTarget && isCombatTargetAllowed(baseTarget)
+            && baseTarget != bot && !isFriendly(bot, baseTarget)) assigned = baseTarget;
         if (assigned == null || !assigned.isAlive()) {
             TEMP_DEFENSE_TARGETS.remove(id);
             return assigned;
         }
         // A vulnerable assigned opponent (five hearts or less) always keeps priority.
-        if (assigned.getHealth() <= 10.0f || bot.squaredDistanceTo(assigned) <= 16.0) {
+        if (assigned.getHealth() <= 10.0f || bot.squaredDistanceTo(assigned) < 16.0) {
             TEMP_DEFENSE_TARGETS.remove(id);
             return assigned;
         }
