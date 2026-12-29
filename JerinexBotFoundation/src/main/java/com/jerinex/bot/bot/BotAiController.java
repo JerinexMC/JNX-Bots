@@ -1210,6 +1210,13 @@ public final class BotAiController {
 
     private static void equipCombatWeapon(ServerPlayerEntity bot, LivingEntity target, State state) {
         if (state.autoEating && bot.isUsingItem() && !isStandingOnPressurePlate(target)) return;
+        // Once the opponent is caught in a cobweb, the opening axe feint is over.
+        // Do not keep holding an axe or a utility item while attacking a trapped target.
+        if (isCobwebbed(target) && state.firstEncounterAxeActive) {
+            state.firstEncounterAxeActive = false;
+            state.firstEncounterAxeHits = 0;
+            state.firstEncounterAxeHitsRequired = 0;
+        }
         // Pressure-plate trap: stop presenting utility items and hold a real damage weapon.
         if (isStandingOnPressurePlate(target) && !state.axeBreakReady) {
             state.firstEncounterAxeActive = false;
