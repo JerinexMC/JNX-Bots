@@ -36,6 +36,9 @@ public final class PearlPvpController {
         int mealsRemaining;
         int previousSlot = -1;
         int mealSlot = -1;
+        boolean waitingForTeleport;
+        Vec3d escapeOrigin = Vec3d.ZERO;
+        long teleportWaitUntil;
         boolean jumpPending;
         long jumpTick;
     }
@@ -47,7 +50,7 @@ public final class PearlPvpController {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuid(), ignored -> new Brain());
 
-        if (brain.healing) return tickHealing(bot, brain);
+        if (brain.healing) return tickHealing(bot, brain, tick);
 
         // Execute the crit jump about five ticks before the estimated pearl arrival.
         if (brain.jumpPending && tick >= brain.jumpTick) {
@@ -73,6 +76,9 @@ public final class PearlPvpController {
                 brain.healing = true;
                 brain.mealsRemaining = chooseMeals(bot, distance);
                 brain.waitingForMeal = false;
+                brain.waitingForTeleport = true;
+                brain.escapeOrigin = bot.getPos();
+                brain.teleportWaitUntil = tick + 30L;
                 return true;
             }
         }
@@ -96,7 +102,9 @@ public final class PearlPvpController {
         // Detect a target's escape pearl while it is still close enough to intercept.
         if (target.getHealth() <= 10.0f && bot.getHealth() >= target.getHealth() + 4.0f
             && distance <= 5.0 && tick >= brain.cooldownUntil) {
-            EnderPearlEntity escapePearl = findTargetPearl(bot, target);
+            Entity observed = brain.observedPearl == null ? null : bot.getEntityWorld().getEntity(brain.observedPearl);
+            EnderPearlEntity escapePearl = observed instanceof EnderPearlEntity pearl && pearl.isAlive()
+                && pearl.getOwner() == target ? pearl : findTargetPearl(bot, target);
             if (escapePearl != null) {
                 if (!escapePearl.getUuid().equals(brain.observedPearl)) {
                     brain.observedPearl = escapePearl.getUuid();
@@ -124,7 +132,11 @@ public final class PearlPvpController {
         return false;
     }
 
-    private static boolean tickHealing(ServerPlayerEntity bot, Brain brain) {
+    private static boolean tickHealing(ServerPlayerEntity bot, Brain brain, long tick) {
+        if (brain.waitingForTeleport) {
+            if (bot.squaredDistanceTo(brain.escapeOrigin) < 9.0 && tick < brain.teleportWaitUntil) return true;
+            brain.waitingForTeleport = false;
+        }
         if (brain.waitingForMeal) {
             if (bot.isUsingItem()) return true;
             brain.waitingForMeal = false;
@@ -143,6 +155,8 @@ public final class PearlPvpController {
                     brain.waitingForMeal = true;
                     return true;
                 }
+                if (brain.mealSlot >= 9) bot.getInventory().swapSlotWithHotbar(brain.mealSlot);
+                brain.mealSlot = -1;
             }
             brain.mealsRemaining = 0;
         }
