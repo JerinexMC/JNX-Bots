@@ -86,7 +86,7 @@ public final class MaceController {
                     }
                     if (tick < combo.actionAt) return true;
                     faceDown(bot);
-                    bot.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 6, 2, true, false, false));
+                    bot.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 8, 4, true, false, false));
                     // Jump and release the wind charge in this same tick, after the
                     // bot has already spent a tick fully looking at the ground.
                     if (bot.isOnGround()) bot.jump();
@@ -207,7 +207,13 @@ public final class MaceController {
     }
 
     private static boolean isMaceOpportunity(LivingEntity target) {
-        return target.getHealth() <= 8.0f || holdsGoldenApple(target) || isCobwebbed(target);
+        return target.getHealth() <= 8.0f || holdsGoldenApple(target) || isCobwebbed(target)
+            || hasShieldDisabled(target);
+    }
+
+    private static boolean hasShieldDisabled(LivingEntity target) {
+        return target instanceof PlayerEntity player
+            && player.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack());
     }
 
     private static boolean holdsGoldenApple(LivingEntity target) {

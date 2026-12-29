@@ -194,6 +194,13 @@ public final class BotAiController {
         int armorEatHitBaseline;
         long nextArmorEatTick;
         long nextAutoPotionTick;
+        int potionPhase;
+        int potionSourceSlot = -1;
+        int potionHotbarSlot = -1;
+        int potionPreviousSlot = -1;
+        boolean potionWasSwapped;
+        float potionPreviousPitch;
+        long potionActionTick;
         int windHealPhase;
         int windHealSlot = -1;
         int windHealPreviousSlot = -1;
@@ -2307,6 +2314,24 @@ public final class BotAiController {
 
     private static boolean updateAutoPotions(ServerPlayerEntity bot, State state, LivingEntity target,
                                                double distance, BotConfig config) {
+        // Potion use is a short, owned sequence: equip first, aim down for a full tick,
+        // throw on the next tick, then restore any displaced inventory item.
+        if (state.potionPhase == 1) {
+            bot.getInventory().setSelectedSlot(state.potionHotbarSlot);
+            bot.setPitch(90.0f);
+            bot.setHeadYaw(bot.getYaw());
+            if (serverTick >= state.potionActionTick) {
+                runBotPlayerCommand(bot, "use once");
+                state.potionPhase = 2;
+                state.potionActionTick = serverTick + 1;
+            }
+            return true;
+        }
+        if (state.potionPhase == 2) {
+            if (serverTick < state.potionActionTick) return true;
+            finishSplashPotion(bot, state);
+            return false;
+        }
         if (!config.autoPotsEnabled || serverTick < state.nextAutoPotionTick
             || bot.isUsingItem() || state.autoEating || hasExternalPriorityAction(bot)) return false;
         state.nextAutoPotionTick = serverTick + 10;
@@ -2315,7 +2340,7 @@ public final class BotAiController {
         // If the opponent is webbed, let the food routine handle recovery instead.
         if (isMissingArmor(bot) && bot.getHealth() <= 6.0f && distance <= 4.0 && !isCobwebbed(target)) {
             int healingSlot = findPotionSlot(bot, true);
-            if (healingSlot >= 0) return throwSplashPotion(bot, healingSlot);
+            if (healingSlot >= 0) return throwSplashPotion(bot, state, healingSlot);
         }
 
         for (int slot = 0; slot < bot.getInventory().size(); slot++) {
@@ -2330,7 +2355,7 @@ public final class BotAiController {
                 hasBeneficialEffect = true;
                 if (!bot.hasStatusEffect(effect.getEffectType())) effectMissing = true;
             }
-            if (hasBeneficialEffect && effectMissing) return throwSplashPotion(bot, slot);
+            if (hasBeneficialEffect && effectMissing) return throwSplashPotion(bot, state, slot);
         }
         return false;
     }
@@ -2348,18 +2373,21 @@ public final class BotAiController {
         return -1;
     }
 
-    private static boolean throwSplashPotion(ServerPlayerEntity bot, int sourceSlot) {
+    private static boolean throwSplashPotion(ServerPlayerEntity bot, State state, int sourceSlot) {
         var inventory = bot.getInventory();
+        if (sourceSlot < 0 || sourceSlot >= inventory.size()) return false;
         int previousSelected = inventory.getSelectedSlot();
-        int previousHotbar = previousSelected;
-        boolean swappedFromMainInventory = sourceSlot >= 9;
-        if (swappedFromMainInventory) {
+        int hotbarSlot = sourceSlot;
+        boolean swapped = sourceSlot >= 9;
+        if (swapped) {
             int temporarySlot = -1;
+            // Prefer an empty slot; otherwise borrow a genuinely expendable utility slot.
             for (int slot = 0; slot < 9; slot++) {
                 if (inventory.getStack(slot).isEmpty()) { temporarySlot = slot; break; }
             }
             if (temporarySlot < 0) {
                 for (int slot = 0; slot < 9; slot++) {
+                    if (slot == previousSelected) continue;
                     ItemStack candidate = inventory.getStack(slot);
                     if (candidate.isEmpty()) { temporarySlot = slot; break; }
                     String id = Registries.ITEM.getId(candidate.getItem()).getPath();
@@ -2368,22 +2396,44 @@ public final class BotAiController {
                         || id.equals("oak_log") || id.equals("stick")) { temporarySlot = slot; break; }
                 }
             }
+            // Last resort: borrow the currently selected slot, but preserve and restore its contents.
             if (temporarySlot < 0) temporarySlot = previousSelected;
             inventory.setSelectedSlot(temporarySlot);
             inventory.swapSlotWithHotbar(sourceSlot);
-        } else {
-            inventory.setSelectedSlot(sourceSlot);
+            hotbarSlot = temporarySlot;
         }
 
-        float previousPitch = bot.getPitch();
-        bot.setPitch(90.0f);
-        bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
-        bot.setPitch(previousPitch);
+        state.potionPreviousSlot = previousSelected;
+        state.potionHotbarSlot = hotbarSlot;
+        state.potionSourceSlot = sourceSlot;
+        state.potionWasSwapped = swapped;
+        state.potionPreviousPitch = bot.getPitch();
+        state.potionPhase = 1;
+        state.potionActionTick = serverTick + 1;
 
-        if (swappedFromMainInventory) inventory.swapSlotWithHotbar(sourceSlot);
-        inventory.setSelectedSlot(previousHotbar);
-        inventory.markDirty();
+        inventory.setSelectedSlot(hotbarSlot);
+        bot.setPitch(90.0f);
+        bot.setHeadYaw(bot.getYaw());
+        runBotPlayerCommand(bot, "hotbar " + (hotbarSlot + 1));
         return true;
+    }
+
+    private static void finishSplashPotion(ServerPlayerEntity bot, State state) {
+        var inventory = bot.getInventory();
+        if (state.potionWasSwapped && state.potionSourceSlot >= 9
+            && state.potionSourceSlot < inventory.size()) {
+            inventory.swapSlotWithHotbar(state.potionSourceSlot);
+        }
+        inventory.setSelectedSlot(Math.max(0, Math.min(8, state.potionPreviousSlot)));
+        inventory.markDirty();
+        bot.setPitch(state.potionPreviousPitch);
+        bot.setHeadYaw(bot.getYaw());
+        state.potionPhase = 0;
+        state.potionSourceSlot = -1;
+        state.potionHotbarSlot = -1;
+        state.potionPreviousSlot = -1;
+        state.potionWasSwapped = false;
+        state.potionActionTick = 0L;
     }
 
     private static boolean isMissingArmor(LivingEntity entity) {
