@@ -5,6 +5,7 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.Items;
+import net.minecraft.component.DataComponentTypes;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -239,7 +240,7 @@ public final class MoleModeController {
 
     private static boolean hasFood(ServerPlayerEntity bot) {
         for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
-            if (bot.getInventory().getStack(i).getItem().getFoodComponent() != null) return true;
+            if (bot.getInventory().getStack(i).get(DataComponentTypes.FOOD) != null) return true;
         }
         return false;
     }
@@ -248,7 +249,7 @@ public final class MoleModeController {
         if (bot.isUsingItem()) return true;
         for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
             var stack = bot.getInventory().getStack(slot);
-            if (stack.isEmpty() || stack.getItem().getFoodComponent() == null) continue;
+            if (stack.isEmpty() || stack.get(DataComponentTypes.FOOD) == null) continue;
             int previous = bot.getInventory().getSelectedSlot();
             if (slot >= 9) {
                 bot.getInventory().swapSlotWithHotbar(slot);
