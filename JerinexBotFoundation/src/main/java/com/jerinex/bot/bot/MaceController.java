@@ -89,6 +89,8 @@ public final class MaceController {
                         return true;
                     }
                     if (tick < combo.actionAt) return true;
+                    // Never spend the wind charge while airborne; wait until grounded.
+                    if (!bot.isOnGround()) return true;
                     faceDown(bot);
                     bot.addStatusEffect(new StatusEffectInstance(StatusEffects.JUMP_BOOST, 8, 4, true, false, false));
                     // Jump and release the wind charge in this same tick, after the
