@@ -181,7 +181,7 @@ public final class MoleModeController {
             center.up().north(), center.up().south(), center.up().east(), center.up().west()
         }) {
             if (!isLeverOrButton(world(bot).getBlockState(pos))) continue;
-            Vec3d offset = Vec3d.ofCenter(pos).subtract(target.getPos());
+            Vec3d offset = Vec3d.ofCenter(pos).subtract(new Vec3d(target.getX(), target.getY(), target.getZ()));
             double side = offset.dotProduct(right);
             double front = offset.dotProduct(forward);
             double score = Math.abs(side) > 0.35 ? Math.abs(side) + 0.25 : -front;
