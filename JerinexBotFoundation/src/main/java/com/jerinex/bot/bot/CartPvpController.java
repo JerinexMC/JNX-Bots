@@ -68,14 +68,15 @@ public final class CartPvpController {
 
         double distance = Math.sqrt(bot.squaredDistanceTo(preferredTarget));
         boolean targetWebbed = isCobwebbed(preferredTarget);
+        // A complete cart kit should be used proactively as soon as the opponent is within four blocks.
+        boolean closeCartOpportunity = distance <= 4.0;
         boolean lowHealthNear = preferredTarget.getHealth() <= 10.0f && distance <= 8.0;
-        // A cobwebbed opponent is the preferred cart opportunity, not a low-probability roll.
         boolean webbedOpportunity = targetWebbed && distance <= 10.0;
-        if (!lowHealthNear && !webbedOpportunity) return false;
+        if (!closeCartOpportunity && !lowHealthNear && !webbedOpportunity) return false;
 
         int railSlot = findSlot(bot, Items.RAIL, false);
         int cartSlot = findSlot(bot, Items.TNT_MINECART, false);
-        int bowSlot = findSlot(bot, Items.BOW, true);
+        int bowSlot = findSlot(bot, Items.BOW, false);
         int arrowSlot = findSlot(bot, Items.ARROW, false);
         if (railSlot < 0 || cartSlot < 0 || bowSlot < 0 || arrowSlot < 0) return false;
 
@@ -259,8 +260,13 @@ public final class CartPvpController {
 
     private static boolean isValidCartGround(World world, BlockPos ground) {
         BlockPos rail = ground.up();
+        BlockPos cartSpace = rail.up();
         return world.getBlockState(ground).isSolidBlock(world, ground)
+            && world.getFluidState(ground).isEmpty()
             && world.getBlockState(rail).isAir()
+            && world.getFluidState(rail).isEmpty()
+            && world.getBlockState(cartSpace).isAir()
+            && world.getFluidState(cartSpace).isEmpty()
             && Blocks.RAIL.getDefaultState().canPlaceAt(world, rail);
     }
 
