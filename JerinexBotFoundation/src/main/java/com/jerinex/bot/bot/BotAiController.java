@@ -1653,7 +1653,19 @@ public final class BotAiController {
             state.targetRetreatTicks = Math.max(0, state.targetRetreatTicks - 2);
         }
         state.previousTargetDistance = distance;
-        if (BotConfig.forBot(bot.getName().getString()).jukes && state.jukeStep == 0 && state.movementTicks <= 0
+        boolean suppressJukesForFoodFinish = hasFoodInInventory(bot) && target.getHealth() <= 10.0f;
+        if (suppressJukesForFoodFinish && state.jukeStep > 0) {
+            // Once a food-carrying bot has a low-health opponent, stop any active
+            // lateral feint/fake-approach sequence and commit to the chase.
+            state.jukeStep = 0;
+            if (state.movementMode == 1 || state.movementMode == 4
+                || state.movementMode == 7 || state.movementMode == 8
+                || state.movementMode == 9) {
+                state.movementMode = 0;
+                state.movementTicks = 0;
+            }
+        }
+        if (!suppressJukesForFoodFinish && BotConfig.forBot(bot.getName().getString()).jukes && state.jukeStep == 0 && state.movementTicks <= 0
             && (bot.isOnGround() || countBotsTargeting(target) >= 3)
             && serverTick >= state.nextJukeTick && distance >= 3.0
             && ((state.hitsTaken.size() >= 2) || state.targetRetreatTicks >= 20
@@ -1677,7 +1689,7 @@ public final class BotAiController {
             state.nextJukeTick = serverTick + 60;
         }
 
-        if (BotConfig.forBot(bot.getName().getString()).jukes && BotConfig.forBot(bot.getName().getString()).backawayJuke && distance >= 2.65 && distance <= 2.95
+        if (!suppressJukesForFoodFinish && BotConfig.forBot(bot.getName().getString()).jukes && BotConfig.forBot(bot.getName().getString()).backawayJuke && distance >= 2.65 && distance <= 2.95
             && state.movementTicks <= 0 && RANDOM.nextFloat() < 0.12f) {
             state.movementMode = 1;
             state.movementTicks = BotConfig.forBot(bot.getName().getString()).backawayMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.forBot(bot.getName().getString()).backawayMaxTicks - BotConfig.forBot(bot.getName().getString()).backawayMinTicks + 1));
@@ -2079,21 +2091,16 @@ public final class BotAiController {
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
         horizontal = horizontal.multiply(shieldMoveMultiplier);
-        // Account for ice's high slipperiness when steering the bot's horizontal velocity.
-        // Vanilla applies ground friction after travel; the controller scales its target
-        // and steering step so retained ice momentum does not make it overshoot.
-        float groundSlipperiness = bot.getEntityWorld().getBlockState(bot.getBlockPos().down())
-            .getBlock().getSlipperiness();
-        double surfaceSpeedScale = groundSlipperiness >= 0.98f
-            ? 0.60 / groundSlipperiness : 1.0;
-        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * surfaceSpeedScale * shieldMoveMultiplier;
+        // Ice already preserves horizontal momentum through vanilla friction.
+        // Do not reduce the bot's speed cap or acceleration on slippery blocks:
+        // doing so makes it noticeably slower than a player while bunny hopping.
+        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * shieldMoveMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
         Vec3d change = horizontal.subtract(current);
-        double acceleration = bot.isOnGround()
-            ? 0.085 * surfaceSpeedScale : 0.050;
+        double acceleration = bot.isOnGround() ? 0.085 : 0.050;
         if (change.lengthSquared() > acceleration * acceleration) {
             change = change.normalize().multiply(acceleration);
         }
