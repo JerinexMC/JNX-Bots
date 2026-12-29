@@ -7,6 +7,7 @@ import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.projectile.thrown.EnderPearlEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
@@ -127,6 +128,8 @@ public final class PearlPvpController {
         if (brain.waitingForMeal) {
             if (bot.isUsingItem()) return true;
             brain.waitingForMeal = false;
+            if (brain.mealSlot >= 9) bot.getInventory().swapSlotWithHotbar(brain.mealSlot);
+            brain.mealSlot = -1;
             brain.mealsRemaining--;
         }
         if (brain.mealsRemaining > 0) {
@@ -152,14 +155,13 @@ public final class PearlPvpController {
     private static int chooseMeals(ServerPlayerEntity bot, double oldDistance) {
         if (bot.getHungerManager().getFoodLevel() >= 19
             && bot.getHungerManager().getSaturationLevel() >= 8.0f) return 1;
-        if (oldDistance < 8.0) return 1;
-        if (oldDistance < 12.0) return 2;
+        if (bot.getHungerManager().getFoodLevel() >= 16) return 2;
         return 3;
     }
 
     private static boolean isEating(LivingEntity entity) {
         return entity.isUsingItem() && !entity.getActiveItem().isEmpty()
-            && entity.getActiveItem().getItem().getFoodComponent() != null;
+            && isFoodId(Registries.ITEM.getId(entity.getActiveItem().getItem()).getPath());
     }
 
     private static Vec3d findEscapeLanding(ServerPlayerEntity bot, LivingEntity target) {
@@ -171,7 +173,6 @@ public final class PearlPvpController {
 
         Vec3d best = null;
         double bestDistance = Double.MAX_VALUE;
-        BlockPos targetPos = target.getBlockPos();
         for (int distance = 7; distance <= 16; distance++) {
             Vec3d center = new Vec3d(target.getX(), target.getY(), target.getZ()).add(away.multiply(distance));
             BlockPos base = BlockPos.ofFloored(center);
@@ -222,6 +223,7 @@ public final class PearlPvpController {
         if (pearlSlot < 0) return false;
         int previous = bot.getInventory().getSelectedSlot();
         if (brain.previousSlot < 0) brain.previousSlot = previous;
+        boolean swapped = pearlSlot >= 9;
         selectSlot(bot, pearlSlot);
         Vec3d aim = destination.subtract(bot.getEyePos());
         if (aim.lengthSquared() < 0.001) {
@@ -232,13 +234,14 @@ public final class PearlPvpController {
         var result = bot.interactionManager.interactItem(
             bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
         bot.getInventory().setSelectedSlot(previous);
+        if (swapped) bot.getInventory().swapSlotWithHotbar(pearlSlot);
         return result.isAccepted();
     }
 
     private static int findFoodSlot(ServerPlayerEntity bot) {
         for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
             ItemStack stack = bot.getInventory().getStack(i);
-            if (!stack.isEmpty() && stack.getItem().getFoodComponent() != null) return i;
+            if (!stack.isEmpty() && isFoodId(Registries.ITEM.getId(stack.getItem()).getPath())) return i;
         }
         return -1;
     }
@@ -250,13 +253,23 @@ public final class PearlPvpController {
         return -1;
     }
 
-    private static void selectSlot(ServerPlayerEntity bot, int slot) {
-        if (slot < 0 || slot >= bot.getInventory().size()) return;
+    private static int selectSlot(ServerPlayerEntity bot, int slot) {
+        if (slot < 0 || slot >= bot.getInventory().size()) return -1;
         if (slot >= 9) {
             bot.getInventory().swapSlotWithHotbar(slot);
-            bot.getInventory().setSelectedSlot(bot.getInventory().getSelectedSlot());
-        } else {
-            bot.getInventory().setSelectedSlot(slot);
+            return slot;
         }
+        bot.getInventory().setSelectedSlot(slot);
+        return -1;
+    }
+
+    private static boolean isFoodId(String id) {
+        return id.contains("apple") || id.contains("bread") || id.contains("beef")
+            || id.contains("porkchop") || id.contains("chicken") || id.contains("mutton")
+            || id.contains("rabbit") || id.contains("fish") || id.contains("potato")
+            || id.contains("carrot") || id.contains("stew") || id.contains("cookie")
+            || id.contains("melon") || id.contains("chorus_fruit") || id.contains("beetroot")
+            || id.contains("pie") || id.contains("berries") || id.contains("kelp")
+            || id.contains("honey_bottle") || id.contains("rotten_flesh") || id.contains("spider_eye");
     }
 }
