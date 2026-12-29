@@ -19,6 +19,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.entity.projectile.WindChargeEntity;
 import com.jerinex.bot.bot.IncomingWindchargeController;
+import com.jerinex.bot.bot.AdvancedChaseController;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
@@ -85,6 +86,7 @@ public final class JerinexBot implements ModInitializer {
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
             if (entity instanceof WindChargeEntity windCharge) {
                 IncomingWindchargeController.onWindChargeLaunched(windCharge);
+                AdvancedChaseController.onWindChargeLaunched(windCharge, BotAiController.currentTick());
                 MaceThreatController.onWindChargeLaunched(windCharge);
             }
         });
