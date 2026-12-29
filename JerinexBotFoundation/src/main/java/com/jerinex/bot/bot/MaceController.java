@@ -144,7 +144,49 @@ public final class MaceController {
                         // Set the cooldown after issuing the attack so the event-level
                         // guard does not cancel this very first swing.
                         recordAttack(bot);
+                        // With cooldown disabled, sometimes chain mace -> axe -> mace.
+                        // The extra weapon changes are deliberate attack beats, not idle feints.
+                        if (BotConfig.get().maceCooldownSeconds == 0 && hasAnyAxe(bot)
+                            && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.35f) {
+                            combo.phase = 4;
+                            combo.actionAt = tick + 1;
+                        } else {
+                            combo.phase = 3;
+                        }
+                    } else {
+                        combo.phase = 3;
                     }
+                }
+                return true;
+            }
+            if (combo.phase == 4) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 9.0) {
+                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        combo.phase = 5;
+                        combo.actionAt = tick + 1;
+                    } else {
+                        combo.phase = 3;
+                    }
+                }
+                return true;
+            }
+            if (combo.phase == 5) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 9.0
+                        && !isMaceCoolingDown(bot)) {
+                        equip(bot, Items.MACE, server);
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        recordAttack(bot);
+                    }
+                    equipBestSword(bot, server);
                     combo.phase = 3;
                 }
                 return true;
