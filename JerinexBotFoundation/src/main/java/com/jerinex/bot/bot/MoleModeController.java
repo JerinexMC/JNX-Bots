@@ -42,6 +42,7 @@ public final class MoleModeController {
         long delayedMineTick = -1;
         BlockPos pendingRescueLeverPos;
         BlockPos pendingMoleWebPos;
+        long postTrapPlaceTick = -1;
         long nextHealTick;
         boolean active;
     }
@@ -177,7 +178,13 @@ public final class MoleModeController {
                 // Give the web three ticks to register before starting the downward break.
                 state.delayedMinePos = target.getBlockPos().down().toImmutable();
                 state.delayedMineTick = tick + 3;
+                state.postTrapPlaceTick = tick + 4;
             }
+        }
+
+        if (state.postTrapPlaceTick >= 0 && tick >= state.postTrapPlaceTick) {
+            state.postTrapPlaceTick = -1;
+            placePostTrapStructure(bot);
         }
 
         if (tick >= state.nextPressureCheck) {
@@ -266,6 +273,39 @@ public final class MoleModeController {
         if (bot == null) return;
         State state = STATES.remove(bot.getUuid());
         if (state != null) stopMining(bot, state);
+    }
+
+    /**
+     * Adds the three-block head-side pillar, then uses the bot's carried lever
+     * with the same Carpet player commands requested for feet/head placements.
+     */
+    private static void placePostTrapStructure(ServerPlayerEntity bot) {
+        World world = world(bot);
+        BlockPos feet = bot.getBlockPos();
+        for (int y = 1; y <= 3; y++) {
+            BlockPos above = feet.up(y);
+            if (world.getBlockState(above).isAir()) world.setBlockState(above, Blocks.STONE.getDefaultState(), 3);
+        }
+        int leverSlot = -1;
+        for (int slot = 0; slot < 9; slot++) {
+            if (bot.getInventory().getStack(slot).isOf(Items.LEVER)) {
+                leverSlot = slot + 1;
+                break;
+            }
+        }
+        if (leverSlot < 0) return;
+        // Feet placement: look down, select the lever, use once.
+        runPlayerCommand(bot, "look down");
+        runPlayerCommand(bot, "hotbar " + leverSlot);
+        runPlayerCommand(bot, "use");
+        // If a usable side wall exists, place a second lever on the head-side wall.
+        boolean wallLeft = !world.getBlockState(feet.north()).isAir() || !world.getBlockState(feet.south()).isAir();
+        if (wallLeft) {
+            runPlayerCommand(bot, "use");
+        } else {
+            runPlayerCommand(bot, "look left");
+            runPlayerCommand(bot, "use");
+        }
     }
 
     private static boolean isEntityWebbed(LivingEntity entity) {
