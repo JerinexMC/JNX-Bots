@@ -136,7 +136,6 @@ public final class MaceController {
                         moveForward(bot, target);
                         // Start the configured cooldown on the attack attempt itself. Do not
                         // depend solely on a later damage callback to lock the bot's next combo.
-                        recordAttack(bot);
                         heroAttack(bot, target, server);
                     }
                     combo.phase = 3;
