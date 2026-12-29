@@ -441,7 +441,11 @@ public final class BotAiController {
             EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
 
-            State state = STATES.computeIfAbsent(id, ignored -> newState(bot, target));
+            State state = STATES.get(id);
+            if (state == null) {
+                state = newState(bot, target);
+                STATES.put(id, state);
+            }
             if (tickUnderwaterEscape(bot, state)) continue;
             if (!target.getUuid().equals(state.target)) {
                 state = newState(bot, target);
