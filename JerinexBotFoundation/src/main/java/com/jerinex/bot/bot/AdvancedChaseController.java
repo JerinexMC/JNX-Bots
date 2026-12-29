@@ -68,7 +68,6 @@ public final class AdvancedChaseController {
             } else if (target.getY() >= charge.startingY + 3.0
                 && bot.getHealth() >= target.getHealth() + 4.0f) {
                 int slot = findItem(bot, Items.WIND_CHARGE);
-                CHARGES.remove(bot.getUuid());
                 if (slot >= 0 && !bot.isUsingItem() && !isCobwebbed(bot)) {
                     int previous = bot.getInventory().getSelectedSlot();
                     if (slot >= 9) {
@@ -90,9 +89,11 @@ public final class AdvancedChaseController {
                     bot.setPitch(35.0f);
                     Vec3d forward = bot.getRotationVec(1.0f);
                     bot.setVelocity(forward.x * 0.42, bot.getVelocity().y, forward.z * 0.42);
+                    charge.target = null;
                     charge.cooldownUntil = tick + 100;
                     return true;
                 }
+                CHARGES.remove(bot.getUuid());
             }
         }
 
