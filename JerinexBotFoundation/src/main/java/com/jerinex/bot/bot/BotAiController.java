@@ -523,8 +523,15 @@ public final class BotAiController {
             if (state.sneakhitTicks > 0) {
                 state.sneakhitTicks--;
                 bot.setSneaking(true);
+            } else if (MoleModeController.isActive(bot)) {
+                // Mole Mode's crouch is persistent, not a temporary sneak-hit window.
+                bot.setSneaking(true);
             } else {
                 bot.setSneaking(false);
+            }
+            if (MoleModeController.isActive(bot)) {
+                // Keep the normal PvP critical-hit chain engaged while Mole Mode is active.
+                state.critChainActive = true;
             }
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
