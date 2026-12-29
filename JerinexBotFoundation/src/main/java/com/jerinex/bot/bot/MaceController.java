@@ -257,12 +257,9 @@ public final class MaceController {
     }
 
     private static boolean holdsGoldenApple(LivingEntity target) {
-        return target.getMainHandStack().isOf(Items.GOLDEN_APPLE)
-            || target.getMainHandStack().isOf(Items.ENCHANTED_GOLDEN_APPLE)
-            || target.getOffHandStack().isOf(Items.GOLDEN_APPLE)
-            || target.getOffHandStack().isOf(Items.ENCHANTED_GOLDEN_APPLE)
-            || (target.isUsingItem() && (target.getActiveItem().isOf(Items.GOLDEN_APPLE)
-                || target.getActiveItem().isOf(Items.ENCHANTED_GOLDEN_APPLE)));
+        // Only count an actual eating animation, never an apple merely held in either hand.
+        return target.isUsingItem() && (target.getActiveItem().isOf(Items.GOLDEN_APPLE)
+            || target.getActiveItem().isOf(Items.ENCHANTED_GOLDEN_APPLE));
     }
 
     private static boolean isCobwebbed(LivingEntity target) {
