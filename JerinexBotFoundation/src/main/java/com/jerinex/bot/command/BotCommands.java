@@ -252,23 +252,6 @@ public final class BotCommands {
                         )
                     )
                 )
-                .then(literal("ping")
-                    .then(argument("name", StringArgumentType.word())
-                        .suggests((context, builder) -> {
-                            BotManager.all().forEach(bot -> builder.suggest(bot.getName().getString()));
-                            return builder.buildFuture();
-                        })
-                        .executes(context -> {
-                            String name = StringArgumentType.getString(context, "name");
-                            ServerPlayerEntity bot = BotManager.get(name);
-                            if (bot == null) {
-                                context.getSource().sendError(Text.literal("No registered bot named " + name + "."));
-                                return 0;
-                            }
-                            Integer ping = BotManager.fakeTabLatency(bot.getUuid());
-                            context.getSource().sendFeedback(() -> Text.literal(name + " TAB ping: " + (ping == null ? "not available" : ping + " ms")), false);
-                            return 1;
-                        })))
                 .then(literal("macecd")
                     .then(argument("seconds", IntegerArgumentType.integer(0, 3600))
                         .executes(context -> {
