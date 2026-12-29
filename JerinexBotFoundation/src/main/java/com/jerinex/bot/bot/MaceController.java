@@ -137,6 +137,11 @@ public final class MaceController {
                     } else {
                         equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
                             Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
+                        // Never attack with whatever utility/block happened to be selected
+                        // when the kit has no axe or the hotbar swap did not take.
+                        if (!Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath().endsWith("_axe")) {
+                            equipBestSword(bot, server);
+                        }
                         heroAttack(bot, target, server);
                         combo.phase = 2;
                         combo.actionAt = tick + 1;
@@ -167,6 +172,11 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
                         && !isMaceCoolingDown(bot)) {
+                        if (!bot.getMainHandStack().isOf(Items.MACE)) {
+                            equip(bot, Items.MACE, server);
+                            combo.actionAt = tick + 1;
+                            return true;
+                        }
                         if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && bot.fallDistance >= 3.0f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
@@ -238,6 +248,11 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
                         && !isMaceCoolingDown(bot)) {
+                        if (!bot.getMainHandStack().isOf(Items.MACE)) {
+                            equip(bot, Items.MACE, server);
+                            combo.actionAt = tick + 1;
+                            return true;
+                        }
                         if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && bot.fallDistance >= 3.0f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
