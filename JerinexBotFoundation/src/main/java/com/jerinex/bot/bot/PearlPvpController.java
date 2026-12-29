@@ -75,7 +75,8 @@ public final class PearlPvpController {
             if (destination != null && throwPearl(bot, destination, brain)) {
                 brain.cooldownUntil = tick + PEARL_COOLDOWN_TICKS;
                 brain.healing = true;
-                brain.mealsRemaining = chooseMeals(bot, distance);
+                brain.mealsRemaining = chooseMeals(bot, destination.distanceTo(
+                    new Vec3d(target.getX(), target.getY(), target.getZ())));
                 brain.waitingForMeal = false;
                 brain.waitingForTeleport = true;
                 brain.escapeOrigin = new Vec3d(bot.getX(), bot.getY(), bot.getZ());
@@ -150,6 +151,8 @@ public final class PearlPvpController {
             if (brain.mealSlot >= 9) bot.getInventory().swapSlotWithHotbar(brain.mealSlot);
             brain.mealSlot = -1;
             brain.mealsRemaining--;
+            if (bot.getHungerManager().getFoodLevel() >= 19
+                && bot.getHungerManager().getSaturationLevel() >= 8.0f) brain.mealsRemaining = 0;
         }
         if (brain.mealsRemaining > 0) {
             int food = findFoodSlot(bot);
@@ -176,7 +179,8 @@ public final class PearlPvpController {
     private static int chooseMeals(ServerPlayerEntity bot, double oldDistance) {
         if (bot.getHungerManager().getFoodLevel() >= 19
             && bot.getHungerManager().getSaturationLevel() >= 8.0f) return 1;
-        if (bot.getHungerManager().getFoodLevel() >= 16) return 2;
+        if (oldDistance < 10.0) return 1;
+        if (oldDistance < 14.0) return 2;
         return 3;
     }
 
