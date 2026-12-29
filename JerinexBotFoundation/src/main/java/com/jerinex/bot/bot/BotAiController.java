@@ -369,6 +369,7 @@ public final class BotAiController {
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
+            if (PearlPvpController.tick(bot, target, serverTick)) continue;
             // Mace threat checks are handled before other action owners.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
