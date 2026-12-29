@@ -28,6 +28,7 @@ public final class BotManager {
     private static final int FAKE_TAB_REFRESH_INTERVAL_TICKS = 100;
     private static final Map<UUID, Integer> FAKE_TAB_LATENCIES = new ConcurrentHashMap<>();
     private static long fakeTabRefreshTicks;
+    private static int randomPing() { return ThreadLocalRandom.current().nextInt(21, 59); }
     private static int randomPing(int current) { return Math.max(21, Math.min(58, current + ThreadLocalRandom.current().nextInt(-1, 2))); }
 
     private BotManager() {}
