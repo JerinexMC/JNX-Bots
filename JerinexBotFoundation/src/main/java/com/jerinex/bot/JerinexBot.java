@@ -1,6 +1,7 @@
 package com.jerinex.bot;
 
 import com.jerinex.bot.bot.BotManager;
+import com.jerinex.bot.bot.BotPlacedBlockTracker;
 import com.jerinex.bot.bot.MaceController;
 import com.jerinex.bot.bot.MaceThreatController;
 import net.minecraft.item.Items;
