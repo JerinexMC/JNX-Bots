@@ -137,6 +137,9 @@ public final class MaceController {
                         // Start the configured cooldown on the attack attempt itself. Do not
                         // depend solely on a later damage callback to lock the bot's next combo.
                         heroAttack(bot, target, server);
+                        // Set the cooldown after issuing the attack so the event-level
+                        // guard does not cancel this very first swing.
+                        recordAttack(bot);
                     }
                     combo.phase = 3;
                 }
