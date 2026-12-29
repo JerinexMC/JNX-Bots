@@ -36,6 +36,8 @@ public final class MoleModeController {
         long pendingLookTick = -1;
         String pendingLook;
         BlockPos miningPos;
+        BlockPos delayedMinePos;
+        long delayedMineTick = -1;
         boolean active;
     }
 
@@ -51,6 +53,18 @@ public final class MoleModeController {
         if (!state.active) {
             stopMining(bot, state);
             return false;
+        }
+
+        if (state.delayedMinePos != null && tick >= state.delayedMineTick) {
+            BlockPos mine = state.delayedMinePos;
+            state.delayedMinePos = null;
+            state.delayedMineTick = -1;
+            if (isDiggable(world(bot), mine)) {
+                state.miningPos = mine;
+                aimAt(bot, mine);
+                runPlayerCommand(bot, "attack continuous");
+                return true;
+            }
         }
 
         // Execute directional displacement one tick after the hit, then return control
@@ -105,6 +119,8 @@ public final class MoleModeController {
                     selectHotbarItem(bot, Items.WATER_BUCKET);
                     world(bot).setBlockState(head, Blocks.WATER.getDefaultState(), 3);
                     world(bot).playSound(null, head, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    world(bot).setBlockState(head, Blocks.WATER.getDefaultState(), 3);
+                    world(bot).playSound(null, head, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
                 }
                 // The water-to-web swap is intentionally immediate, and only fills the
                 // target's replaceable head space rather than overwriting solid blocks.
@@ -114,13 +130,9 @@ public final class MoleModeController {
                     world(bot).setBlockState(head, Blocks.COBWEB.getDefaultState(), 3);
                     world(bot).playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
                 }
-                BlockPos below = head.down();
-                if (isDiggable(world(bot), below)) {
-                    aimAt(bot, below);
-                    runPlayerCommand(bot, "attack continuous");
-                    state.miningPos = below;
-                    return true;
-                }
+                // Give the web three ticks to register before starting the downward break.
+                state.delayedMinePos = target.getBlockPos().down().toImmutable();
+                state.delayedMineTick = tick + 3;
             }
         }
 
@@ -133,6 +145,10 @@ public final class MoleModeController {
                 aimAt(bot, head);
                 runPlayerCommand(bot, "attack continuous");
                 state.miningPos = head;
+                // Place a lever on the nearest open side of the bot's head after starting
+                // the web break, without replacing an existing block.
+                BlockPos headWall = findAdjacentAirBesideSolid(bot, head);
+                if (headWall != null) world(bot).setBlockState(headWall, Blocks.LEVER.getDefaultState(), 3);
                 return true;
             }
         }
@@ -251,6 +267,15 @@ public final class MoleModeController {
     private static boolean isLeverOrButton(BlockState state) {
         String id = Registries.BLOCK.getId(state.getBlock()).getPath();
         return id.endsWith("lever") || id.endsWith("_button");
+    }
+
+    private static BlockPos findAdjacentAirBesideSolid(ServerPlayerEntity bot, BlockPos head) {
+        World world = world(bot);
+        for (BlockPos side : new BlockPos[] { head.north(), head.south(), head.east(), head.west() }) {
+            if (world.getBlockState(side).isAir() && !world.getBlockState(side.up()).isAir()
+                || world.getBlockState(side).isAir() && !world.getBlockState(side.down()).isAir()) return side;
+        }
+        return null;
     }
 
     private static boolean isPressurePlate(BlockState state) {
