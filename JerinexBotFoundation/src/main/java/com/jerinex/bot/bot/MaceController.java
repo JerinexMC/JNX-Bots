@@ -123,7 +123,7 @@ public final class MaceController {
                 // Axe hit first while falling within 3 blocks; mace follows on separate ticks.
                 if (combo.windChargeUsed && target != null && tick >= combo.startedAt + 3
                     && !bot.isOnGround() && bot.getVelocity().y < 0.0
-                    && bot.squaredDistanceTo(target) <= 9.0) {
+                    && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
                     // Occasionally fake an eat during the fall, then cancel it and
                     // use that brief item-use window to surprise-swap into a mace hit.
@@ -137,6 +137,11 @@ public final class MaceController {
                     } else {
                         equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
                             Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
+                        // Never attack with whatever utility/block happened to be selected
+                        // when the kit has no axe or the hotbar swap did not take.
+                        if (!Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath().endsWith("_axe")) {
+                            equipBestSword(bot, server);
+                        }
                         heroAttack(bot, target, server);
                         combo.phase = 2;
                         combo.actionAt = tick + 1;
@@ -167,11 +172,25 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
                         && !isMaceCoolingDown(bot)) {
-                        face(bot, target);
-                        heroAttack(bot, target, server);
-                        recordAttack(bot);
+                        if (!bot.getMainHandStack().isOf(Items.MACE)) {
+                            equip(bot, Items.MACE, server);
+                            combo.actionAt = tick + 1;
+                            return true;
+                        }
+                        if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && bot.fallDistance >= 3.0f) {
+                            face(bot, target);
+                            heroAttack(bot, target, server);
+                            recordAttack(bot);
+                            combo.phase = 3;
+                        } else if (!bot.isOnGround() && bot.getVelocity().y < 0.0) {
+                            face(bot, target);
+                            return true;
+                        } else {
+                            combo.phase = 3;
+                        }
+                    } else {
+                        combo.phase = 3;
                     }
-                    combo.phase = 3;
                 }
                 return true;
             }
@@ -229,9 +248,19 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
                         && !isMaceCoolingDown(bot)) {
-                        face(bot, target);
-                        heroAttack(bot, target, server);
-                        recordAttack(bot);
+                        if (!bot.getMainHandStack().isOf(Items.MACE)) {
+                            equip(bot, Items.MACE, server);
+                            combo.actionAt = tick + 1;
+                            return true;
+                        }
+                        if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && bot.fallDistance >= 3.0f) {
+                            face(bot, target);
+                            heroAttack(bot, target, server);
+                            recordAttack(bot);
+                        } else if (!bot.isOnGround() && bot.getVelocity().y < 0.0) {
+                            face(bot, target);
+                            return true;
+                        }
                     }
                     combo.phase = 3;
                 }
@@ -446,12 +475,6 @@ public final class MaceController {
         if (slot >= 9) {
             bot.getInventory().swapSlotWithHotbar(slot);
             slot = bot.getInventory().getSelectedSlot();
-        }
-        try {
-            server.getCommandManager().getDispatcher().execute(
-                "player " + bot.getName().getString() + " hotbar " + (slot + 1), server.getCommandSource());
-        } catch (Exception ignored) {
-            bot.getInventory().setSelectedSlot(slot);
         }
         bot.getInventory().setSelectedSlot(slot);
     }
