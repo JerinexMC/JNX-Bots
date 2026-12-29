@@ -39,6 +39,8 @@ public final class CobwebController {
     private static final Random RANDOM = new Random();
     private static final Logger LOGGER = Logger.getLogger(CobwebController.class.getName());
     private static final Map<String, Brain> BRAINS = new HashMap<>();
+    private static final Map<UUID, NearbyCobwebCount> NEARBY_COBWEB_COUNTS = new HashMap<>();
+    private record NearbyCobwebCount(BlockPos center, long checkedTick, int count) {}
 
     private static final class Brain {
         UUID target;
@@ -598,7 +600,7 @@ public final class CobwebController {
         if (brain.waterReactionTicks > 0 && --brain.waterReactionTicks > 0) return;
         if (brain.waterReactionTicks < 0) return;
 
-        int cobwebCount = countNearbyCobwebBlocks(world, bot.getBlockPos());
+        int cobwebCount = countNearbyCobwebBlocks(bot, tick);
         int slot = -1;
         for (int i = 0; i < Math.min(36, inventory.size()); i++) {
             if (!inventory.getStack(i).isEmpty() && inventory.getStack(i).isOf(Items.WATER_BUCKET)) {
@@ -1016,12 +1018,19 @@ public final class CobwebController {
         return world.getBlockState(above).isAir() ? above : null;
     }
 
-    private static int countNearbyCobwebBlocks(World world, BlockPos center) {
+    private static int countNearbyCobwebBlocks(ServerPlayerEntity bot, long tick) {
+        BlockPos center = bot.getBlockPos();
+        NearbyCobwebCount cached = NEARBY_COBWEB_COUNTS.get(bot.getUuid());
+        if (cached != null && cached.center().equals(center) && tick - cached.checkedTick() < 3L) {
+            return cached.count();
+        }
         int count = 0;
+        World world = bot.getEntityWorld();
         for (int x = -2; x <= 2; x++) for (int y = -2; y <= 2; y++) for (int z = -2; z <= 2; z++) {
             if (x * x + y * y + z * z > 4) continue;
             if (world.getBlockState(center.add(x, y, z)).isOf(Blocks.COBWEB)) count++;
         }
+        NEARBY_COBWEB_COUNTS.put(bot.getUuid(), new NearbyCobwebCount(center.toImmutable(), tick, count));
         return count;
     }
 
