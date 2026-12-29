@@ -33,6 +33,7 @@ public final class MaceThreatController {
     private static final Map<UUID, Integer> DEFENSE_MODES = new HashMap<>();
     private static final Map<UUID, Integer> CHARGE_SOURCE_SLOTS = new HashMap<>();
     private static final Map<UUID, Integer> PREVIOUS_HOTBAR_SLOTS = new HashMap<>();
+    private static final Map<UUID, Long> LAST_SCAN_TICK = new HashMap<>();
 
     private MaceThreatController() {}
 
@@ -77,6 +78,9 @@ public final class MaceThreatController {
             long now = System.currentTimeMillis();
             long lastDefense = LAST_DEFENSE_TRIGGER.getOrDefault(botId, 0L);
             if (now - lastDefense < DEFENSE_COOLDOWN_MS) return false;
+            long lastScan = LAST_SCAN_TICK.getOrDefault(botId, Long.MIN_VALUE / 2);
+            if (tick - lastScan < 8) return false;
+            LAST_SCAN_TICK.put(botId, tick);
             opponent = bot.getEntityWorld().getPlayers().stream()
                 .filter(MaceThreatController::isEligibleOpponent)
                 .filter(player -> BotManager.get(player.getName().getString()) == null)
