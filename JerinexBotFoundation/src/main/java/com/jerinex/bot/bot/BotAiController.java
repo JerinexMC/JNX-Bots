@@ -685,6 +685,13 @@ public final class BotAiController {
             else state.pressureTrapStrafeTicks = 0;
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
+            if (isStandingOnPressurePlate(target) && state.autoEating) {
+                if (bot.isUsingItem()) bot.clearActiveItem();
+                restoreAutoEatSelection(bot, state);
+                state.autoEating = false;
+                state.autoEatWasUsing = false;
+                state.autoEatUsesRemaining = 0;
+            }
             if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
             boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
@@ -695,12 +702,13 @@ public final class BotAiController {
                         && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
-            if (crowdedOpponents && foodPriority && !state.autoEating
+            if (crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
-            if (!MaceController.isComboActive(bot) && !bot.getMainHandStack().isOf(Items.MACE)) {
+            if (!MaceController.isComboActive(bot) && !bot.getMainHandStack().isOf(Items.MACE)
+                && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
-            if (!state.autoEating && (!crowdedOpponents || !foodPriority)
+            if (!state.autoEating && !isStandingOnPressurePlate(target) && (!crowdedOpponents || !foodPriority)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
@@ -1201,7 +1209,13 @@ public final class BotAiController {
     }
 
     private static void equipCombatWeapon(ServerPlayerEntity bot, LivingEntity target, State state) {
-        if (state.autoEating && bot.isUsingItem()) return;
+        if (state.autoEating && bot.isUsingItem() && !isStandingOnPressurePlate(target)) return;
+        // Pressure-plate trap: stop presenting utility items and hold a real damage weapon.
+        if (isStandingOnPressurePlate(target) && !state.axeBreakReady) {
+            state.firstEncounterAxeActive = false;
+            equipBestSword(bot);
+            return;
+        }
         if (state.firstEncounterAxeActive) {
             equipBestAxe(bot);
         } else if (state.axeBreakReady) {
@@ -2330,6 +2344,12 @@ public final class BotAiController {
 
     private static boolean updateAutoPotions(ServerPlayerEntity bot, State state, LivingEntity target,
                                                double distance, BotConfig config) {
+        // A pressure-plated opponent is a damage window, not a utility window.
+        // Cancel an unfinished splash sequence and keep the combat weapon selected.
+        if (isStandingOnPressurePlate(target)) {
+            if (state.potionPhase > 0) finishSplashPotion(bot, state);
+            return false;
+        }
         // Potion use is a short, owned sequence: equip first, aim down for a full tick,
         // throw on the next tick, then restore any displaced inventory item.
         if (state.potionPhase == 1) {
@@ -3006,6 +3026,14 @@ public final class BotAiController {
 
     private static boolean isPressurePlate(net.minecraft.block.BlockState state) {
         return Registries.BLOCK.getId(state.getBlock()).getPath().endsWith("pressure_plate");
+    }
+
+    private static boolean isStandingOnPressurePlate(LivingEntity target) {
+        if (target == null || !target.isAlive()) return false;
+        var world = target.getEntityWorld();
+        BlockPos feet = target.getBlockPos();
+        return isPressurePlate(world.getBlockState(feet))
+            || isPressurePlate(world.getBlockState(feet.down()));
     }
 
     private static void applyPressureTrapStance(ServerPlayerEntity bot, LivingEntity target, State state) {

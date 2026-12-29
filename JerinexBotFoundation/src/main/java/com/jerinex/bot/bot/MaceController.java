@@ -23,6 +23,7 @@ public final class MaceController {
     private static final Map<UUID, Long> COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Combo> COMBOS = new HashMap<>();
     private static final Map<UUID, TargetChoice> TARGET_CHOICES = new HashMap<>();
+    private static final Map<UUID, Long> NEXT_RANDOM_OPPORTUNITY = new HashMap<>();
 
     private record TargetChoice(UUID targetId, long checkedTick) {}
 
@@ -143,7 +144,49 @@ public final class MaceController {
                         // Set the cooldown after issuing the attack so the event-level
                         // guard does not cancel this very first swing.
                         recordAttack(bot);
+                        // With cooldown disabled, sometimes chain mace -> axe -> mace.
+                        // The extra weapon changes are deliberate attack beats, not idle feints.
+                        if (BotConfig.get().maceCooldownSeconds == 0 && hasAnyAxe(bot)
+                            && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.35f) {
+                            combo.phase = 4;
+                            combo.actionAt = tick + 1;
+                        } else {
+                            combo.phase = 3;
+                        }
+                    } else {
+                        combo.phase = 3;
                     }
+                }
+                return true;
+            }
+            if (combo.phase == 4) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 9.0) {
+                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE);
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        combo.phase = 5;
+                        combo.actionAt = tick + 1;
+                    } else {
+                        combo.phase = 3;
+                    }
+                }
+                return true;
+            }
+            if (combo.phase == 5) {
+                if (tick >= combo.actionAt) {
+                    Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
+                    if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 9.0
+                        && !isMaceCoolingDown(bot)) {
+                        equip(bot, Items.MACE, server);
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        recordAttack(bot);
+                    }
+                    equipBestSword(bot, server);
                     combo.phase = 3;
                 }
                 return true;
@@ -162,14 +205,37 @@ public final class MaceController {
             }
         }
 
-        if (!isCombatTargetAllowed(currentTarget) || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)) return false;
+        if (!isCombatTargetAllowed(currentTarget) || !has(bot, Items.MACE)) return false;
         LivingEntity target = chooseTarget(bot, currentTarget, tick);
         if (target == null) return false;
-        // A zero-second cooldown means continuous eligible mace pressure, not just
-        // the low-health / cobweb / golden-apple opportunity windows.
-        boolean noCooldownSpam = BotConfig.get().maceCooldownSeconds == 0
-            && bot.squaredDistanceTo(target) <= 64.0;
+
+        // Opportunistic falling hit: if the bot is already dropping into melee range,
+        // swap to mace for exactly one strike, then immediately restore its sword.
+        // This does not require a wind charge, but never bypasses either cooldown.
+        if (has(bot, Items.MACE) && !isMaceCoolingDown(bot)
+            && !bot.isOnGround() && bot.fallDistance > 0.5f
+            && bot.squaredDistanceTo(target) <= 9.0
+            && !isShielding(target)) {
+            equip(bot, Items.MACE, server);
+            face(bot, target);
+            heroAttack(bot, target, server);
+            recordAttack(bot);
+            equipBestSword(bot, server);
+            return true;
+        }
+
+        // A zero-second configured cooldown allows occasional surprise launches,
+        // not a perfectly repetitive wind-charge combo every single tick.
+        long nextRandom = NEXT_RANDOM_OPPORTUNITY.getOrDefault(id, 0L);
+        boolean randomWindow = BotConfig.get().maceCooldownSeconds == 0
+            && bot.squaredDistanceTo(target) <= 64.0 && tick >= nextRandom;
+        if (randomWindow) {
+            NEXT_RANDOM_OPPORTUNITY.put(id, tick + 20L
+                + java.util.concurrent.ThreadLocalRandom.current().nextInt(41));
+        }
+        boolean noCooldownSpam = randomWindow;
         if (!isMaceOpportunity(target) && !noCooldownSpam) return false;
+        if (!has(bot, Items.WIND_CHARGE)) return false;
 
         // No bluffing through cooldown: once a mace has been used, a new combo is forbidden.
         if (isMaceCoolingDown(bot)) return false;
@@ -221,7 +287,9 @@ public final class MaceController {
     }
 
     private static boolean isMaceOpportunity(LivingEntity target) {
-        return target.getHealth() <= 8.0f || holdsGoldenApple(target) || isCobwebbed(target)
+        // Eating is only a punish window when the opponent is already at six hearts or less.
+        boolean lowHealthEat = target.getHealth() <= 12.0f && holdsGoldenApple(target);
+        return target.getHealth() <= 8.0f || lowHealthEat || isCobwebbed(target)
             || hasShieldDisabled(target);
     }
 
@@ -231,12 +299,9 @@ public final class MaceController {
     }
 
     private static boolean holdsGoldenApple(LivingEntity target) {
-        return target.getMainHandStack().isOf(Items.GOLDEN_APPLE)
-            || target.getMainHandStack().isOf(Items.ENCHANTED_GOLDEN_APPLE)
-            || target.getOffHandStack().isOf(Items.GOLDEN_APPLE)
-            || target.getOffHandStack().isOf(Items.ENCHANTED_GOLDEN_APPLE)
-            || (target.isUsingItem() && (target.getActiveItem().isOf(Items.GOLDEN_APPLE)
-                || target.getActiveItem().isOf(Items.ENCHANTED_GOLDEN_APPLE)));
+        // Only count an actual eating animation, never an apple merely held in either hand.
+        return target.isUsingItem() && (target.getActiveItem().isOf(Items.GOLDEN_APPLE)
+            || target.getActiveItem().isOf(Items.ENCHANTED_GOLDEN_APPLE));
     }
 
     private static boolean isCobwebbed(LivingEntity target) {
