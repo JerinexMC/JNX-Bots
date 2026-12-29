@@ -1,6 +1,7 @@
 package com.jerinex.bot.bot;
 
 import net.minecraft.block.Block;
+import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
@@ -14,6 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class BotPlacedBlockTracker {
     private static final Map<net.minecraft.registry.RegistryKey<World>, Map<BlockPos, Block>> PLACED =
         new ConcurrentHashMap<>();
+    private static final Map<net.minecraft.registry.RegistryKey<World>, Map<BlockPos, BlockState>> PLAYER_ORIGINALS =
+        new ConcurrentHashMap<>();
 
     private BotPlacedBlockTracker() {}
 
@@ -21,6 +24,13 @@ public final class BotPlacedBlockTracker {
         if (world == null || pos == null || world.isClient()) return;
         PLACED.computeIfAbsent(world.getRegistryKey(), ignored -> new ConcurrentHashMap<>())
             .put(pos.toImmutable(), world.getBlockState(pos).getBlock());
+    }
+
+    /** Remember the pre-placement state so mapclean only clears a block if placement changed it. */
+    public static void recordPlayerPlacement(World world, BlockPos pos) {
+        if (world == null || pos == null || world.isClient()) return;
+        PLAYER_ORIGINALS.computeIfAbsent(world.getRegistryKey(), ignored -> new ConcurrentHashMap<>())
+            .putIfAbsent(pos.toImmutable(), world.getBlockState(pos));
     }
 
     public static int clearAll(MinecraftServer server) {
@@ -38,7 +48,20 @@ public final class BotPlacedBlockTracker {
                 }
             }
         }
+        for (ServerWorld world : server.getWorlds()) {
+            Map<BlockPos, BlockState> originals = PLAYER_ORIGINALS.remove(world.getRegistryKey());
+            if (originals == null) continue;
+            for (Map.Entry<BlockPos, BlockState> entry : originals.entrySet()) {
+                BlockPos pos = entry.getKey();
+                BlockState current = world.getBlockState(pos);
+                if (!current.isAir() && !current.equals(entry.getValue())
+                    && world.setBlockState(pos, Blocks.AIR.getDefaultState(), 3)) {
+                    cleared++;
+                }
+            }
+        }
         PLACED.clear();
+        PLAYER_ORIGINALS.clear();
         return cleared;
     }
 }
