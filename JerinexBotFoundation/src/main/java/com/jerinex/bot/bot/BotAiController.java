@@ -393,9 +393,8 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
-            // NN owns its close-range water-to-web experiment before ordinary utility actions.
-            if ("nn".equals(BotManager.difficulty(bot.getName().getString()))
-                && NnStyleController.tick(bot, target, serverTick)) continue;
+            // NN combat stays in the main combat loop. Do not run the old water-to-web
+            // experiment: its water source can wash away the opponent's existing cobweb.
             // Pressure-plate webbing must run before the trapped-target combat branch;
             // that branch intentionally skips ordinary utility placement.
             if (CobwebController.tickPressurePlateWebbing(bot, target, serverTick)) continue;
@@ -644,15 +643,7 @@ public final class BotAiController {
             state.targetSwingWasActive = targetSwinging;
             state.previousTargetCooldown = target instanceof PlayerEntity p ? p.getAttackCooldownProgress(0.5f) : 1.0f;
 
-            if (state.panicRetreatActive) {
-                if (distance >= 6.0 || state.panicRetreatTicks-- <= 0) {
-                    state.panicRetreatActive = false;
-                    state.panicRetreatTicks = 0;
-                } else {
-                    runPanicRetreat(bot, target);
-                    continue;
-                }
-            }
+            // Low-health panic retreat removed: keep facing and fighting the assigned target.
 
             boolean botWebbed = bot.getEntityWorld().getBlockState(bot.getBlockPos()).isOf(Blocks.COBWEB);
             state.lowHealthMissActive = bot.getHealth() <= 8.0f;
@@ -722,10 +713,6 @@ public final class BotAiController {
             updateEncounter(bot, target, state, distance);
             boolean nethSmpKit = isNethSmpKit(bot);
             boolean diamondSmpKit = isDiamondSmpKit(bot);
-            if (state.panicRetreatActive && (!isSwordKitCached(bot, id) || hasFoodInInventory(bot))) {
-                state.panicRetreatActive = false;
-                state.panicRetreatTicks = 0;
-            }
             updateMovement(bot, target, state, distance);
             dodgeNearbyCobweb(bot, state);
             if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
@@ -1420,11 +1407,6 @@ public final class BotAiController {
                     && bot.getEntityWorld().getEntity(entry.getKey()) instanceof PlayerEntity).count();
             state.critChainActive = recentAttackerCount >= 2;
             state.nextAggroRollTick = serverTick + 25;
-            if (bot.getHealth() <= 8.0f && state.hitsTaken.size() >= 2
-                && isSwordKitCached(bot, key(bot.getName().getString())) && !hasFoodInInventory(bot)) {
-                state.panicRetreatActive = true;
-                state.panicRetreatTicks = 10;
-            }
             if (state.uppercutAwaitingNextHit) {
                 state.uppercutInterrupted = true;
                 state.uppercutAwaitingNextHit = false;
@@ -2069,25 +2051,10 @@ public final class BotAiController {
         }
         boolean approaching = distance > 1.5 || allowClosePressure;
         boolean diagonalRetreat = state.movementMode == 5 || state.movementMode == 6;
-        boolean backpedaling = (state.movementMode == 1 || diagonalRetreat)
-            || (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0 && serverTick >= state.nextDisengageTick);
+        // Do not turn away and flee just because health is low. Keep combat movement
+        // target-facing so the bot can still block, strafe, and return hits.
+        boolean backpedaling = state.movementMode == 1 || diagonalRetreat;
 
-        if (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance >= 2.7 && distance <= 3.0
-            && serverTick >= state.nextDisengageTick) {
-            state.movementMode = 1;
-            state.movementTicks = BotConfig.forBot(bot.getName().getString()).disengageMinTicks + RANDOM.nextInt(Math.max(1, BotConfig.forBot(bot.getName().getString()).disengageMaxTicks - BotConfig.forBot(bot.getName().getString()).disengageMinTicks + 1));
-            state.nextDisengageTick = serverTick + 40;
-            state.disengageUntil = serverTick + 40;
-            if (bot.isOnGround()) bot.addVelocity(0.0, 0.42, 0.0);
-            backpedaling = true;
-        }
-        if (BotConfig.forBot(bot.getName().getString()).disengaging && bot.getHealth() <= 8.0f && distance > 3.0 && distance <= 6.0
-            && state.movementTicks <= 0 && serverTick >= state.nextDisengageTick && RANDOM.nextFloat() < 0.15f) {
-            state.movementMode = 1;
-            state.movementTicks = 20;
-            state.nextDisengageTick = serverTick + 60;
-            state.disengageUntil = serverTick + 60;
-        }
         if (BotConfig.forBot(bot.getName().getString()).disengaging && serverTick < state.disengageUntil && state.movementTicks <= 0) {
             if (distance <= 3.5) {
                 state.movementMode = 4;
