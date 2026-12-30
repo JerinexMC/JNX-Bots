@@ -64,7 +64,10 @@ public final class AdvancedChaseController {
         MiningState activeMining = MINING.get(bot.getUuid());
         ChargeState charge = CHARGES.get(bot.getUuid());
         // A committed mining chase owns movement; do not interrupt it with a jump/charge.
-        if ((activeMining == null || activeMining.miningPos == null)
+        boolean targetNeedsMining = countSolidNeighbors(target.getEntityWorld(), target.getBlockPos()) >= 12
+            && countSolidNeighbors(bot.getEntityWorld(), bot.getBlockPos()) < 12
+            && !bot.canSee(target) && bot.squaredDistanceTo(target) <= 400.0;
+        if (activeMining == null && !targetNeedsMining
             && charge != null && target.getUuid().equals(charge.target)) {
             if (tick > charge.expiresAt) {
                 CHARGES.remove(bot.getUuid());
@@ -107,6 +110,7 @@ public final class AdvancedChaseController {
             && bot.squaredDistanceTo(target) <= 400.0;
         if (!needsMining) {
             stopMining(bot, state);
+            MINING.remove(bot.getUuid());
             return false;
         }
 
@@ -185,7 +189,7 @@ public final class AdvancedChaseController {
 
     private static void selectBestTool(ServerPlayerEntity bot, BlockState block) {
         int bestSlot = -1;
-        float bestSpeed = 1.0f;
+        float bestSpeed = -1.0f;
         for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (stack.isEmpty() || stack.get(net.minecraft.component.DataComponentTypes.FOOD) != null) continue;
