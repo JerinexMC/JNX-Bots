@@ -8,6 +8,8 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.util.hit.HitResult;
+import net.minecraft.world.RaycastContext;
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
@@ -60,7 +62,8 @@ public final class JumpController {
             boolean invisible = mode.equals("invis") || (mode.equals("fakeout") && false)
                 || (mode.equals("mixed") && i % 2 == 0);
             Vec3d desired = positionFor(target, mode, i, names.size());
-            BlockPos safe = safeFeet((ServerWorld) target.getEntityWorld(), desired, target.getBlockPos().getY());
+            boolean hide = mode.equals("invis") || mode.equals("spread") || mode.equals("fakeout") || mode.equals("decoy") || mode.equals("waves") || mode.equals("mixed");
+            BlockPos safe = safeFeet((ServerWorld) target.getEntityWorld(), desired, target.getBlockPos().getY(), target, hide);
             if (safe == null) continue;
             String name = names.get(i);
             try {
@@ -89,7 +92,7 @@ public final class JumpController {
         for (String name : ambush.reserves) {
             Vec3d desired = positionFor(ambush.target, "spread", index++, ambush.reserves.size());
             BlockPos safe = safeFeet((ServerWorld) ambush.target.getEntityWorld(), desired,
-                ambush.target.getBlockPos().getY());
+                ambush.target.getBlockPos().getY(), ambush.target, true);
             if (safe == null) continue;
             try {
                 BotManager.spawnAt(name, ambush.source, ambush.difficulty,
@@ -132,7 +135,8 @@ public final class JumpController {
         };
     }
 
-    private static BlockPos safeFeet(ServerWorld world, Vec3d desired, int baseY) {
+    private static BlockPos safeFeet(ServerWorld world, Vec3d desired, int baseY,
+                                     ServerPlayerEntity observer, boolean requireCover) {
         BlockPos origin = BlockPos.ofFloored(desired);
         for (int radius = 0; radius <= 5; radius++) {
             for (int dy = 6; dy >= -8; dy--) {
@@ -144,6 +148,13 @@ public final class JumpController {
                     if (!world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
                     if (floor.getCollisionShape(world, feet.down()).isEmpty()) continue;
                     if (feet.getY() < world.getBottomY() + 1 || feet.getY() >= world.getTopY() - 2) continue;
+                    if (requireCover) {
+                        Vec3d from = observer.getEyePos();
+                        Vec3d to = Vec3d.ofCenter(feet).add(0.0, 0.8, 0.0);
+                        var hit = world.raycast(new RaycastContext(from, to,
+                            RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, observer));
+                        if (hit.getType() != HitResult.Type.BLOCK) continue;
+                    }
                     return feet;
                 }
             }
