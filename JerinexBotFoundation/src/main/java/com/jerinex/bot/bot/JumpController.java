@@ -1,0 +1,153 @@
+package com.jerinex.bot.bot;
+
+import net.minecraft.entity.effect.StatusEffectInstance;
+import net.minecraft.entity.effect.StatusEffects;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.command.ServerCommandSource;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+/** Spawns coordinated jump squads and releases staged reserves when a bait is hit. */
+public final class JumpController {
+    private static final Map<UUID, Ambush> AMBUSHES = new HashMap<>();
+    private static final Map<String, UUID> INVIS_PENDING = new HashMap<>();
+
+    private static final class Ambush {
+        final ServerPlayerEntity target;
+        final ServerCommandSource source;
+        final String kit;
+        final String difficulty;
+        final List<String> reserves;
+        final boolean reserveInvisible;
+        Ambush(ServerPlayerEntity target, ServerCommandSource source, String kit, String difficulty,
+               List<String> reserves, boolean reserveInvisible) {
+            this.target = target; this.source = source; this.kit = kit;
+            this.difficulty = difficulty; this.reserves = reserves;
+            this.reserveInvisible = reserveInvisible;
+        }
+    }
+
+    private JumpController() {}
+
+    public static int start(ServerPlayerEntity target, List<String> names, String style,
+                            String kit, String difficulty, ServerCommandSource source) {
+        if (target == null || names == null || names.isEmpty()) return 0;
+        String mode = style == null ? "rush" : style.toLowerCase(Locale.ROOT);
+        if (!List.of("invis", "spread", "fakeout", "rush", "surround", "pincer",
+            "decoy", "waves", "mixed").contains(mode)) return 0;
+
+        int baitCount = switch (mode) {
+            case "spread", "fakeout" -> Math.min(names.size(), Math.max(1, Math.min(4, (names.size() + 3) / 4)));
+            case "decoy" -> 1;
+            case "waves" -> Math.min(names.size(), Math.max(1, (names.size() + 1) / 2));
+            default -> names.size();
+        };
+        boolean staged = baitCount < names.size();
+        boolean reserveInvisible = mode.equals("fakeout") || mode.equals("invis") || mode.equals("mixed");
+        List<String> reserves = staged ? new ArrayList<>(names.subList(baitCount, names.size())) : List.of();
+        int spawned = 0;
+        for (int i = 0; i < baitCount; i++) {
+            boolean invisible = mode.equals("invis") || (mode.equals("fakeout") && false)
+                || (mode.equals("mixed") && i % 2 == 0);
+            Vec3d desired = positionFor(target, mode, i, names.size());
+            BlockPos safe = safeFeet((ServerWorld) target.getEntityWorld(), desired, target.getBlockPos().getY());
+            if (safe == null) continue;
+            String name = names.get(i);
+            try {
+                BotManager.spawnAt(name, source, difficulty,
+                    new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
+                BotManager.giveKitWhenRegistered(name, kit.equalsIgnoreCase("random")
+                    ? BotKitManager.randomKit() : kit, source.getServer());
+                BotAiController.setTarget(name, target);
+                if (invisible) INVIS_PENDING.put(name.toLowerCase(Locale.ROOT), target.getUuid());
+                spawned++;
+            } catch (Exception ignored) { }
+        }
+        if (staged && spawned > 0) {
+            AMBUSHES.put(target.getUuid(), new Ambush(target, source, kit, difficulty,
+                reserves, reserveInvisible));
+        }
+        return spawned;
+    }
+
+    /** Called when an active bait bot takes damage; releases its hidden reserve squad. */
+    public static void onBotDamaged(ServerPlayerEntity bot, net.minecraft.entity.LivingEntity attacker) {
+        if (bot == null || attacker == null) return;
+        Ambush ambush = AMBUSHES.remove(attacker.getUuid());
+        if (ambush == null || !ambush.target.isAlive()) return;
+        int index = 0;
+        for (String name : ambush.reserves) {
+            Vec3d desired = positionFor(ambush.target, "spread", index++, ambush.reserves.size());
+            BlockPos safe = safeFeet((ServerWorld) ambush.target.getEntityWorld(), desired,
+                ambush.target.getBlockPos().getY());
+            if (safe == null) continue;
+            try {
+                BotManager.spawnAt(name, ambush.source, ambush.difficulty,
+                    new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
+                BotManager.giveKitWhenRegistered(name, ambush.kit.equalsIgnoreCase("random")
+                    ? BotKitManager.randomKit() : ambush.kit, ambush.source.getServer());
+                BotAiController.setTarget(name, ambush.target);
+                if (ambush.reserveInvisible) INVIS_PENDING.put(name.toLowerCase(Locale.ROOT), ambush.target.getUuid());
+            } catch (Exception ignored) { }
+        }
+    }
+
+    /** Applies invisibility after asynchronous HeroBot registration completes. */
+    public static void tick(MinecraftServer server) {
+        var iterator = INVIS_PENDING.entrySet().iterator();
+        while (iterator.hasNext()) {
+            var entry = iterator.next();
+            ServerPlayerEntity bot = BotManager.get(entry.getKey());
+            if (bot == null) continue;
+            bot.addStatusEffect(new StatusEffectInstance(StatusEffects.INVISIBILITY, 9600, 0, false, false, true));
+            iterator.remove();
+        }
+        AMBUSHES.entrySet().removeIf(entry -> !entry.getValue().target.isAlive());
+    }
+
+    private static Vec3d positionFor(ServerPlayerEntity target, String style, int index, int count) {
+        Vec3d forward = target.getRotationVec(1.0f);
+        Vec3d flat = new Vec3d(forward.x, 0.0, forward.z);
+        if (flat.lengthSquared() < 1.0E-5) flat = new Vec3d(0, 0, 1);
+        flat = flat.normalize();
+        Vec3d side = new Vec3d(-flat.z, 0, flat.x);
+        double angle = (Math.PI * 2.0 * index / Math.max(1, count));
+        return switch (style) {
+            case "rush" -> target.getPos().add(flat.multiply(12.0 + index * 1.5)).add(side.multiply((index % 3 - 1) * 2.0));
+            case "surround" -> target.getPos().add(Math.cos(angle) * 9.0, 0, Math.sin(angle) * 9.0);
+            case "pincer" -> target.getPos().subtract(flat.multiply(13.0)).add(side.multiply(index % 2 == 0 ? 7.0 : -7.0));
+            case "spread", "fakeout", "decoy", "waves", "mixed", "invis" ->
+                target.getPos().subtract(flat.multiply(28.0)).add(side.multiply((index - (count - 1) / 2.0) * 5.0));
+            default -> target.getPos().add(flat.multiply(10.0));
+        };
+    }
+
+    private static BlockPos safeFeet(ServerWorld world, Vec3d desired, int baseY) {
+        BlockPos origin = BlockPos.ofFloored(desired);
+        for (int radius = 0; radius <= 5; radius++) {
+            for (int dy = 6; dy >= -8; dy--) {
+                for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
+                    if (radius > 0 && Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
+                    BlockPos feet = origin.add(dx, dy, dz);
+                    var floor = world.getBlockState(feet.down());
+                    if (!world.getBlockState(feet).isAir() || !world.getBlockState(feet.up()).isAir()) continue;
+                    if (!world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
+                    if (floor.getCollisionShape(world, feet.down()).isEmpty()) continue;
+                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() >= world.getTopY() - 2) continue;
+                    return feet;
+                }
+            }
+        }
+        return null;
+    }
+}
