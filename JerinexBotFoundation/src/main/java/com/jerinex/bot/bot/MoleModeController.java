@@ -98,6 +98,8 @@ public final class MoleModeController {
             runPlayerCommand(bot, "look " + state.pendingLook);
             state.pendingLook = null;
             state.pendingLookTick = -1;
+            // Do not let the normal aimbot overwrite this one-tick displacement look.
+            return true;
         }
         if (!state.active) {
             stopMining(bot, state);
@@ -195,6 +197,20 @@ public final class MoleModeController {
         // Keep ownership of the view while a continuous mining command is active.
         // The target's distance/Y condition is re-evaluated every 40 ticks above.
         if (state.miningPos != null) return true;
+
+        BlockPos pressurePlatePos = isPressurePlate(world(bot).getBlockState(bot.getBlockPos()))
+            ? bot.getBlockPos()
+            : (isPressurePlate(world(bot).getBlockState(bot.getBlockPos().down()))
+                ? bot.getBlockPos().down() : null);
+        if (pressurePlatePos != null && state.pendingPressurePlateMinePos == null) {
+            // Start mining a plate as soon as it is detected; never water it.
+            selectBestMiningTool(bot, world(bot).getBlockState(pressurePlatePos));
+            aimAt(bot, pressurePlatePos);
+            runPlayerCommand(bot, "attack continuous");
+            state.miningPos = pressurePlatePos.toImmutable();
+            state.pendingPressurePlateMinePos = pressurePlatePos.toImmutable();
+            return true;
+        }
 
         boolean canInteractWithTarget = bot.squaredDistanceTo(target) <= 9.0 && bot.canSee(target);
         if (canInteractWithTarget && tick >= state.nextAirCheck) {
