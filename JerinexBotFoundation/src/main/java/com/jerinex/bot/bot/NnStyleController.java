@@ -84,6 +84,7 @@ public final class NnStyleController {
             int webSlot = findItem(bot, Items.COBWEB);
             if (closeEnough && world.getBlockState(brain.waterPos).isOf(Blocks.WATER) && webSlot >= 0) {
                 if (world.setBlockState(brain.waterPos, Blocks.COBWEB.getDefaultState(), 3)) {
+                    BotPlacedBlockTracker.record(world, brain.waterPos);
                     consume(bot, webSlot, Items.COBWEB);
                     world.playSound(null, brain.waterPos, SoundEvents.BLOCK_COBWEB_PLACE,
                         SoundCategory.BLOCKS, 1.0f, 0.95f);
