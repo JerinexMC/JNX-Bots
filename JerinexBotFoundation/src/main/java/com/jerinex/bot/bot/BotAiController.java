@@ -1425,7 +1425,8 @@ public final class BotAiController {
                 state.nextRandomJumpAt = 4 + RANDOM.nextInt(7);
             }
             // A small panic mistake can create a punishable, badly timed hop.
-            if (bot.isOnGround() && (bot.getHealth() < 8.0f || state.hitsTaken.size() >= 3)
+            if (!MoleModeController.isActive(bot) && bot.isOnGround()
+                && (bot.getHealth() < 8.0f || state.hitsTaken.size() >= 3)
                 && RANDOM.nextFloat() < 0.10f) {
                 bot.addVelocity(0.0, 0.30, 0.0);
             }
