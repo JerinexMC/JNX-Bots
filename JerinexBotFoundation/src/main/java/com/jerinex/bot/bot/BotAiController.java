@@ -442,6 +442,8 @@ public final class BotAiController {
                 continue;
             }
 
+            if (NemoMolePvpController.tick(bot, target, serverTick)) continue;
+
             EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
 
