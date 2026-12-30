@@ -46,6 +46,7 @@ public final class MoleModeController {
         long nextHealTick;
         BlockPos pendingWaterPos;
         BlockPos pendingWaterMinePos;
+        BlockPos pendingPressurePlateMinePos;
         long pendingWaterTick = -1;
         boolean pendingWaterPlacesWeb;
         boolean pendingWaterPostTrap;
@@ -113,6 +114,15 @@ public final class MoleModeController {
                 state.nextHealTick = tick + 10;
                 if (startEating(bot)) return true;
             }
+        }
+
+        if (state.pendingPressurePlateMinePos != null
+            && !isPressurePlate(world(bot).getBlockState(state.pendingPressurePlateMinePos))) {
+            if (state.miningPos != null && state.miningPos.equals(state.pendingPressurePlateMinePos)) {
+                runPlayerCommand(bot, "stop");
+                state.miningPos = null;
+            }
+            state.pendingPressurePlateMinePos = null;
         }
 
         if (state.pendingRescueLeverPos != null && state.miningPos != null
@@ -240,6 +250,7 @@ public final class MoleModeController {
                 aimAt(bot, platePos);
                 runPlayerCommand(bot, "attack continuous");
                 state.miningPos = platePos.toImmutable();
+                state.pendingPressurePlateMinePos = platePos.toImmutable();
                 return true;
             }
             if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)
@@ -539,8 +550,9 @@ public final class MoleModeController {
         World world = target.getEntityWorld();
         BlockPos feet = target.getBlockPos();
         BlockPos head = BlockPos.ofFloored(target.getEyePos());
+        // Only a side-mounted lever/button hitbox counts here. A lever occupying
+        // the intended head cell is the trigger for the normal delayed water sequence.
         for (BlockPos center : new BlockPos[] { feet, feet.up(), head }) {
-            if (isLeverOrButton(world.getBlockState(center))) return true;
             for (BlockPos side : new BlockPos[] {
                 center.north(), center.south(), center.east(), center.west()
             }) {
