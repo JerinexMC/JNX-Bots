@@ -50,7 +50,11 @@ public final class NemoMolePvpController {
 
         if (s.retryPos != null && tick >= s.retryTick) {
             BlockState obstruction = bot.getEntityWorld().getBlockState(s.retryPos);
-            if (isLeverOrButton(obstruction) && visible(bot, s.retryPos)) {
+            if ((isLeverOrButton(obstruction) || obstruction.isOf(Blocks.WATER))
+                && visible(bot, s.retryPos)) {
+                // The water-clear window expires here; clear the temporary source
+                // before retrying the originally intended placement.
+                bot.getEntityWorld().setBlockState(s.retryPos, Blocks.AIR.getDefaultState(), 3);
                 if (s.retry == Retry.WEB) place(bot, s.retryPos, Blocks.COBWEB);
                 else if (s.retry == Retry.PLATE) placePlate(bot, s.retryPos);
                 else placeMole(bot, s.retryPos);
@@ -60,7 +64,7 @@ public final class NemoMolePvpController {
 
         BlockPos feet = target.getBlockPos();
         BlockPos head = BlockPos.ofFloored(target.getEyePos());
-        BlockPos plate = feet.down();
+        BlockPos plate = feet;
         boolean headWebbed = bot.getEntityWorld().getBlockState(head).isOf(Blocks.COBWEB)
             || bot.getEntityWorld().getBlockState(feet.up()).isOf(Blocks.COBWEB);
 
