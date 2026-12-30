@@ -3222,6 +3222,19 @@ public final class BotAiController {
     }
 
     private static LivingEntity getCachedTarget(ServerPlayerEntity bot, String id) {
+        // A command-assigned duel target is authoritative. Do not let revenge scans,
+        // team distribution, or periodic retargeting steal the bot's opponent.
+        UUID assignedId = TARGETS.get(id);
+        if (assignedId != null) {
+            Entity assignedEntity = bot.getEntityWorld().getEntity(assignedId);
+            if (assignedEntity instanceof LivingEntity assigned && assigned.isAlive()
+                && assigned != bot && !isFriendly(bot, assigned) && isCombatTargetAllowed(assigned)) {
+                TARGET_CACHE.put(id, assignedId);
+                return assigned;
+            }
+            TARGETS.remove(id);
+            BASE_TARGETS.remove(id);
+        }
         LivingEntity teamFightTarget = resolveTeamFightTarget(bot);
         if (teamFightTarget != null) {
             TARGET_CACHE.put(id, teamFightTarget.getUuid());
@@ -3247,8 +3260,10 @@ public final class BotAiController {
             }
         }
         boolean cachedAttacker = cachedId != null && RECENT_ATTACKERS.getOrDefault(id, Map.of()).containsKey(cachedId);
+        // Being caught in a cobweb is not a reason to abandon an opponent.
+        // Keep the current target locked; only distance can release a revenge target.
         boolean releasePressureTarget = cachedAttacker && cachedEntity instanceof PlayerEntity attacker
-            && (bot.squaredDistanceTo(attacker) >= 9.0 || isCobwebbed(attacker));
+            && bot.squaredDistanceTo(attacker) >= 9.0;
         long lastScan = TARGET_SCAN_TICKS.getOrDefault(id, serverTick - 20);
         boolean scanDue = serverTick - lastScan >= 20;
         if ((cachedId == null && scanDue) || (cachedId != null && (!cachedTargetValid || scanDue || releasePressureTarget))) {
@@ -3349,6 +3364,15 @@ public final class BotAiController {
     }
 
     private static LivingEntity resolveTarget(ServerPlayerEntity bot, String id) {
+        // Explicitly assigned targets always win over opportunistic revenge targets.
+        UUID explicitId = TARGETS.get(id);
+        if (explicitId != null) {
+            Entity found = bot.getEntityWorld().getEntity(explicitId);
+            if (found instanceof LivingEntity living && living.isAlive() && living != bot
+                && !isFriendly(bot, living) && isCombatTargetAllowed(living)) return living;
+            TARGETS.remove(id);
+            BASE_TARGETS.remove(id);
+        }
         if (BotConfig.get().revengeEnabled) {
             Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
             attackers.entrySet().removeIf(entry -> serverTick - entry.getValue() > 100
@@ -3365,11 +3389,6 @@ public final class BotAiController {
             if (!nearbyAttackers.isEmpty()) {
                 LivingEntity weakest = nearbyAttackers.stream()
                     .min(java.util.Comparator.comparingDouble(BotAiController::weaknessScore)).orElse(null);
-                if (nearbyAttackers.size() > 1 && RANDOM.nextFloat() < 0.22f) {
-                    java.util.List<LivingEntity> others = new java.util.ArrayList<>(nearbyAttackers);
-                    others.remove(weakest);
-                    return others.get(RANDOM.nextInt(others.size()));
-                }
                 return weakest;
             }
             UUID revengeId = REVENGE_TARGETS.get(id);
@@ -3378,13 +3397,6 @@ public final class BotAiController {
                 if (found instanceof PlayerEntity living && isCombatTargetAllowed(living) && living != bot && !isFriendly(bot, living)
                     && bot.squaredDistanceTo(living) < 9.0 && !isCobwebbed(living)) return living;
             }
-        }
-        UUID explicitId = TARGETS.get(id);
-        if (explicitId != null) {
-            Entity found = bot.getEntityWorld().getEntity(explicitId);
-            if (found instanceof LivingEntity living && living.isAlive() && living != bot && !isFriendly(bot, living)) return living;
-            TARGETS.remove(id);
-            BASE_TARGETS.remove(id);
         }
         UUID baseId = BASE_TARGETS.get(id);
         if (baseId != null) {
@@ -3566,24 +3578,24 @@ public final class BotAiController {
     }
 
     private static void applyPressureTrapStance(ServerPlayerEntity bot, LivingEntity target, State state) {
-        if (isHeadWebbed(target)) {
-            Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
-            double horizontalDistance = toward.length();
-            if (horizontalDistance > 2.7) {
-                // Close the gap first. The trap stance must not freeze the bot
-                // at range just because the opponent is head-webbed.
-                if (state.pressureTrapSneaking) {
-                    bot.setSneaking(false);
-                    state.pressureTrapSneaking = false;
-                }
-                state.pressureTrapStrafeTicks = 0;
-                if (toward.lengthSquared() > 0.0001) toward = toward.normalize().multiply(0.26);
-                bot.forwardSpeed = 0.0f;
-                bot.sidewaysSpeed = 0.0f;
-                bot.setVelocity(toward.x, bot.getVelocity().y, toward.z);
-                bot.setSprinting(bot.isOnGround());
-                return;
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        double horizontalDistance = toward.length();
+        // Keep closing distance for feet-webbed targets too. The old code only
+        // approached head-webbed targets, then froze in place against feet webs.
+        if (horizontalDistance > 2.65) {
+            if (state.pressureTrapSneaking) {
+                bot.setSneaking(false);
+                state.pressureTrapSneaking = false;
             }
+            state.pressureTrapStrafeTicks = 0;
+            if (toward.lengthSquared() > 0.0001) toward = toward.normalize().multiply(0.26);
+            double yVelocity = bot.getVelocity().y;
+            if (target.getY() > bot.getY() + 0.8 && bot.isOnGround()) yVelocity = 0.32;
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setVelocity(toward.x, yVelocity, toward.z);
+            bot.setSprinting(bot.isOnGround());
+            return;
         }
         if (!state.pressureTrapSneaking) {
             bot.setSneaking(true);
