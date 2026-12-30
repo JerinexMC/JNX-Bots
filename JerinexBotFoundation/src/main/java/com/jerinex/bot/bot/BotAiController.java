@@ -3185,7 +3185,8 @@ public final class BotAiController {
 
         java.util.List<ServerPlayerEntity> enemyCandidates = bot.getEntityWorld().getPlayers().stream()
             .filter(player -> player != bot && isCombatTargetAllowed(player) && player.getScoreboardTeam() != null
-                && player.getScoreboardTeam() != team && bot.squaredDistanceTo(player) <= maxDistanceSquared)
+                && player.getScoreboardTeam() != team && bot.squaredDistanceTo(player) <= maxDistanceSquared
+                && isPerceptibleForNewTarget(bot, player))
             .toList();
         if (enemyCandidates.size() < 2) return null;
         ServerPlayerEntity nearestEnemy = enemyCandidates.stream()
@@ -3227,6 +3228,25 @@ public final class BotAiController {
         return bestThreat;
     }
 
+    /**
+     * Fresh target acquisition respects stealth. A crouching/invisible player is
+     * detectable through direct line of sight or nearby audible activity. Targets
+     * already explicitly assigned/cached are handled before this filter.
+     */
+    private static boolean isPerceptibleForNewTarget(ServerPlayerEntity bot, PlayerEntity player) {
+        if (player == null || bot == null) return false;
+        boolean stealth = player.isSneaking() || player.hasStatusEffect(StatusEffects.INVISIBILITY);
+        if (!stealth || bot.canSee(player)) return true;
+        double distanceSq = bot.squaredDistanceTo(player);
+        if (distanceSq > 100.0) return false;
+        Vec3d velocity = player.getVelocity();
+        boolean movingAudibly = velocity.horizontalLengthSquared() > 0.0064
+            && (!player.isSneaking() || player.isSprinting());
+        boolean actionAudible = player.isSprinting() || player.handSwinging
+            || player.isUsingItem() || Math.abs(velocity.y) > 0.12;
+        return movingAudibly || actionAudible;
+    }
+
     private static LivingEntity resolveTarget(ServerPlayerEntity bot, String id) {
         if (BotConfig.get().revengeEnabled) {
             Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
@@ -3238,6 +3258,7 @@ public final class BotAiController {
                 boolean attackerIsBot = entity instanceof PlayerEntity p && BotManager.get(p.getName().getString()) != null;
                 if (entity instanceof PlayerEntity living && isCombatTargetAllowed(living) && living != bot && !isFriendly(bot, living)
                     && (!attackerIsBot || BotConfig.forBot(bot.getName().getString()).targetBots)
+                    && isPerceptibleForNewTarget(bot, living)
                     && bot.squaredDistanceTo(living) < 9.0 && !isCobwebbed(living)) nearbyAttackers.add(living);
             }
             if (!nearbyAttackers.isEmpty()) {
@@ -3282,6 +3303,7 @@ public final class BotAiController {
             double distanceSq = bot.squaredDistanceTo(player);
             if (distanceSq > maxSq) continue;
             double score = weaknessScore(player) + Math.sqrt(distanceSq) * 0.35;
+            if (!isPerceptibleForNewTarget(bot, player)) continue;
             if (score < best) { best = score; weakest = player; }
         }
         if (weakest != null) BASE_TARGETS.put(id, weakest.getUuid());
@@ -3342,7 +3364,8 @@ public final class BotAiController {
         ATTACKER_SCAN_TICKS.put(id, serverTick);
         Map<UUID, Long> attackers = RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>());
         for (PlayerEntity player : bot.getEntityWorld().getPlayers()) {
-            if (player == bot || !isCombatTargetAllowed(player) || isFriendly(bot, player) || !player.handSwinging) continue;
+            if (player == bot || !isCombatTargetAllowed(player) || isFriendly(bot, player)
+                || !isPerceptibleForNewTarget(bot, player) || !player.handSwinging) continue;
             if (bot.squaredDistanceTo(player) > 16.0) continue;
             Vec3d towardBot = bot.getEyePos().subtract(player.getEyePos()).normalize();
             if (player.getRotationVec(1.0f).normalize().dotProduct(towardBot) < 0.45) continue;

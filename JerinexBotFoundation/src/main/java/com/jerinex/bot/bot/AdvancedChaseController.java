@@ -132,13 +132,17 @@ public final class AdvancedChaseController {
         }
         if (next == null) next = findFirstObstruction(bot, target);
         if (next == null) {
+            // Do not leave a stale MINING entry: isMiningChaseActive() would
+            // otherwise report an active route forever and suppress normal AI.
             stopMining(bot, state);
+            MINING.remove(bot.getUuid());
             return false;
         }
 
         BlockState block = bot.getEntityWorld().getBlockState(next);
         if (!selectBestTool(bot, block)) {
             stopMining(bot, state);
+            MINING.remove(bot.getUuid());
             return false;
         }
         aimAt(bot, next);
@@ -208,7 +212,10 @@ public final class AdvancedChaseController {
             if (candidate.equals(botPos)) continue;
             BlockState state = world.getBlockState(candidate);
             if (state.getCollisionShape(world, candidate).isEmpty()) continue;
-            return isDiggable(world, candidate) ? candidate : null;
+            // Skip protected/undiggable blocks instead of abandoning the route
+            // at the first obstruction; a later block on the sampled path may
+            // still be a valid opening.
+            if (isDiggable(world, candidate)) return candidate;
         }
         return null;
     }
