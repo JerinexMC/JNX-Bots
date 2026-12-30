@@ -3239,10 +3239,11 @@ public final class BotAiController {
         boolean stealth = player.isSneaking() || player.hasStatusEffect(StatusEffects.INVISIBILITY);
         if (!stealth || bot.canSee(player)) return true;
         double distanceSq = bot.squaredDistanceTo(player);
-        if (distanceSq > 100.0) return false;
+        double hearingRadius = player.isSneaking() ? 6.0 : 10.0;
+        if (distanceSq > hearingRadius * hearingRadius) return false;
         Vec3d velocity = player.getVelocity();
-        boolean movingAudibly = velocity.horizontalLengthSquared() > 0.0064
-            && (!player.isSneaking() || player.isSprinting());
+        // Crouch footsteps are quieter, not silent: they can still be heard nearby.
+        boolean movingAudibly = velocity.horizontalLengthSquared() > 0.0064;
         boolean actionAudible = player.isSprinting() || player.handSwinging
             || player.isUsingItem() || Math.abs(velocity.y) > 0.12;
         return movingAudibly || actionAudible;
