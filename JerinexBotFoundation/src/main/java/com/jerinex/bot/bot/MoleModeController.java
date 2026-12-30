@@ -44,6 +44,11 @@ public final class MoleModeController {
         BlockPos pendingMoleWebPos;
         long postTrapPlaceTick = -1;
         long nextHealTick;
+        BlockPos pendingWaterPos;
+        BlockPos pendingWaterMinePos;
+        long pendingWaterTick = -1;
+        boolean pendingWaterPlacesWeb;
+        boolean pendingWaterPostTrap;
         boolean active;
     }
 
@@ -60,6 +65,33 @@ public final class MoleModeController {
         state.active = isMoleEnvironment(bot);
         // Mole Mode keeps the fake player crouched throughout its combat and trap behavior.
         if (state.active) bot.setSneaking(true);
+        // A water pulse only completes its queued action if the water is still there.
+        // If another block (for example a lever/button) replaced it, cancel the follow-up.
+        if (state.pendingWaterPos != null && tick >= state.pendingWaterTick) {
+            BlockPos waterPos = state.pendingWaterPos;
+            boolean waterStillThere = world(bot).getBlockState(waterPos).isOf(Blocks.WATER);
+            if (waterStillThere) {
+                world(bot).setBlockState(waterPos, Blocks.AIR.getDefaultState(), 3);
+                world(bot).playSound(null, waterPos, SoundEvents.ITEM_BUCKET_FILL,
+                    SoundCategory.BLOCKS, 1.0f, 1.0f);
+                if (state.pendingWaterPlacesWeb && world(bot).getBlockState(waterPos).isAir()) {
+                    world(bot).setBlockState(waterPos, Blocks.COBWEB.getDefaultState(), 3);
+                    world(bot).playSound(null, waterPos, SoundEvents.BLOCK_COBWEB_PLACE,
+                        SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    if (state.pendingWaterMinePos != null) {
+                        state.delayedMinePos = state.pendingWaterMinePos;
+                        state.delayedMineTick = tick + 3;
+                    }
+                    if (state.pendingWaterPostTrap) state.postTrapPlaceTick = tick + 4;
+                }
+            }
+            state.pendingWaterPos = null;
+            state.pendingWaterMinePos = null;
+            state.pendingWaterTick = -1;
+            state.pendingWaterPlacesWeb = false;
+            state.pendingWaterPostTrap = false;
+        }
+
         // Directional knockback applies to confirmed hits even outside Mole Mode.
         if (state.pendingLook != null && tick >= state.pendingLookTick) {
             runPlayerCommand(bot, "look " + state.pendingLook);
@@ -175,28 +207,19 @@ public final class MoleModeController {
         if (canInteractWithTarget && tick >= state.nextTrapCheck) {
             state.nextTrapCheck = tick + 100 + Math.floorMod(target.getUuid().hashCode() + (int)tick, 101);
             BlockPos head = BlockPos.ofFloored(target.getEyePos());
-            if (isLeverOrButton(world(bot).getBlockState(head))) {
-                // Water/air setblocks are forbidden while the bot is head-webbed or
-                // its crosshair is on a lever hitbox. Cobweb placement remains independent.
-                if (canUseWaterSetblock(bot)) {
-                    selectHotbarItem(bot, Items.WATER_BUCKET);
-                    world(bot).setBlockState(head, Blocks.WATER.getDefaultState(), 3);
-                    world(bot).playSound(null, head, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
-                    world(bot).setBlockState(head, Blocks.WATER.getDefaultState(), 3);
-                    world(bot).playSound(null, head, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
-                }
-                // The water-to-web swap is intentionally immediate, and only fills the
-                // target's replaceable head space rather than overwriting solid blocks.
-                selectHotbarItem(bot, Items.COBWEB);
-                if (world(bot).getBlockState(head).isAir() || world(bot).getBlockState(head).isOf(Blocks.WATER)
-                    || isLeverOrButton(world(bot).getBlockState(head))) {
-                    world(bot).setBlockState(head, Blocks.COBWEB.getDefaultState(), 3);
-                    world(bot).playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
-                }
-                // Give the web three ticks to register before starting the downward break.
-                state.delayedMinePos = target.getBlockPos().down().toImmutable();
-                state.delayedMineTick = tick + 3;
-                state.postTrapPlaceTick = tick + 4;
+            // Do not run the water/head-web sequence while the opponent is already
+            // caught in a lever/button hitbox. Let the hit displacement handle that.
+            if (isLeverOrButton(world(bot).getBlockState(head))
+                && !isTargetCaughtByLeverHitbox(target) && canUseWaterSetblock(bot)) {
+                selectHotbarItem(bot, Items.WATER_BUCKET);
+                world(bot).setBlockState(head, Blocks.WATER.getDefaultState(), 3);
+                world(bot).playSound(null, head, SoundEvents.ITEM_BUCKET_EMPTY,
+                    SoundCategory.BLOCKS, 1.0f, 1.0f);
+                state.pendingWaterPos = head.toImmutable();
+                state.pendingWaterMinePos = target.getBlockPos().down().toImmutable();
+                state.pendingWaterTick = tick + (Math.floorMod(tick + bot.getUuid().hashCode(), 2) == 0 ? 4 : 7);
+                state.pendingWaterPlacesWeb = true;
+                state.pendingWaterPostTrap = true;
             }
         }
 
@@ -209,13 +232,23 @@ public final class MoleModeController {
             state.nextPressureCheck = tick + 300;
             BlockPos head = BlockPos.ofFloored(bot.getEyePos());
             BlockPos feet = bot.getBlockPos();
-            if ((world(bot).getBlockState(head).isOf(Blocks.COBWEB)
-                    || world(bot).getBlockState(feet.up()).isOf(Blocks.COBWEB))
-                && (isPressurePlate(world(bot).getBlockState(feet))
-                    || isPressurePlate(world(bot).getBlockState(feet.down())))) {
+            BlockPos platePos = isPressurePlate(world(bot).getBlockState(feet)) ? feet
+                : (isPressurePlate(world(bot).getBlockState(feet.down())) ? feet.down() : null);
+            if (platePos != null) {
+                // Pressure plates are mined, never water-bucketed or overwritten.
+                selectBestMiningTool(bot, world(bot).getBlockState(platePos));
+                aimAt(bot, platePos);
+                runPlayerCommand(bot, "attack continuous");
+                state.miningPos = platePos.toImmutable();
+                return true;
+            }
+            if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)
+                || world(bot).getBlockState(feet.up()).isOf(Blocks.COBWEB)) {
+                selectBestMiningTool(bot, world(bot).getBlockState(head).isOf(Blocks.COBWEB)
+                    ? world(bot).getBlockState(head) : world(bot).getBlockState(feet.up()));
                 aimAt(bot, head);
                 runPlayerCommand(bot, "attack continuous");
-                state.miningPos = head;
+                state.miningPos = head.toImmutable();
                 // The lever is placed immediately after the head cobweb is actually mined.
                 state.pendingRescueLeverPos = findAdjacentAirBesideSolid(bot, head);
                 return true;
@@ -231,13 +264,15 @@ public final class MoleModeController {
                 BlockPos ownFeet = bot.getBlockPos();
                 BlockPos webPos = world(bot).getBlockState(ownHead).isAir() ? ownHead
                     : (world(bot).getBlockState(ownFeet).isAir() ? ownFeet : null);
-                if (webPos != null) {
+                if (webPos != null && state.pendingWaterPos == null) {
                     world(bot).setBlockState(webPos, Blocks.WATER.getDefaultState(), 3);
-                    world(bot).playSound(null, webPos, SoundEvents.ITEM_BUCKET_EMPTY, SoundCategory.BLOCKS, 1.0f, 1.0f);
-                    world(bot).setBlockState(webPos, Blocks.AIR.getDefaultState(), 3);
-                    world(bot).playSound(null, webPos, SoundEvents.ITEM_BUCKET_FILL, SoundCategory.BLOCKS, 1.0f, 1.0f);
-                    world(bot).setBlockState(webPos, Blocks.COBWEB.getDefaultState(), 3);
-                    world(bot).playSound(null, webPos, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    world(bot).playSound(null, webPos, SoundEvents.ITEM_BUCKET_EMPTY,
+                        SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    state.pendingWaterPos = webPos.toImmutable();
+                    state.pendingWaterMinePos = null;
+                    state.pendingWaterTick = tick + 3;
+                    state.pendingWaterPlacesWeb = true;
+                    state.pendingWaterPostTrap = false;
                 }
             }
             if (startEating(bot)) return true;
@@ -258,28 +293,34 @@ public final class MoleModeController {
 
         String direction = null;
         BlockPos center = target.getBlockPos();
-        double yaw = Math.toRadians(target.getYaw());
-        Vec3d forward = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
-        Vec3d right = new Vec3d(Math.cos(yaw), 0.0, Math.sin(yaw));
-        double best = -Double.MAX_VALUE;
-        for (BlockPos pos : new BlockPos[] {
-            center.north(), center.south(), center.east(), center.west(),
-            center.up().north(), center.up().south(), center.up().east(), center.up().west()
-        }) {
-            if (!isLeverOrButton(world(bot).getBlockState(pos))) continue;
-            Vec3d offset = Vec3d.ofCenter(pos).subtract(new Vec3d(target.getX(), target.getY(), target.getZ()));
-            double side = offset.dotProduct(right);
-            double front = offset.dotProduct(forward);
-            double score = Math.abs(side) > 0.35 ? Math.abs(side) + 0.25 : -front;
-            if (score > best) {
-                best = score;
-                direction = Math.abs(side) > 0.35 ? (side < 0 ? "left" : "right") : "back";
+
+        // A cobweb two to five blocks directly above the bot always triggers back-look.
+        for (int up = 2; up <= 5; up++) {
+            if (world(bot).getBlockState(bot.getBlockPos().up(up)).isOf(Blocks.COBWEB)) {
+                direction = "back";
+                break;
             }
         }
 
-        if (direction == null && target.getBlockPos().getY() > bot.getBlockPos().getY()
-            && world(bot).getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)) {
-            direction = "back";
+        // Knock away from the lever hitbox: lever on target-right means look-left,
+        // and lever on target-left means look-right. One confirmed hit, then one look.
+        if (direction == null) {
+            double yaw = Math.toRadians(target.getYaw());
+            Vec3d right = new Vec3d(Math.cos(yaw), 0.0, Math.sin(yaw));
+            double nearestSide = 0.35;
+            for (BlockPos pos : new BlockPos[] {
+                center.north(), center.south(), center.east(), center.west(),
+                center.up().north(), center.up().south(), center.up().east(), center.up().west()
+            }) {
+                if (!isLeverOrButton(world(bot).getBlockState(pos))) continue;
+                Vec3d offset = Vec3d.ofCenter(pos).subtract(
+                    new Vec3d(target.getX(), target.getY(), target.getZ()));
+                double side = offset.dotProduct(right);
+                if (Math.abs(side) > Math.abs(nearestSide)) {
+                    nearestSide = side;
+                    direction = side > 0.0 ? "left" : "right";
+                }
+            }
         }
         if (direction != null) {
             state.pendingLook = direction;
@@ -313,7 +354,8 @@ public final class MoleModeController {
             pillarState = candidate;
             break;
         }
-        if (blockSlot >= 0 && pillarState != null) {
+        // Never tower into a roof: the first block directly above the bot must be air.
+        if (blockSlot >= 0 && pillarState != null && world.getBlockState(feet.up()).isAir()) {
             runPlayerCommand(bot, "look up");
             runPlayerCommand(bot, "hotbar " + blockSlot);
             for (int y = 2; y <= 4; y++) {
@@ -450,7 +492,9 @@ public final class MoleModeController {
     private static boolean canUseWaterSetblock(ServerPlayerEntity bot) {
         BlockPos head = BlockPos.ofFloored(bot.getEyePos());
         if (world(bot).getBlockState(head).isOf(Blocks.COBWEB)
-            || world(bot).getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)) return false;
+            || world(bot).getBlockState(bot.getBlockPos().up()).isOf(Blocks.COBWEB)
+            || isPressurePlate(world(bot).getBlockState(bot.getBlockPos()))
+            || isPressurePlate(world(bot).getBlockState(bot.getBlockPos().down()))) return false;
         HitResult hit = bot.raycast(4.0, 1.0f, false);
         if (hit.getType() == HitResult.Type.BLOCK && hit instanceof BlockHitResult blockHit
             && isLeverOrButton(world(bot).getBlockState(blockHit.getBlockPos()))) return false;
@@ -489,6 +533,21 @@ public final class MoleModeController {
 
     private static boolean isPressurePlate(BlockState state) {
         return Registries.BLOCK.getId(state.getBlock()).getPath().endsWith("_pressure_plate");
+    }
+
+    private static boolean isTargetCaughtByLeverHitbox(LivingEntity target) {
+        World world = target.getEntityWorld();
+        BlockPos feet = target.getBlockPos();
+        BlockPos head = BlockPos.ofFloored(target.getEyePos());
+        for (BlockPos center : new BlockPos[] { feet, feet.up(), head }) {
+            if (isLeverOrButton(world.getBlockState(center))) return true;
+            for (BlockPos side : new BlockPos[] {
+                center.north(), center.south(), center.east(), center.west()
+            }) {
+                if (isLeverOrButton(world.getBlockState(side))) return true;
+            }
+        }
+        return false;
     }
 
     private static void selectHotbarItem(ServerPlayerEntity bot, net.minecraft.item.Item item) {
