@@ -475,7 +475,7 @@ public final class BotSpawnCommands {
         ServerPlayerEntity player = source.getPlayer();
         if (player == null) { source.sendError(Text.literal("Run this command as a player.")); return 0; }
         if (!kit.equalsIgnoreCase("random") && !BotKitManager.exists(kit)) { source.sendError(Text.literal("Unknown kit: " + kit)); return 0; }
-        if (!validMode(mode)) { source.sendError(Text.literal("Mode must be default, easy, medium, hard, or random.")); return 0; }
+        if (!validMode(mode)) { source.sendError(Text.literal("Mode must be default, easy, medium, hard, nn, or random.")); return 0; }
         int spawned = com.jerinex.bot.bot.JumpController.start(player, pickNames(count, mode, new HashSet<>()), style, kit, difficultyFor(mode), source);
         source.sendFeedback(() -> Text.literal("Jump started: " + spawned + " bots using " + style + "."), false);
         return spawned;
@@ -729,12 +729,12 @@ public final class BotSpawnCommands {
 
     private static String difficultyFor(String mode) {
         return mode.equalsIgnoreCase("random")
-            ? List.of("default", "easy", "medium", "hard").get(ThreadLocalRandom.current().nextInt(4))
+            ? List.of("default", "easy", "medium", "hard", "nn").get(ThreadLocalRandom.current().nextInt(5))
             : mode.toLowerCase(Locale.ROOT);
     }
 
     private static boolean validMode(String mode) {
-        return Set.of("default", "easy", "medium", "hard", "random").contains(mode.toLowerCase(Locale.ROOT));
+        return Set.of("default", "easy", "medium", "hard", "nn", "random").contains(mode.toLowerCase(Locale.ROOT));
     }
 
     private static void suggestKits(com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
@@ -747,6 +747,7 @@ public final class BotSpawnCommands {
         builder.suggest("easy");
         builder.suggest("medium");
         builder.suggest("hard");
+        builder.suggest("nn");
         builder.suggest("random");
     }
 }
