@@ -391,8 +391,9 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
+            boolean trappedTarget = isPressurePlateWebbed(target);
             if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
-            if (PearlPvpController.tick(bot, target, serverTick)) continue;
+            if (!trappedTarget && PearlPvpController.tick(bot, target, serverTick)) continue;
             // Mace threat checks are handled before other action owners.
             if (MaceThreatController.tick(bot, target, serverTick)) continue;
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
@@ -461,10 +462,10 @@ public final class BotAiController {
             // mace combo. Existing wind-heal sequences also retain ownership until done.
             double preMaceDistance = Math.sqrt(bot.squaredDistanceTo(target));
             // Once the bot has committed to a mace attack, healing must never steal the combo.
-            if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) {
-                if (MaceController.tick(bot, target, serverTick, server)) continue;
-            }
-            if (tickWindchargeHeal(bot, target, state)) continue;
+            // Always tick the mace controller: gating this call on already holding a
+            // mace meant bots with a mace in their inventory could never start a combo.
+            if (MaceController.tick(bot, target, serverTick, server)) continue;
+            if (!trappedTarget && tickWindchargeHeal(bot, target, state)) continue;
             updateCombatSignals(bot, target, state);
             boolean targetEatingGoldenApple = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && (Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("golden_apple")
@@ -710,7 +711,6 @@ public final class BotAiController {
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             // A trapped opponent is a damage opportunity, not a utility/shielding window.
             // Clear any active use and force a real sword after all defensive item logic.
-            boolean trappedTarget = isPressurePlateWebbed(target);
             if (trappedTarget) {
                 if (bot.isUsingItem()) bot.clearActiveItem();
                 state.botShielding = false;
@@ -723,7 +723,7 @@ public final class BotAiController {
                 state.autoEatWasUsing = false;
                 state.autoEatUsesRemaining = 0;
             }
-            if (updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
+            if (!trappedTarget && updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
             boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
                 && (bot.getHealth() <= 8.0f
@@ -733,13 +733,13 @@ public final class BotAiController {
                         && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
-            if (crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
+            if (!trappedTarget && crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
             if (!MaceController.isComboActive(bot) && !bot.getMainHandStack().isOf(Items.MACE)
                 && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
-            if (!state.autoEating && !isStandingOnPressurePlate(target) && (!crowdedOpponents || !foodPriority)
+            if (!trappedTarget && !state.autoEating && !isStandingOnPressurePlate(target) && (!crowdedOpponents || !foodPriority)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
