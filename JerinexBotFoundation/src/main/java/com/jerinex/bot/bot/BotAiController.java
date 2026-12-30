@@ -311,7 +311,7 @@ public final class BotAiController {
                 state.botShieldLockTicks = 0;
             }
             if (attacker instanceof PlayerEntity && attacker.isSprinting()
-                && BotManager.difficulty(bot.getName().getString()).equals("medium") && state != null) {
+                && combatDifficulty(bot).equals("medium") && state != null) {
                 state.aimDisabledTicks = Math.max(state.aimDisabledTicks, 2);
                 state.mediumHitsSinceAimDrop = 0;
             }
@@ -393,6 +393,9 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
+            // NN owns its close-range water-to-web experiment before ordinary utility actions.
+            if ("nn".equals(BotManager.difficulty(bot.getName().getString()))
+                && NnStyleController.tick(bot, target, serverTick)) continue;
             // Pressure-plate webbing must run before the trapped-target combat branch;
             // that branch intentionally skips ordinary utility placement.
             if (CobwebController.tickPressurePlateWebbing(bot, target, serverTick)) continue;
@@ -3595,6 +3598,7 @@ public final class BotAiController {
 
     private static void stop(ServerPlayerEntity bot) {
         if (bot == null) return;
+        NnStyleController.reset(bot);
         State state = STATES.get(key(bot.getName().getString()));
         if (state != null) {
             if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
@@ -3615,6 +3619,11 @@ public final class BotAiController {
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
         bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+    }
+
+    private static String combatDifficulty(ServerPlayerEntity bot) {
+        String difficulty = BotManager.difficulty(bot.getName().getString());
+        return "nn".equals(difficulty) ? "hard" : difficulty;
     }
 
     private static String key(String name) {
