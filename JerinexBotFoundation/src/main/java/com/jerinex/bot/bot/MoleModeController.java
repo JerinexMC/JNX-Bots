@@ -71,6 +71,18 @@ public final class MoleModeController {
             return false;
         }
 
+        // When the opponent is webbed, prioritize real ordinary-food use over
+        // trap/mining actions. Keep the item-use action alive until eating ends.
+        if (isEntityWebbed(target) && bot.getHealth() <= 14.0f
+            && bot.getHungerManager().getFoodLevel() < 20) {
+            if (bot.isUsingItem() && bot.getActiveItem() != null
+                && bot.getActiveItem().get(DataComponentTypes.FOOD) != null) return true;
+            if (tick >= state.nextHealTick) {
+                state.nextHealTick = tick + 10;
+                if (startEating(bot)) return true;
+            }
+        }
+
         if (state.pendingRescueLeverPos != null && state.miningPos != null
             && !world(bot).getBlockState(state.miningPos).isOf(Blocks.COBWEB)) {
             runPlayerCommand(bot, "stop");
@@ -94,6 +106,7 @@ public final class MoleModeController {
             world(bot).playSound(null, opened, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
             if (target.getBlockPos().getY() == bot.getBlockPos().getY() && isDiggable(world(bot), opened.down())) {
                 state.miningPos = opened.down().toImmutable();
+                selectBestMiningTool(bot, world(bot).getBlockState(state.miningPos));
                 aimAt(bot, state.miningPos);
                 runPlayerCommand(bot, "attack continuous");
                 return true;
@@ -106,12 +119,14 @@ public final class MoleModeController {
             if (isProtectedMoleBlock(world(bot).getBlockState(mine))) {
                 state.pendingMoleWebPos = mine.toImmutable();
                 state.miningPos = mine.toImmutable();
+                selectBestMiningTool(bot, world(bot).getBlockState(mine));
                 aimAt(bot, mine);
                 runPlayerCommand(bot, "attack continuous");
                 return true;
             }
             if (isDiggable(world(bot), mine)) {
                 state.miningPos = mine;
+                selectBestMiningTool(bot, world(bot).getBlockState(mine));
                 aimAt(bot, mine);
                 runPlayerCommand(bot, "attack continuous");
                 return true;
@@ -126,6 +141,7 @@ public final class MoleModeController {
                 BlockPos down = bot.getBlockPos().down();
                 if (isDiggable(world(bot), down)) {
                     state.miningPos = down;
+                    selectBestMiningTool(bot, world(bot).getBlockState(down));
                     aimAt(bot, down);
                     runPlayerCommand(bot, "attack continuous");
                     return true;
@@ -356,20 +372,45 @@ public final class MoleModeController {
     }
 
     private static boolean startEating(ServerPlayerEntity bot) {
-        if (bot.isUsingItem()) return true;
+        if (bot.isUsingItem() && bot.getActiveItem() != null
+            && bot.getActiveItem().get(DataComponentTypes.FOOD) != null) return true;
+        if (bot.isUsingItem()) bot.stopUsingItem();
         for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
             var stack = bot.getInventory().getStack(slot);
-            if (stack.isEmpty() || stack.get(DataComponentTypes.FOOD) == null) continue;
+            if (stack.isEmpty() || stack.get(DataComponentTypes.FOOD) == null
+                || stack.isOf(Items.GOLDEN_APPLE) || stack.isOf(Items.ENCHANTED_GOLDEN_APPLE)) continue;
             int previous = bot.getInventory().getSelectedSlot();
             if (slot >= 9) {
                 bot.getInventory().swapSlotWithHotbar(slot);
                 slot = previous;
             }
             bot.getInventory().setSelectedSlot(slot);
-            return bot.interactionManager.interactItem(bot, world(bot),
-                bot.getInventory().getStack(slot), Hand.MAIN_HAND).isAccepted();
+            bot.interactionManager.interactItem(bot, world(bot),
+                bot.getInventory().getStack(slot), Hand.MAIN_HAND);
+            return bot.isUsingItem();
         }
         return false;
+    }
+
+    private static void selectBestMiningTool(ServerPlayerEntity bot, BlockState block) {
+        int bestSlot = -1;
+        float bestSpeed = 1.0f;
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            var stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || stack.get(DataComponentTypes.FOOD) != null) continue;
+            float speed = stack.getMiningSpeedMultiplier(block);
+            if (speed > bestSpeed) {
+                bestSpeed = speed;
+                bestSlot = slot;
+            }
+        }
+        if (bestSlot < 0) return;
+        if (bestSlot >= 9) {
+            int selected = bot.getInventory().getSelectedSlot();
+            bot.getInventory().swapSlotWithHotbar(bestSlot);
+            bestSlot = selected;
+        }
+        bot.getInventory().setSelectedSlot(bestSlot);
     }
 
     private static boolean isMoleEnvironment(ServerPlayerEntity bot) {

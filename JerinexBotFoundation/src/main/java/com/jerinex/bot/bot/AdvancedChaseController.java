@@ -61,8 +61,11 @@ public final class AdvancedChaseController {
             return false;
         }
 
+        MiningState activeMining = MINING.get(bot.getUuid());
         ChargeState charge = CHARGES.get(bot.getUuid());
-        if (charge != null && target.getUuid().equals(charge.target)) {
+        // A committed mining chase owns movement; do not interrupt it with a jump/charge.
+        if ((activeMining == null || activeMining.miningPos == null)
+            && charge != null && target.getUuid().equals(charge.target)) {
             if (tick > charge.expiresAt) {
                 CHARGES.remove(bot.getUuid());
             } else if (target.getY() >= charge.startingY + 3.0
@@ -181,31 +184,24 @@ public final class AdvancedChaseController {
     }
 
     private static void selectBestTool(ServerPlayerEntity bot, BlockState block) {
-        String id = Registries.BLOCK.getId(block.getBlock()).getPath();
-        String preferred = id.contains("log") || id.contains("wood") || id.contains("plank")
-            ? "axe" : id.contains("dirt") || id.contains("sand") || id.contains("gravel")
-            || id.contains("clay") ? "shovel" : "pickaxe";
         int bestSlot = -1;
         float bestSpeed = 1.0f;
-        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
-            ItemStack stack = bot.getInventory().getStack(i);
-            if (stack.isEmpty()) continue;
-            String item = Registries.ITEM.getId(stack.getItem()).getPath();
-            if (!item.contains(preferred)) continue;
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || stack.get(net.minecraft.component.DataComponentTypes.FOOD) != null) continue;
             float speed = stack.getMiningSpeedMultiplier(block);
             if (speed > bestSpeed) {
                 bestSpeed = speed;
-                bestSlot = i;
+                bestSlot = slot;
             }
         }
-        if (bestSlot >= 0) {
-            if (bestSlot >= 9) {
-                int selected = bot.getInventory().getSelectedSlot();
-                bot.getInventory().swapSlotWithHotbar(bestSlot);
-                bestSlot = selected;
-            }
-            bot.getInventory().setSelectedSlot(bestSlot);
+        if (bestSlot < 0) return;
+        if (bestSlot >= 9) {
+            int selected = bot.getInventory().getSelectedSlot();
+            bot.getInventory().swapSlotWithHotbar(bestSlot);
+            bestSlot = selected;
         }
+        bot.getInventory().setSelectedSlot(bestSlot);
     }
 
     private static int findItem(ServerPlayerEntity bot, net.minecraft.item.Item item) {
