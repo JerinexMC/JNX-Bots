@@ -54,7 +54,8 @@ public final class MaceThreatController {
         if (opponentId == null) return false;
         Entity entity = bot.getEntityWorld().getEntity(opponentId);
         return entity instanceof PlayerEntity opponent && isEligibleOpponent(opponent)
-            && !opponent.isOnGround() && !MaceController.isOnCooldown(opponentId);
+            && hasMace(opponent) && !opponent.isOnGround()
+            && !MaceController.isOnCooldown(opponentId);
     }
 
     /** Returns true while an opponent's recent wind-charge launch is a credible mace threat. */
@@ -122,8 +123,9 @@ public final class MaceThreatController {
             return false;
         }
 
-        faceThreatSlowly(bot, opponent);
         int mode = DEFENSE_MODES.getOrDefault(botId, 0);
+        if (mode == 3) faceThreatWhileRetreating(bot, opponent);
+        else faceThreatSlowly(bot, opponent);
         if (mode == 0 && hasItem(bot, Items.SHIELD)) {
             if (bot.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack())
                 || !equipShieldInOffhand(bot)) {
@@ -173,8 +175,7 @@ public final class MaceThreatController {
             mode = 3;
         }
         if (mode == 3) {
-            // User-tested HeroBot controls: look behind, run forward, and keep jumping.
-            runPlayerCommand(bot, "look back");
+            // Body faces down the escape lane; head keeps tracking the attacker.
             runPlayerCommand(bot, "move forward");
             runPlayerCommand(bot, "jump continuous");
             return true;
@@ -183,7 +184,8 @@ public final class MaceThreatController {
     }
 
     private static boolean isRecentWindChargeThreat(PlayerEntity player) {
-        return !player.isOnGround()
+        // A launch alone is not a mace threat: the opponent must actually have a mace.
+        return hasMace(player) && !player.isOnGround()
             && System.currentTimeMillis() - LAST_WIND_CHARGE.getOrDefault(player.getUuid(), 0L)
                 <= WIND_CHARGE_MEMORY_MS;
     }
@@ -308,6 +310,19 @@ public final class MaceThreatController {
         bot.setYaw(approach(bot.getYaw(), yaw, 4.0f));
         bot.setHeadYaw(approach(bot.getHeadYaw(), yaw, 5.0f));
         bot.setPitch(approach(bot.getPitch(), pitch, 3.7f));
+    }
+
+    private static void faceThreatWhileRetreating(ServerPlayerEntity bot, PlayerEntity opponent) {
+        Vec3d from = bot.getEyePos();
+        Vec3d to = opponent.getEyePos();
+        double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float targetYaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        float escapeYaw = MathHelper.wrapDegrees(targetYaw + 180.0f);
+        bot.setYaw(approach(bot.getYaw(), escapeYaw, 8.0f));
+        bot.setHeadYaw(approach(bot.getHeadYaw(), targetYaw, 8.0f));
+        bot.setPitch(approach(bot.getPitch(), pitch, 5.0f));
     }
 
     private static float approach(float current, float target, float step) {
