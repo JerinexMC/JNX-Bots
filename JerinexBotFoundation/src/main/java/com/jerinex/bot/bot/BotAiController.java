@@ -287,6 +287,7 @@ public final class BotAiController {
     }
 
     public static void recordDamage(ServerPlayerEntity bot, LivingEntity attacker, boolean shieldBlocked) {
+        JumpController.onBotDamaged(bot, attacker);
         if (bot != null && attacker != null && attacker != bot && isCombatTargetAllowed(attacker) && !isFriendly(bot, attacker)) {
             String id = key(bot.getName().getString());
             REVENGE_TARGETS.put(id, attacker.getUuid());
