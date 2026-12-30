@@ -706,6 +706,14 @@ public final class BotAiController {
             else state.pressureTrapStrafeTicks = 0;
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
+            // A trapped opponent is a damage opportunity, not a utility/shielding window.
+            // Clear any active use and force a real sword after all defensive item logic.
+            boolean trappedTarget = isPressurePlateWebbed(target);
+            if (trappedTarget) {
+                if (bot.isUsingItem()) bot.clearActiveItem();
+                state.botShielding = false;
+                equipBestSword(bot);
+            }
             if (isStandingOnPressurePlate(target) && state.autoEating) {
                 if (bot.isUsingItem()) bot.clearActiveItem();
                 restoreAutoEatSelection(bot, state);
@@ -3408,6 +3416,14 @@ public final class BotAiController {
         if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult blockHit)) return false;
         BlockState blocking = bot.getEntityWorld().getBlockState(blockHit.getBlockPos());
         String blockId = Registries.BLOCK.getId(blocking.getBlock()).getPath();
+        // A cobweb occupying the trapped opponent's own hitbox must not make that
+        // opponent permanently unattackable. Keep lever/button hitboxes as blockers.
+        if (blocking.isOf(Blocks.COBWEB) && isPressurePlateWebbed(target)) {
+            BlockPos feet = target.getBlockPos();
+            if (blockHit.getBlockPos().equals(feet)
+                || blockHit.getBlockPos().equals(feet.up())
+                || blockHit.getBlockPos().equals(BlockPos.ofFloored(target.getEyePos()))) return false;
+        }
         return blocking.isOf(Blocks.COBWEB) || blockId.endsWith("lever")
             || blockId.endsWith("_button");
     }
