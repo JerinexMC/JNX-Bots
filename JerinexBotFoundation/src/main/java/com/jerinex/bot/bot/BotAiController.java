@@ -392,6 +392,7 @@ public final class BotAiController {
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
             boolean trappedTarget = isPressurePlateWebbed(target);
+            if (trappedTarget) PearlPvpController.cancelForTrappedTarget(bot);
             if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
             if (!trappedTarget && PearlPvpController.tick(bot, target, serverTick)) continue;
             // Mace threat checks are handled before other action owners.
@@ -458,10 +459,11 @@ public final class BotAiController {
                 state = newState(bot, target);
                 STATES.put(id, state);
             }
-            // A needed vertical healing launch takes priority over starting a fresh
-            // mace combo. Existing wind-heal sequences also retain ownership until done.
-            double preMaceDistance = Math.sqrt(bot.squaredDistanceTo(target));
-            // Once the bot has committed to a mace attack, healing must never steal the combo.
+            // A trapped target cancels any prior wind-charge healing selection immediately.
+            if (trappedTarget && state.windHealPhase > 0 && !MaceController.isComboActive(bot)) {
+                finishWindchargeHeal(bot, state);
+                state.windChargeAttackPending = false;
+            }
             // Always tick the mace controller: gating this call on already holding a
             // mace meant bots with a mace in their inventory could never start a combo.
             if (MaceController.tick(bot, target, serverTick, server)) continue;
