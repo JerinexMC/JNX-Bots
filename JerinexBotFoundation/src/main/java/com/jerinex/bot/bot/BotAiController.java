@@ -3508,11 +3508,11 @@ public final class BotAiController {
                 if (RANDOM.nextFloat() < 0.35f) state.pressureTrapStrafeSign *= -1;
             }
             state.pressureTrapStrafeTicks--;
-            Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
-            if (toward.lengthSquared() > 0.0001) {
-                toward = toward.normalize();
+            Vec3d approachDirection = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+            if (approachDirection.lengthSquared() > 0.0001) {
+                approachDirection = approachDirection.normalize();
                 // Move toward the target when terrain blocks the view instead of crouching in place.
-                Vec3d approach = toward.multiply(0.20);
+                Vec3d approach = approachDirection.multiply(0.20);
                 double yVelocity = bot.getVelocity().y;
                 if (target.getY() > bot.getY() + 0.8 && bot.isOnGround()) yVelocity = 0.32;
                 bot.setVelocity(approach.x, yVelocity, approach.z);
