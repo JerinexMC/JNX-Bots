@@ -396,11 +396,17 @@ public final class BotAiController {
             // that branch intentionally skips ordinary utility placement.
             if (CobwebController.tickPressurePlateWebbing(bot, target, serverTick)) continue;
             boolean trappedTarget = isPressurePlateWebbed(target);
-            if (trappedTarget) PearlPvpController.cancelForTrappedTarget(bot);
-            if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
-            if (!trappedTarget && PearlPvpController.tick(bot, target, serverTick)) continue;
-            // Mace threat checks are handled before other action owners.
-            if (MaceThreatController.tick(bot, target, serverTick)) continue;
+            if (trappedTarget) {
+                // A trapped opponent is a combat-only window: cancel item use and
+                // suppress every utility/action controller that can steal the attack tick.
+                PearlPvpController.cancelForTrappedTarget(bot);
+                if (bot.isUsingItem()) bot.clearActiveItem();
+            } else {
+                if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
+                if (PearlPvpController.tick(bot, target, serverTick)) continue;
+                // Mace threat checks are handled before other action owners.
+                if (MaceThreatController.tick(bot, target, serverTick)) continue;
+            }
             boolean mediumDurabilityAdvantage = hasMediumDurabilityAdvantage(bot, target, id);
             State priorState = STATES.get(id);
             boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
@@ -419,13 +425,15 @@ public final class BotAiController {
                         || (priorState != null && priorState.armorDisadvantageMode
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
-            if (CobwebController.tickLowHealthCobwebSurvival(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
-            IncomingWindchargeController.cancelIfCobwebbed(bot);
-            if (CobwebController.tickWebBubble(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
-            if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
-            if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()),
-                serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
-            if (IncomingWindchargeController.tick(bot, serverTick)) continue;
+            if (!trappedTarget) {
+                if (CobwebController.tickLowHealthCobwebSurvival(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+                IncomingWindchargeController.cancelIfCobwebbed(bot);
+                if (CobwebController.tickWebBubble(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+                if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
+                if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()),
+                    serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
+                if (IncomingWindchargeController.tick(bot, serverTick)) continue;
+            }
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 10) >= 10) {
                 equipBestArmor(bot);
