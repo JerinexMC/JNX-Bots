@@ -729,8 +729,14 @@ public final class BotAiController {
             // A trapped opponent is a damage opportunity, not a utility/shielding window.
             // Clear any active use and force a real sword after all defensive item logic.
             if (trappedTarget) {
+                // A trapped opponent overrides every food/utility action immediately.
                 if (bot.isUsingItem()) bot.clearActiveItem();
+                state.autoEating = false;
+                state.autoEatWasUsing = false;
+                state.autoEatUsesRemaining = 0;
                 state.botShielding = false;
+                state.critChainActive = true;
+                state.openingDelay = 0;
                 equipBestSword(bot);
             }
             if (isStandingOnPressurePlate(target) && state.autoEating) {
@@ -752,8 +758,8 @@ public final class BotAiController {
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
             if (!trappedTarget && crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
-            if (!MaceController.isComboActive(bot) && !bot.getMainHandStack().isOf(Items.MACE)
-                && !isStandingOnPressurePlate(target)) {
+            if (!trappedTarget && !MaceController.isComboActive(bot)
+                && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
             if (!trappedTarget && !state.autoEating && !isStandingOnPressurePlate(target) && (!crowdedOpponents || !foodPriority)
@@ -3409,9 +3415,10 @@ public final class BotAiController {
         var world = target.getEntityWorld();
         BlockPos feet = target.getBlockPos();
         boolean headWeb = isHeadWebbed(target);
+        boolean feetWeb = world.getBlockState(feet).isOf(Blocks.COBWEB);
         boolean plateAtFeet = isPressurePlate(world.getBlockState(feet))
             || isPressurePlate(world.getBlockState(feet.down()));
-        return headWeb || plateAtFeet;
+        return headWeb || feetWeb || plateAtFeet;
     }
 
     private static boolean isPressurePlate(net.minecraft.block.BlockState state) {
