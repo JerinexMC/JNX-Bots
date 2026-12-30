@@ -3,11 +3,15 @@ package com.jerinex.bot.bot;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.BlockItem;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.entity.LivingEntity;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
@@ -19,158 +23,353 @@ import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
 
-/** Close-range first Mole PvP test: Head Hitter box. */
+/** Complete close-range Mole PvP Head Hitter sequence. */
 public final class NemoMolePvpController {
     private static final Map<UUID, State> STATES = new HashMap<>();
     private static final Random RANDOM = new Random();
+    private static final long ESCAPE_TICKS = 40L;
     private NemoMolePvpController() {}
 
     private enum Retry { WEB, PLATE, MOLE }
     private static final class State {
         UUID target;
-        long nextWeb, nextPlate, retryTick, nextDig;
+        long nextWeb, nextPlate, retryTick, nextDig, escapedSince = -1L;
         BlockPos retryPos;
         Retry retry;
         int digStep;
+        int fallWaitY;
+        int selectedSlotBeforeRetry = -1;
+        boolean retryChangedSlot;
+        boolean offhandActive;
+        ItemStack previousOffhand = ItemStack.EMPTY;
+        int cobwebSourceSlot = -1;
+        int selectedSlotBeforeAim = -1;
     }
 
     /** Runs only in detected Mole Mode and at three blocks or closer. */
     public static boolean tick(ServerPlayerEntity bot, LivingEntity target, long tick) {
         if (bot == null || target == null || !target.isAlive()
             || !MoleModeController.isActive(bot) || bot.squaredDistanceTo(target) > 9.0) {
-            if (bot != null) STATES.remove(bot.getUuid());
+            if (bot != null) {
+                State old = STATES.remove(bot.getUuid());
+                if (old != null) restoreOffhand(bot, old);
+            }
             return false;
         }
-        State s = STATES.computeIfAbsent(bot.getUuid(), k -> new State());
+
+        State s = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
         if (!target.getUuid().equals(s.target)) {
+            restoreOffhand(bot, s);
             s.target = target.getUuid();
             s.nextWeb = s.nextPlate = s.nextDig = tick;
-            s.retryPos = null; s.retry = null; s.digStep = 0;
+            s.retryPos = null;
+            s.retry = null;
+            s.digStep = 0;
+            s.escapedSince = -1L;
         }
 
-        if (s.retryPos != null && tick >= s.retryTick) {
-            BlockState obstruction = bot.getEntityWorld().getBlockState(s.retryPos);
-            if ((isLeverOrButton(obstruction) || obstruction.isOf(Blocks.WATER))
-                && visible(bot, s.retryPos)) {
-                // The water-clear window expires here; clear the temporary source
-                // before retrying the originally intended placement.
-                bot.getEntityWorld().setBlockState(s.retryPos, Blocks.AIR.getDefaultState(), 3);
-                if (s.retry == Retry.WEB) place(bot, s.retryPos, Blocks.COBWEB);
-                else if (s.retry == Retry.PLATE) placePlate(bot, s.retryPos);
-                else placeMole(bot, s.retryPos);
-            }
-            s.retryPos = null; s.retry = null;
-        }
-
+        var world = bot.getEntityWorld();
         BlockPos feet = target.getBlockPos();
         BlockPos head = BlockPos.ofFloored(target.getEyePos());
-        BlockPos plate = feet;
-        boolean headWebbed = bot.getEntityWorld().getBlockState(head).isOf(Blocks.COBWEB)
-            || bot.getEntityWorld().getBlockState(feet.up()).isOf(Blocks.COBWEB);
+        BlockPos platePos = feet;
+        boolean headWebbed = isHeadWebbed(target);
+        boolean plateAtFeet = isPressurePlate(world.getBlockState(platePos));
+        boolean headHitterActive = headWebbed && plateAtFeet;
 
-        // Refresh head web every 2–5 ticks. Lever/button obstruction gets a
-        // delayed water-clear window; unrelated blocks/cobweb crosshair cancel.
-        if (tick >= s.nextWeb && !headWebbed && near(bot, head) && visible(bot, head)) {
-            BlockState atHead = bot.getEntityWorld().getBlockState(head);
-            if (isLeverOrButton(atHead)) scheduleWaterRetry(bot, s, head, Retry.WEB, tick);
-            else if (atHead.isAir() && !crosshairInterrupted(bot, head)) place(bot, head, Blocks.COBWEB);
-            s.nextWeb = tick + 2 + RANDOM.nextInt(4);
+        // Offhand cobweb is held only while the full Head Hitter position exists.
+        if (headHitterActive) {
+            s.escapedSince = -1L;
+            equipOffhandCobweb(bot, s);
+            aimAtFeet(bot, target);
+        } else {
+            if (s.escapedSince < 0L) s.escapedSince = tick;
+            if (tick - s.escapedSince >= ESCAPE_TICKS) restoreOffhand(bot, s);
         }
 
-        headWebbed = bot.getEntityWorld().getBlockState(head).isOf(Blocks.COBWEB)
-            || bot.getEntityWorld().getBlockState(feet.up()).isOf(Blocks.COBWEB);
-        if (headWebbed && tick >= s.nextPlate && near(bot, plate) && visible(bot, plate)) {
-            BlockState atPlate = bot.getEntityWorld().getBlockState(plate);
-            if (isLeverOrButton(atPlate)) scheduleWaterRetry(bot, s, plate, Retry.PLATE, tick);
-            else if (atPlate.isAir() && !crosshairInterrupted(bot, plate)) placePlate(bot, plate);
-            s.nextPlate = tick + 5;
+        // Delayed water-clear retry. Water is placed with setblock, while the
+        // water bucket is selected in the hotbar for the requested visual behavior.
+        if (s.retryPos != null && tick >= s.retryTick) {
+            BlockState atRetry = world.getBlockState(s.retryPos);
+            if ((atRetry.isOf(Blocks.WATER) || isLeverOrButton(atRetry))
+                && near(bot, s.retryPos) && visible(bot, s.retryPos)) {
+                world.setBlockState(s.retryPos, Blocks.AIR.getDefaultState(), 3);
+                if (s.retry == Retry.WEB) placeWeb(bot, s.retryPos);
+                else if (s.retry == Retry.PLATE) placePlate(bot, s.retryPos);
+                else if (s.retry == Retry.MOLE) placeMole(bot, s.retryPos);
+            }
+            if (s.retryChangedSlot && s.selectedSlotBeforeRetry >= 0) {
+                bot.getInventory().selectedSlot = s.selectedSlotBeforeRetry;
+            }
+            s.retryPos = null;
+            s.retry = null;
+            s.retryChangedSlot = false;
+            s.selectedSlotBeforeRetry = -1;
         }
 
-        // Break the opponent's floor only when they are on the bot's Y level.
-        if (headWebbed && bot.getBlockPos().getY() == feet.getY() && tick % 5 == 0
-            && near(bot, feet.down()) && visible(bot, feet.down())) {
-            bot.getEntityWorld().breakBlock(feet.down(), true, bot);
+        headWebbed = isHeadWebbed(target);
+        plateAtFeet = isPressurePlate(world.getBlockState(platePos));
+
+        // First head-web placement. Thereafter, only refresh an AIR head cell
+        // while the pressure plate is still present; every successful refresh
+        // consumes one cobweb and emits the placement sound.
+        if (tick >= s.nextWeb && near(bot, head) && visible(bot, head)) {
+            BlockState atHead = world.getBlockState(head);
+            boolean mayPlaceInitial = !headWebbed && atHead.isAir();
+            boolean mayRefresh = headWebbed && plateAtFeet && atHead.isAir();
+            if (isLeverOrButton(atHead)) {
+                scheduleWaterRetry(bot, s, head, Retry.WEB, tick);
+            } else if ((mayPlaceInitial || mayRefresh) && !crosshairInterrupted(bot, head)) {
+                placeWeb(bot, head);
+            }
+            s.nextWeb = tick + 2 + RANDOM.nextInt(3); // 2–4 ticks
         }
 
-        // Two discrete tunnel steps, never continuous mining: overhead Mole
-        // block, then one block beneath the bot. The next step waits for a tick.
-        if (headWebbed && tick >= s.nextDig && s.digStep < 2) {
+        headWebbed = isHeadWebbed(target);
+        plateAtFeet = isPressurePlate(world.getBlockState(platePos));
+        if (headWebbed && !plateAtFeet && tick >= s.nextPlate
+            && near(bot, platePos) && visible(bot, platePos)) {
+            BlockState atPlate = world.getBlockState(platePos);
+            if (isLeverOrButton(atPlate)) {
+                scheduleWaterRetry(bot, s, platePos, Retry.PLATE, tick);
+            } else if (atPlate.isAir() && !crosshairInterrupted(bot, platePos)) {
+                placePlate(bot, platePos);
+            }
+            s.nextPlate = tick + 3;
+        }
+
+        // Mine the opponent's floor only when both entities are on the same Y.
+        if (headWebbed && bot.getBlockPos().getY() == feet.getY()
+            && tick % 5L == 0L && near(bot, feet.down()) && visible(bot, feet.down())) {
+            world.breakBlock(feet.down(), true, bot);
+        }
+
+        // One finite pillar sequence: optional initial underfoot break when
+        // level with the opponent, then two overhead-block/underfoot-break pairs.
+        runPillarSequence(bot, target, s, tick);
+
+        return true;
+    }
+
+    private static void runPillarSequence(ServerPlayerEntity bot, LivingEntity target, State s, long tick) {
+        if (!isHeadWebbed(target) || tick < s.nextDig) return;
+        var world = bot.getEntityWorld();
+        BlockPos under = bot.getBlockPos().down();
+
+        if (s.digStep == 0) {
+            if (bot.getBlockPos().getY() != target.getBlockPos().getY()) {
+                s.digStep = 1; // opponent is lower: skip the initial same-level mine
+            } else if (!world.getBlockState(under).isAir() && near(bot, under)
+                && visible(bot, under) && !crosshairInterrupted(bot, under)) {
+                s.fallWaitY = bot.getBlockPos().getY();
+                world.breakBlock(under, true, bot);
+                s.digStep = 10;
+                s.nextDig = tick + 2;
+            }
+            return;
+        }
+        if (s.digStep == 10 || s.digStep == 20 || s.digStep == 30) {
+            if (bot.getBlockPos().getY() < s.fallWaitY || world.getBlockState(bot.getBlockPos().down()).isAir()) {
+                s.digStep = s.digStep == 10 ? 1 : s.digStep == 20 ? 3 : 5;
+                s.nextDig = tick + 1;
+            }
+            return;
+        }
+        if (s.digStep == 5) return;
+
+        if (s.digStep == 1 || s.digStep == 3) {
             BlockPos overhead = bot.getBlockPos().up(2);
-            BlockPos under = bot.getBlockPos().down();
-            if (s.digStep == 0 && bot.getEntityWorld().getBlockState(overhead).isAir()
-                && near(bot, overhead) && visible(bot, overhead) && !crosshairInterrupted(bot, overhead)) {
-                if (placeMole(bot, overhead)) { s.digStep = 1; s.nextDig = tick + 2; }
-            } else if (s.digStep == 1 && !bot.getEntityWorld().getBlockState(under).isAir()
-                && near(bot, under) && visible(bot, under) && !crosshairInterrupted(bot, under)) {
-                bot.getEntityWorld().breakBlock(under, true, bot);
-                s.digStep = 2; s.nextDig = tick + 2;
+            if (!near(bot, overhead) || !visible(bot, overhead)) return;
+            BlockState at = world.getBlockState(overhead);
+            if (isLeverOrButton(at)) {
+                scheduleWaterRetry(bot, s, overhead, Retry.MOLE, tick);
+                return;
+            }
+            if (at.isAir() && !crosshairInterrupted(bot, overhead) && placeMole(bot, overhead)) {
+                // Looking straight up and selecting the actual Mole block is part
+                // of the placement routine, not a repeated mining loop.
+                s.digStep = s.digStep == 1 ? 2 : 4;
+                s.nextDig = tick + 2;
+            }
+            return;
+        }
+
+        if (s.digStep == 2 || s.digStep == 4) {
+            under = bot.getBlockPos().down();
+            if (!world.getBlockState(under).isAir() && near(bot, under)
+                && visible(bot, under) && !crosshairInterrupted(bot, under)) {
+                s.fallWaitY = bot.getBlockPos().getY();
+                world.breakBlock(under, true, bot);
+                s.digStep = s.digStep == 2 ? 20 : 30;
+                s.nextDig = tick + 2;
             }
         }
-        return true;
+    }
+
+    private static boolean isHeadWebbed(LivingEntity target) {
+        var world = target.getEntityWorld();
+        BlockPos feet = target.getBlockPos();
+        return world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(target.getEyePos())).isOf(Blocks.COBWEB);
     }
 
     private static boolean near(ServerPlayerEntity bot, BlockPos pos) {
         return bot.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos)) <= 9.0;
     }
+
     private static boolean visible(ServerPlayerEntity bot, BlockPos pos) {
         var hit = bot.getEntityWorld().raycast(new RaycastContext(bot.getEyePos(), Vec3d.ofCenter(pos),
             RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, bot));
         return hit.getType() == HitResult.Type.MISS
-            || (hit instanceof BlockHitResult b && b.getBlockPos().equals(pos));
+            || (hit instanceof BlockHitResult blockHit && blockHit.getBlockPos().equals(pos));
     }
+
     private static boolean crosshairInterrupted(ServerPlayerEntity bot, BlockPos intended) {
         HitResult hit = bot.raycast(3.0, 1.0f, false);
-        if (!(hit instanceof BlockHitResult b) || hit.getType() != HitResult.Type.BLOCK) return false;
-        if (b.getBlockPos().equals(intended)) return false;
-        BlockState state = bot.getEntityWorld().getBlockState(b.getBlockPos());
+        if (!(hit instanceof BlockHitResult blockHit) || hit.getType() != HitResult.Type.BLOCK
+            || blockHit.getBlockPos().equals(intended)) return false;
+        BlockState state = bot.getEntityWorld().getBlockState(blockHit.getBlockPos());
         return isLeverOrButton(state) || state.isOf(Blocks.COBWEB);
     }
+
     private static void scheduleWaterRetry(ServerPlayerEntity bot, State s, BlockPos pos, Retry retry, long tick) {
-        if (!isLeverOrButton(bot.getEntityWorld().getBlockState(pos)) || !visible(bot, pos)) return;
-        s.retryPos = pos; s.retry = retry; s.retryTick = tick + 3 + RANDOM.nextInt(3);
+        if (!isLeverOrButton(bot.getEntityWorld().getBlockState(pos)) || !near(bot, pos)
+            || !visible(bot, pos)) return;
+        s.retryPos = pos;
+        s.retry = retry;
+        s.retryTick = tick + 3 + RANDOM.nextInt(3); // 3–5 ticks
+        int waterSlot = findHotbarItem(bot, Items.WATER_BUCKET);
+        if (waterSlot >= 0) {
+            s.selectedSlotBeforeRetry = bot.getInventory().selectedSlot;
+            bot.getInventory().selectedSlot = waterSlot;
+            s.retryChangedSlot = true;
+        }
         bot.getEntityWorld().setBlockState(pos, Blocks.WATER.getDefaultState(), 3);
     }
-    private static boolean place(ServerPlayerEntity bot, BlockPos pos, Block block) {
+
+    private static boolean placeWeb(ServerPlayerEntity bot, BlockPos pos) {
         if (!bot.getEntityWorld().getBlockState(pos).isAir()) return false;
-        int slot = find(bot, block);
-        if (slot < 0 || !bot.getEntityWorld().setBlockState(pos, block.getDefaultState(), 3)) return false;
-        bot.getInventory().getStack(slot).decrement(1); bot.getInventory().markDirty(); return true;
+        int slot = find(bot, Blocks.COBWEB);
+        if (slot < 0) return false;
+        if (!bot.getEntityWorld().setBlockState(pos, Blocks.COBWEB.getDefaultState(), 3)) return false;
+        bot.getInventory().getStack(slot).decrement(1);
+        bot.getInventory().markDirty();
+        bot.getEntityWorld().playSound(null, pos, SoundEvents.BLOCK_COBWEB_PLACE,
+            SoundCategory.BLOCKS, 1.0f, 0.9f + RANDOM.nextFloat() * 0.2f);
+        return true;
     }
+
     private static boolean placePlate(ServerPlayerEntity bot, BlockPos pos) {
         if (!bot.getEntityWorld().getBlockState(pos).isAir()) return false;
-        for (int i=0;i<bot.getInventory().size();i++) {
-            ItemStack stack=bot.getInventory().getStack(i);
+        for (int i = 0; i < bot.getInventory().size(); i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
             if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem item)
                 || !Registries.BLOCK.getId(item.getBlock()).getPath().endsWith("_pressure_plate")) continue;
-            if (bot.getEntityWorld().setBlockState(pos,item.getBlock().getDefaultState(),3)) {
-                stack.decrement(1); bot.getInventory().markDirty(); return true;
+            if (bot.getEntityWorld().setBlockState(pos, item.getBlock().getDefaultState(), 3)) {
+                stack.decrement(1);
+                bot.getInventory().markDirty();
+                return true;
             }
         }
         return false;
     }
+
     private static boolean placeMole(ServerPlayerEntity bot, BlockPos pos) {
         if (!bot.getEntityWorld().getBlockState(pos).isAir()) return false;
-        for (int i=0;i<bot.getInventory().size();i++) {
-            ItemStack stack=bot.getInventory().getStack(i);
-            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem item)) continue;
-            String id=Registries.BLOCK.getId(item.getBlock()).getPath();
-            if (!(id.endsWith("_wool") || id.equals("obsidian") || id.equals("crying_obsidian")
-                || id.equals("nether_wart_block") || id.equals("warped_wart_block"))) continue;
-            if (bot.getEntityWorld().setBlockState(pos,item.getBlock().getDefaultState(),3)) {
-                stack.decrement(1); bot.getInventory().markDirty(); return true;
-            }
-        }
-        return false;
+        int slot = findMoleBlock(bot);
+        if (slot < 0) return false;
+        ItemStack stack = bot.getInventory().getStack(slot);
+        Block block = ((BlockItem) stack.getItem()).getBlock();
+        bot.getInventory().selectedSlot = slot < 9 ? slot : bot.getInventory().selectedSlot;
+        bot.setPitch(-90.0f);
+        if (!bot.getEntityWorld().setBlockState(pos, block.getDefaultState(), 3)) return false;
+        stack.decrement(1);
+        bot.getInventory().markDirty();
+        return true;
     }
+
     private static int find(ServerPlayerEntity bot, Block block) {
-        for(int i=0;i<bot.getInventory().size();i++) {
-            ItemStack stack=bot.getInventory().getStack(i);
-            if(stack.getItem() instanceof BlockItem item && item.getBlock()==block) return i;
+        for (int i = 0; i < bot.getInventory().size(); i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (stack.getItem() instanceof BlockItem item && item.getBlock() == block) return i;
         }
         return -1;
     }
+
+    private static int findMoleBlock(ServerPlayerEntity bot) {
+        for (int i = 0; i < bot.getInventory().size(); i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem item)) continue;
+            String id = Registries.BLOCK.getId(item.getBlock()).getPath();
+            if (id.endsWith("_wool") || id.equals("obsidian") || id.equals("crying_obsidian")
+                || id.equals("nether_wart_block") || id.equals("warped_wart_block")) return i;
+        }
+        return -1;
+    }
+
+    private static int findHotbarItem(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        for (int i = 0; i < 9; i++) if (bot.getInventory().getStack(i).isOf(item)) return i;
+        return -1;
+    }
+
+    private static void equipOffhandCobweb(ServerPlayerEntity bot, State s) {
+        ItemStack offhand = bot.getOffHandStack();
+        if (offhand.isOf(Items.COBWEB)) return;
+        int source = find(bot, Blocks.COBWEB);
+        if (source < 0) return;
+        ItemStack sourceStack = bot.getInventory().getStack(source);
+        s.previousOffhand = offhand.copy();
+        s.cobwebSourceSlot = source;
+        if (!offhand.isEmpty()) {
+            int empty = findEmptyMainSlot(bot);
+            if (empty >= 0) bot.getInventory().setStack(empty, offhand.copy());
+        }
+        ItemStack oneWeb = sourceStack.copy();
+        oneWeb.setCount(1);
+        sourceStack.decrement(1);
+        bot.getInventory().setStack(40, oneWeb);
+        bot.getInventory().markDirty();
+        s.offhandActive = true;
+    }
+
+    private static void restoreOffhand(ServerPlayerEntity bot, State s) {
+        if (!s.offhandActive) return;
+        ItemStack web = bot.getOffHandStack().copy();
+        if (!web.isEmpty()) {
+            int destination = s.cobwebSourceSlot >= 0
+                && s.cobwebSourceSlot < 36 && bot.getInventory().getStack(s.cobwebSourceSlot).isEmpty()
+                ? s.cobwebSourceSlot : findEmptyMainSlot(bot);
+            if (destination >= 0) bot.getInventory().setStack(destination, web);
+        }
+        bot.getInventory().setStack(40, s.previousOffhand.copy());
+        bot.getInventory().markDirty();
+        s.offhandActive = false;
+        s.previousOffhand = ItemStack.EMPTY;
+        s.cobwebSourceSlot = -1;
+    }
+
+    private static int findEmptyMainSlot(ServerPlayerEntity bot) {
+        for (int i = 0; i < 36; i++) if (bot.getInventory().getStack(i).isEmpty()) return i;
+        return -1;
+    }
+
+    private static void aimAtFeet(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d from = bot.getEyePos();
+        Vec3d to = target.getPos().add(0.0, 0.1, 0.0);
+        double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float) (Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float) (-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        bot.setYaw(yaw);
+        bot.setHeadYaw(yaw);
+        bot.setPitch(pitch);
+    }
+
+    private static boolean isPressurePlate(BlockState state) {
+        return Registries.BLOCK.getId(state.getBlock()).getPath().endsWith("_pressure_plate");
+    }
+
     private static boolean isLeverOrButton(BlockState state) {
-        String id=Registries.BLOCK.getId(state.getBlock()).getPath();
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath();
         return id.equals("lever") || id.endsWith("_lever") || id.endsWith("_button");
     }
 }
