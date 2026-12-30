@@ -516,7 +516,7 @@ public final class BotAiController {
             if (state.fallingTechLandingPending && bot.isOnGround()) {
                 state.fallingTechLandingPending = false;
                 if (currentProfile.fallingSprintHitTech && RANDOM.nextFloat() < 0.50f) {
-                    bot.jump();
+                    MoleModeController.tryJump(bot);
                     state.critJumpPending = true;
                 }
             }
@@ -547,13 +547,13 @@ public final class BotAiController {
             if (BotConfig.forBot(bot.getName().getString()).bunnyhopEnabled && hardBunnyhopAllowed
                 && bot.isOnGround() && !isCobwebbed(bot) && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
                 && (distance >= 4.5 || (distance <= 3.5 && (target.getHealth() <= 8.0f || (targetEatingFood && distance <= 4.0))))) {
-                bot.jump();
+                MoleModeController.tryJump(bot);
                 state.critJumpPending = true;
             }
             if (distance >= 5.8 && distance <= 6.2 && state.sixBlockJumpCooldownTicks <= 0
                 && bot.isOnGround() && !isCobwebbed(bot) && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
                 && RANDOM.nextFloat() < 0.40f) {
-                bot.jump(); state.sixBlockJumpPending = true; state.critJumpPending = true;
+                MoleModeController.tryJump(bot); state.sixBlockJumpPending = true; state.critJumpPending = true;
                 state.sixBlockJumpCooldownTicks = 100;
             }
             if (state.sixBlockJumpPending && !bot.isOnGround() && bot.fallDistance > 0.0f) {
@@ -801,7 +801,7 @@ public final class BotAiController {
                 && inCritSpacing && bot.isOnGround() && !state.critJumpPending;
 
             if (botConfig.uppercut && state.uppercutReady && bot.isOnGround() && !state.critJumpPending) {
-                bot.jump();
+                MoleModeController.tryJump(bot);
                 state.critJumpPending = true;
                 state.uppercutAwaitingNextHit = true;
                 state.uppercutInterrupted = false;
@@ -811,7 +811,7 @@ public final class BotAiController {
                     + RANDOM.nextInt(Math.max(1, botConfig.uppercutMaxHits - botConfig.uppercutMinHits + 1));
             } else if (shouldStartCrit) {
                 // Keep sprint through takeoff; release it only during the falling attack window.
-                bot.jump();
+                MoleModeController.tryJump(bot);
                 state.critJumpPending = true;
                 state.critSprintReleaseTicks = 1;
             }
@@ -1114,7 +1114,7 @@ public final class BotAiController {
         boolean firstEncounterShield = config.firstEncounterShielding && firstEncounter
             && shieldEquipped && distance <= 3.6 && distance >= 2.8;
         if (firstEncounterShield && bot.isOnGround() && !state.firstShieldJumpStarted) {
-            bot.jump();
+            MoleModeController.tryJump(bot);
             state.firstShieldJumpStarted = true;
         }
         if (firstEncounterShield && state.firstShieldJumpStarted && !bot.isOnGround()) state.firstShieldJumpDone = true;
@@ -1650,7 +1650,7 @@ public final class BotAiController {
                     state.repositionSequence = false;
                     if (wasBackstab) state.backstabPositioned = true;
                     if (wasBackstab && bot.isOnGround()) {
-                        bot.jump();
+                        MoleModeController.tryJump(bot);
                         state.critJumpPending = true;
                     }
                 }
@@ -1753,7 +1753,7 @@ public final class BotAiController {
             move = right.multiply(-0.24);
         } else {
             move = forward.multiply(0.26);
-            if (front && bot.isOnGround()) bot.jump();
+            if (front && bot.isOnGround()) MoleModeController.tryJump(bot);
         }
         bot.setVelocity(move.x, bot.getVelocity().y, move.z);
         bot.setSprinting(true);
@@ -1771,6 +1771,18 @@ public final class BotAiController {
     }
 
     private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        if (MoleModeController.isActive(bot)) {
+            if (MoleModeController.escapeLeverHitbox(bot, target)) return;
+            Vec3d toward = new Vec3d(target.getX()-bot.getX(),0,target.getZ()-bot.getZ());
+            double horizontal = toward.length();
+            Vec3d movement = Vec3d.ZERO;
+            if (horizontal > 1.25 && horizontal > 0.0001) movement=toward.normalize().multiply(0.22);
+            else if (horizontal < 0.85 && horizontal > 0.0001) movement=toward.normalize().multiply(-0.20);
+            bot.forwardSpeed=0; bot.sidewaysSpeed=0;
+            bot.setVelocity(movement.x,bot.getVelocity().y,movement.z);
+            bot.setSprinting(horizontal > 1.35 && bot.isOnGround());
+            return;
+        }
         double shieldMoveMultiplier = bot.isUsingItem()
             && bot.getActiveItem().isOf(Items.SHIELD) ? 0.2 : 1.0;
         if (shieldMoveMultiplier < 1.0) {
@@ -1778,7 +1790,7 @@ public final class BotAiController {
             bot.setVelocity(velocity.x * shieldMoveMultiplier, velocity.y, velocity.z * shieldMoveMultiplier);
             bot.setSprinting(false);
         }
-        if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()){bot.jump();state.obstacleJumpCooldown=12;}
+        if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()){MoleModeController.tryJump(bot);state.obstacleJumpCooldown=12;}
         String difficulty = BotManager.difficulty(bot.getName().getString());
         boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
             || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath())
@@ -1882,7 +1894,7 @@ public final class BotAiController {
             && RANDOM.nextFloat() < 0.60f) {
             state.baitTicks = 18 + RANDOM.nextInt(17);
             state.baitSpinTicks = RANDOM.nextFloat() < 0.25f ? 20 : 0;
-            if (bot.isOnGround()) bot.jump();
+            if (bot.isOnGround()) MoleModeController.tryJump(bot);
         }
         if (state.baitTicks > 0) {
             if (distance <= 1.65) {
@@ -1902,7 +1914,7 @@ public final class BotAiController {
                     Vec3d movement = away.multiply(0.20).add(side.normalize().multiply(sign * 0.13));
                     bot.setVelocity(movement.x * shieldMoveMultiplier, bot.getVelocity().y, movement.z * shieldMoveMultiplier);
                     bot.setSprinting(shieldMoveMultiplier >= 1.0);
-                    if (bot.isOnGround() && RANDOM.nextFloat() < 0.08f) bot.jump();
+                    if (bot.isOnGround() && RANDOM.nextFloat() < 0.08f) MoleModeController.tryJump(bot);
                     if (RANDOM.nextFloat() < 0.12f) bot.setYaw(bot.getYaw() + (RANDOM.nextBoolean() ? 90.0f : -90.0f));
                 }
                 return;
@@ -2223,7 +2235,7 @@ public final class BotAiController {
                 moveForwardLookingBack(bot, target);
                 bot.setPitch(pitchToTarget(bot, target));
                 if (--state.windHealTicks <= 0) {
-                    if (bot.isOnGround()) bot.jump();
+                    if (bot.isOnGround()) MoleModeController.tryJump(bot);
                     runBotPlayerCommand(bot, "use once");
                     state.windHealPhase = 2;
                     state.windHealTicks = 2;
@@ -2255,7 +2267,7 @@ public final class BotAiController {
                     && horizontalFloorDistance <= 1.5)) {
                     bot.setPitch(90.0f);
                     bot.setHeadYaw(bot.getYaw());
-                    bot.jump();
+                    MoleModeController.tryJump(bot);
                     runBotPlayerCommand(bot, "use once");
                     state.windHealPhase = 6;
                     state.windHealTicks = 2;
@@ -2754,7 +2766,7 @@ public final class BotAiController {
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(true);
         bot.setVelocity(forward.x, bot.getVelocity().y, forward.z);
-        if (bot.isOnGround()) bot.jump();
+        if (bot.isOnGround()) MoleModeController.tryJump(bot);
     }
 
     private static void moveUnderwaterForwardDown(ServerPlayerEntity bot) {
@@ -2845,7 +2857,7 @@ public final class BotAiController {
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
         bot.setVelocity(away.x, bot.getVelocity().y, away.z);
-        if (bot.isOnGround()) bot.jump();
+        if (bot.isOnGround()) MoleModeController.tryJump(bot);
     }
 
     private static int countNearbyOpponents(ServerPlayerEntity bot, double radius) {
@@ -2994,7 +3006,7 @@ public final class BotAiController {
         bot.setPitch(0.0f);
         bot.setSprinting(true);
         bot.setVelocity(away.x, bot.getVelocity().y, away.z);
-        if (bot.isOnGround()) bot.jump();
+        if (bot.isOnGround()) MoleModeController.tryJump(bot);
     }
 
     private static boolean hasExternalPriorityAction(ServerPlayerEntity bot) {
