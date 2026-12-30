@@ -502,6 +502,20 @@ public final class CobwebController {
         return brain.waterPos != null || brain.webBubbleActive || brain.waterReactionTicks >= 0;
     }
 
+    private static int countNearbyOpponents(ServerPlayerEntity bot, double radius) {
+        double radiusSquared = radius * radius;
+        return (int) bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player.isAlive() && !bot.isTeammate(player))
+            .filter(player -> bot.squaredDistanceTo(player) <= radiusSquared)
+            .count();
+    }
+
+    private static boolean isHeadWebbed(ServerPlayerEntity bot) {
+        BlockPos head = BlockPos.ofFloored(bot.getEyePos());
+        return bot.getEntityWorld().getBlockState(head).isOf(Blocks.COBWEB)
+            || bot.getEntityWorld().getBlockState(head.up()).isOf(Blocks.COBWEB);
+    }
+
     private static void handleWateringAway(ServerPlayerEntity bot, LivingEntity target, String difficulty,
                                              long tick, Brain brain, boolean mediumDurabilityAdvantage) {
         if (!CobwebConfig.forDifficulty(difficulty).wateringAway) return;
@@ -582,9 +596,14 @@ public final class CobwebController {
             brain.waterWasWebbed = true;
             if (!brain.waterQuickAttemptDone) {
                 brain.waterQuickAttemptDone = true;
-                // Medium waits one full second before its first water response only while ahead on durability.
-                // This timer is decremented later in this tick, so 21 produces 20 elapsed ticks.
-                brain.waterReactionTicks = mediumDurabilityAdvantage ? 21 : 4 + RANDOM.nextInt(6);
+                // In teamfights, delay water placement: one second normally,
+                // two seconds when the bot is head-webbed. Outside teamfights
+                // retain the existing quick escape response.
+                boolean teamfight = countNearbyOpponents(bot, 8.0) >= 2;
+                boolean headWebbed = isHeadWebbed(bot);
+                brain.waterReactionTicks = teamfight
+                    ? (headWebbed ? 41 : 21)
+                    : (mediumDurabilityAdvantage ? 21 : 4 + RANDOM.nextInt(6));
             }
         }
 
