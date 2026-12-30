@@ -87,7 +87,7 @@ public final class AdvancedChaseController {
                         bot.setHeadYaw(yaw);
                     }
                     bot.setPitch(80.0f);
-                    MoleModeController.tryJump(bot);
+                    bot.jump();
                     bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
                         bot.getMainHandStack(), Hand.MAIN_HAND);
                     bot.setPitch(35.0f);
