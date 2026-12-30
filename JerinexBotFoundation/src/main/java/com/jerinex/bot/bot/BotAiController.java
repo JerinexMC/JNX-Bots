@@ -455,14 +455,13 @@ public final class BotAiController {
                 state = newState(bot, target);
                 STATES.put(id, state);
             }
-active windcharge reset            // A needed vertical healing launch takes priority over starting a fresh
+            // A needed vertical healing launch takes priority over starting a fresh
             // mace combo. Existing wind-heal sequences also retain ownership until done.
             double preMaceDistance = Math.sqrt(bot.squaredDistanceTo(target));
             // Once the bot has committed to a mace attack, healing must never steal the combo.
             if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) {
                 if (MaceController.tick(bot, target, serverTick, server)) continue;
             }
-windcharge wrapper            if (MaceController.tick(bot, target, serverTick, server)) continue;
             if (tickWindchargeHeal(bot, target, state)) continue;
             updateCombatSignals(bot, target, state);
             boolean targetEatingGoldenApple = target.isUsingItem() && !target.getActiveItem().isEmpty()
