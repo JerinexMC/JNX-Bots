@@ -189,7 +189,7 @@ public final class AdvancedChaseController {
 
     private static void selectBestTool(ServerPlayerEntity bot, BlockState block) {
         int bestSlot = -1;
-        float bestSpeed = 1.0f;
+        float bestSpeed = -1.0f;
         for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (stack.isEmpty() || stack.get(net.minecraft.component.DataComponentTypes.FOOD) != null) continue;
