@@ -21,7 +21,7 @@ import java.util.UUID;
 
 /** Spawns coordinated jump squads and releases staged reserves when a bait is hit. */
 public final class JumpController {
-    private static final Map<UUID, Ambush> AMBUSHES = new HashMap<>();
+    private static final Map<String, Ambush> BAIT_OWNERS = new HashMap<>();
     private static final Map<String, UUID> INVIS_PENDING = new HashMap<>();
 
     private static final class Ambush {
@@ -58,6 +58,7 @@ public final class JumpController {
         boolean reserveInvisible = mode.equals("fakeout") || mode.equals("invis") || mode.equals("mixed");
         List<String> reserves = staged ? new ArrayList<>(names.subList(baitCount, names.size())) : List.of();
         int spawned = 0;
+        List<String> spawnedBaits = new ArrayList<>();
         for (int i = 0; i < baitCount; i++) {
             boolean invisible = mode.equals("invis") || (mode.equals("fakeout") && false)
                 || (mode.equals("mixed") && i % 2 == 0);
@@ -72,13 +73,14 @@ public final class JumpController {
                 BotManager.giveKitWhenRegistered(name, kit.equalsIgnoreCase("random")
                     ? BotKitManager.randomKit() : kit, source.getServer());
                 BotAiController.setTarget(name, target);
+                spawnedBaits.add(name.toLowerCase(Locale.ROOT));
                 if (invisible) INVIS_PENDING.put(name.toLowerCase(Locale.ROOT), target.getUuid());
                 spawned++;
             } catch (Exception ignored) { }
         }
         if (staged && spawned > 0) {
-            AMBUSHES.put(target.getUuid(), new Ambush(target, source, kit, difficulty,
-                reserves, reserveInvisible));
+            Ambush ambush = new Ambush(target, source, kit, difficulty, reserves, reserveInvisible);
+            for (String baitName : spawnedBaits) BAIT_OWNERS.put(baitName, ambush);
         }
         return spawned;
     }
@@ -86,8 +88,9 @@ public final class JumpController {
     /** Called when an active bait bot takes damage; releases its hidden reserve squad. */
     public static void onBotDamaged(ServerPlayerEntity bot, net.minecraft.entity.LivingEntity attacker) {
         if (bot == null || attacker == null) return;
-        Ambush ambush = AMBUSHES.remove(attacker.getUuid());
+        Ambush ambush = BAIT_OWNERS.remove(bot.getName().getString().toLowerCase(Locale.ROOT));
         if (ambush == null || !ambush.target.isAlive()) return;
+        BAIT_OWNERS.entrySet().removeIf(entry -> entry.getValue() == ambush);
         int index = 0;
         for (String name : ambush.reserves) {
             Vec3d desired = positionFor(ambush.target, "spread", index++, ambush.reserves.size());
@@ -115,7 +118,7 @@ public final class JumpController {
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.INVISIBILITY, 9600, 0, false, false, true));
             iterator.remove();
         }
-        AMBUSHES.entrySet().removeIf(entry -> !entry.getValue().target.isAlive());
+        BAIT_OWNERS.entrySet().removeIf(entry -> !entry.getValue().target.isAlive());
     }
 
     private static Vec3d positionFor(ServerPlayerEntity target, String style, int index, int count) {
