@@ -65,7 +65,10 @@ public final class MoleModeController {
         if (state.nextPressureCheck == 0) state.nextPressureCheck = tick + 300;
         state.active = isMoleEnvironment(bot);
         // Mole Mode keeps the fake player crouched throughout its combat and trap behavior.
-        if (state.active) bot.setSneaking(true);
+        if (state.active) {
+            bot.setSneaking(true);
+            placeBlockAboveIfAir(bot);
+        }
         // A water pulse only completes its queued action if the water is still there.
         // If another block (for example a lever/button) replaced it, cancel the follow-up.
         if (state.pendingWaterPos != null && tick >= state.pendingWaterTick) {
@@ -133,8 +136,7 @@ public final class MoleModeController {
             state.miningPos = null;
             BlockPos leverPos = state.pendingRescueLeverPos;
             state.pendingRescueLeverPos = null;
-            if (leverPos != null && world(bot).getBlockState(leverPos).isAir()) {
-                world(bot).setBlockState(leverPos, Blocks.LEVER.getDefaultState(), 3);
+            if (leverPos != null && placeSupportedRedstoneBlock(bot, leverPos, true)) {
                 world(bot).playSound(null, leverPos, SoundEvents.BLOCK_LEVER_CLICK,
                     SoundCategory.BLOCKS, 0.8f, 1.0f);
             }
@@ -218,13 +220,11 @@ public final class MoleModeController {
             World world = bot.getEntityWorld();
             BlockPos feet = target.getBlockPos();
             BlockPos head = BlockPos.ofFloored(target.getEyePos());
-            if (world.getBlockState(head).isAir()) {
-                world.setBlockState(head, Blocks.LEVER.getDefaultState(), 3);
+            if (world.getBlockState(head).isAir() && placeSupportedRedstoneBlock(bot, head, true)) {
                 world.playSound(null, head, SoundEvents.BLOCK_LEVER_CLICK,
                     SoundCategory.BLOCKS, 0.8f, 1.0f);
             }
-            if (world.getBlockState(feet).isAir()) {
-                world.setBlockState(feet, Blocks.STONE_BUTTON.getDefaultState(), 3);
+            if (world.getBlockState(feet).isAir() && placeSupportedRedstoneBlock(bot, feet, false)) {
                 world.playSound(null, feet, SoundEvents.BLOCK_STONE_BUTTON_CLICK_ON,
                     SoundCategory.BLOCKS, 0.8f, 1.0f);
             }
@@ -286,7 +286,7 @@ public final class MoleModeController {
         // brief self water/air/web reset only when the opponent is not already webbed.
         if (tick >= state.nextHealTick && bot.getHealth() <= 14.0f && hasFood(bot)) {
             state.nextHealTick = tick + 10;
-            if (!isEntityWebbed(target) && canUseWaterSetblock(bot)) {
+            if (!isEntityWebbed(target) && !isEntityWebbed(bot) && canUseWaterSetblock(bot)) {
                 BlockPos ownHead = BlockPos.ofFloored(bot.getEyePos());
                 BlockPos ownFeet = bot.getBlockPos();
                 BlockPos webPos = world(bot).getBlockState(ownHead).isAir() ? ownHead
@@ -431,6 +431,80 @@ public final class MoleModeController {
         return world.getBlockState(feet).isOf(Blocks.COBWEB)
             || world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
             || world.getBlockState(BlockPos.ofFloored(entity.getEyePos())).isOf(Blocks.COBWEB);
+    }
+
+    private static void placeBlockAboveIfAir(ServerPlayerEntity bot) {
+        BlockPos above = bot.getBlockPos().up();
+        if (!world(bot).getBlockState(above).isAir()) return;
+        BlockState block = findSolidInventoryBlock(bot, above);
+        if (block != null) world(bot).setBlockState(above, block, 3);
+    }
+
+    private static BlockState findSolidInventoryBlock(ServerPlayerEntity bot, BlockPos pos) {
+        World world = world(bot);
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            var stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || !(stack.getItem() instanceof net.minecraft.item.BlockItem blockItem)) continue;
+            BlockState candidate = blockItem.getBlock().getDefaultState();
+            if (!candidate.getCollisionShape(world, pos).isEmpty() && candidate.getFluidState().isEmpty()) return candidate;
+        }
+        return null;
+    }
+
+    private static boolean placeSupportedRedstoneBlock(ServerPlayerEntity bot, BlockPos pos, boolean lever) {
+        World world = world(bot);
+        if (!world.getBlockState(pos).isAir()) return false;
+        BlockPos support = pos.south();
+        if (world.getBlockState(support).getCollisionShape(world, support).isEmpty()) {
+            BlockState supportBlock = findSolidInventoryBlock(bot, support);
+            if (supportBlock == null) return false;
+            world.setBlockState(support, supportBlock, 3);
+        }
+        if (world.getBlockState(support).getCollisionShape(world, support).isEmpty()) return false;
+        world.setBlockState(pos, lever ? Blocks.LEVER.getDefaultState() : Blocks.STONE_BUTTON.getDefaultState(), 3);
+        return true;
+    }
+
+    public static boolean tryJump(ServerPlayerEntity bot) {
+        if (bot == null) return false;
+        if (!isActive(bot)) { bot.jump(); return true; }
+        BlockPos head = bot.getBlockPos().up();
+        BlockState above = world(bot).getBlockState(head);
+        if (above.isOf(Blocks.COBWEB) || above.getCollisionShape(world(bot), head).isEmpty()) return false;
+        if (bot.isOnGround()) bot.jump();
+        return true;
+    }
+
+    public static boolean escapeLeverHitbox(ServerPlayerEntity bot, LivingEntity target) {
+        World world = world(bot);
+        BlockPos base = bot.getBlockPos(), closest = null;
+        double best = Double.MAX_VALUE;
+        for (int x=-1;x<=1;x++) for (int y=0;y<=1;y++) for (int z=-1;z<=1;z++) {
+            BlockPos pos=base.add(x,y,z);
+            if (!isLeverOrButton(world.getBlockState(pos))) continue;
+            double d=bot.squaredDistanceTo(Vec3d.ofCenter(pos));
+            if(d<best){best=d;closest=pos;}
+        }
+        if(closest==null)return false;
+        Vec3d away=new Vec3d(bot.getX()-closest.getX()-0.5,0,bot.getZ()-closest.getZ()-0.5);
+        if(away.lengthSquared()<0.0001) away=new Vec3d(bot.getX()-target.getX(),0,bot.getZ()-target.getZ());
+        if(away.lengthSquared()<0.0001) away=new Vec3d(1,0,0);
+        away=away.normalize();
+        Vec3d side=new Vec3d(-away.z,0,away.x);
+        Vec3d[] choices={away,side,side.multiply(-1),away.add(side).normalize(),away.subtract(side).normalize(),away.multiply(-1)};
+        for(Vec3d choice:choices){
+            BlockPos dest=BlockPos.ofFloored(bot.getX()+choice.x*1.25,bot.getY(),bot.getZ()+choice.z*1.25);
+            BlockPos head=dest.up();
+            if(isLeverOrButton(world.getBlockState(dest))||isLeverOrButton(world.getBlockState(head))
+                ||!world.getBlockState(dest).getCollisionShape(world,dest).isEmpty()
+                ||!world.getBlockState(head).getCollisionShape(world,head).isEmpty())continue;
+            Vec3d move=choice.normalize().multiply(0.24);
+            bot.forwardSpeed=0; bot.sidewaysSpeed=0;
+            bot.setVelocity(move.x,bot.getVelocity().y,move.z);
+            bot.setSprinting(false);
+            return true;
+        }
+        return true;
     }
 
     private static boolean hasFood(ServerPlayerEntity bot) {
