@@ -53,7 +53,7 @@ public final class BotManager {
         String key = normalize(name);
         String normalizedDifficulty = difficulty == null ? "default" : difficulty.toLowerCase(Locale.ROOT);
         if (normalizedDifficulty.equals("normal")) normalizedDifficulty = "easy";
-        if (!java.util.Set.of("default", "easy", "normal", "medium", "hard").contains(normalizedDifficulty)) {
+        if (!java.util.Set.of("default", "easy", "normal", "medium", "hard", "nn").contains(normalizedDifficulty)) {
             throw new IllegalArgumentException("Difficulty must be easy, medium, or hard.");
         }
         if (BOTS.containsKey(key) || PENDING.containsKey(key)) {
@@ -161,7 +161,7 @@ public final class BotManager {
         if (!BOTS.containsKey(key)) return false;
         String value = difficulty == null ? "" : difficulty.toLowerCase(Locale.ROOT);
         if (value.equals("normal")) value = "easy";
-        if (!java.util.Set.of("default", "easy", "medium", "hard").contains(value)) return false;
+        if (!java.util.Set.of("default", "easy", "medium", "hard", "nn").contains(value)) return false;
         DIFFICULTIES.put(key, value);
         com.jerinex.bot.bot.BotAiController.resetBotState(name);
         return true;
