@@ -430,11 +430,11 @@ public final class BotAiController {
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
             if (!trappedTarget) {
-                if (CobwebController.tickLowHealthCobwebSurvival(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+                if (CobwebController.tickLowHealthCobwebSurvival(bot, target, combatDifficulty(bot), serverTick)) continue;
                 IncomingWindchargeController.cancelIfCobwebbed(bot);
-                if (CobwebController.tickWebBubble(bot, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+                if (CobwebController.tickWebBubble(bot, combatDifficulty(bot), serverTick)) continue;
                 if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
-                if (CobwebController.tickWateringAway(bot, BotManager.difficulty(bot.getName().getString()),
+                if (CobwebController.tickWateringAway(bot, combatDifficulty(bot),
                     serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
                 if (IncomingWindchargeController.tick(bot, serverTick)) continue;
             }
@@ -542,7 +542,7 @@ public final class BotAiController {
                 state.critChainActive = true;
                 state.goldenAppleAggroUntil = Math.max(state.goldenAppleAggroUntil, serverTick + 20);
             }
-            boolean hardBunnyhopAllowed = !BotManager.difficulty(bot.getName().getString()).equals("hard")
+            boolean hardBunnyhopAllowed = !combatDifficulty(bot).equals("hard")
                 || distance >= 10.0
                 || (target.getHealth() <= 10.0f && bot.getHealth() > target.getHealth());
             if (BotConfig.forBot(bot.getName().getString()).bunnyhopEnabled && hardBunnyhopAllowed
@@ -567,13 +567,13 @@ public final class BotAiController {
             if (!fakeSwingDistance) {
                 State existingState = STATES.get(id);
                 if (existingState != null) existingState.fakeRangeSwingAttempted = false;
-            } else if (BotManager.difficulty(bot.getName().getString()).equals("medium")
-                || BotManager.difficulty(bot.getName().getString()).equals("easy")) {
+            } else if (combatDifficulty(bot).equals("medium")
+                || combatDifficulty(bot).equals("easy")) {
                 State existingState = STATES.get(id);
                 if (existingState != null && !existingState.fakeRangeSwingAttempted
                     && !hasExternalPriorityAction(bot)) {
                     existingState.fakeRangeSwingAttempted = true;
-                    float chance = BotManager.difficulty(bot.getName().getString()).equals("medium") ? 0.45f : 0.75f;
+                    float chance = combatDifficulty(bot).equals("medium") ? 0.45f : 0.75f;
                     if (RANDOM.nextFloat() < chance) {
                         bot.swingHand(Hand.MAIN_HAND); // visual-only miss; no attack/damage call
                     }
@@ -587,7 +587,7 @@ public final class BotAiController {
             if (state.initialRangeTicks > 0) state.initialRangeTicks--;
 
             boolean targetSwinging = target instanceof PlayerEntity p && p.handSwinging;
-            String shieldCounterDifficulty = BotManager.difficulty(bot.getName().getString());
+            String shieldCounterDifficulty = combatDifficulty(bot);
             float shieldCounterChance = shieldCounterDifficulty.equals("hard") ? 0.78f : shieldCounterDifficulty.equals("medium") ? 0.58f : 0.40f;
             if (state.botShielding && targetSwinging && !state.targetSwingWasActive && distance <= 4.0
                 && state.shieldCounterCooldownTicks <= 0) {
@@ -699,13 +699,13 @@ public final class BotAiController {
             }
             boolean priorityAction = hasExternalPriorityAction(bot);
 
-            if (BotManager.difficulty(bot.getName().getString()).equals("hard") && state.firstEncounter
+            if (combatDifficulty(bot).equals("hard") && state.firstEncounter
                 && hasAxeInHands(target) && distance >= 4.0) {
                 state.targetAxeHoldTicks++;
             } else {
                 state.targetAxeHoldTicks = 0;
             }
-            if (BotManager.difficulty(bot.getName().getString()).equals("hard") && state.firstEncounter
+            if (combatDifficulty(bot).equals("hard") && state.firstEncounter
                 && hasItem(bot, "_axe")
                 && (distance >= 5.0 || (distance >= 4.0 && state.targetAxeHoldTicks > 5))) {
                 state.firstEncounterAxeActive = true;
@@ -769,18 +769,18 @@ public final class BotAiController {
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
             if (!trappedTarget && crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
-                && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+                && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
             if (!trappedTarget && !MaceController.isComboActive(bot)
                 && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
             if (!trappedTarget && !state.autoEating && !isStandingOnPressurePlate(target) && (!crowdedOpponents || !foodPriority)
-                && CobwebController.tick(bot, target, BotManager.difficulty(bot.getName().getString()), serverTick)) continue;
+                && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
 
-            String difficulty = BotManager.difficulty(bot.getName().getString());
+            String difficulty = combatDifficulty(bot);
             BotConfig botConfig = BotConfig.forBot(bot.getName().getString());
             double attackRange = botConfig.swordAutoAttackRange;
             if (state.firstEncounterAxeActive) {
@@ -905,7 +905,7 @@ public final class BotAiController {
                     state.wasSprintFallingAttack = !bot.isOnGround() && bot.fallDistance > 0.0f && sprintAtAttack;
                     state.fallingSprintTechAttack = false;
                     if (target.isBlocking() && distance <= 3.0
-                        && BotManager.difficulty(bot.getName().getString()).equals("hard")) {
+                        && combatDifficulty(bot).equals("hard")) {
                         state.shieldPressureHits++;
                     }
                     float targetHealthBeforeAttack = target.getHealth();
@@ -951,7 +951,7 @@ public final class BotAiController {
                         state.targetShieldDisabledTicks = 100;
                         state.enemyShieldHoldTicks = 0;
                         state.successfulHitsInCombo = 0;
-                        String shieldDifficulty = BotManager.difficulty(bot.getName().getString());
+                        String shieldDifficulty = combatDifficulty(bot);
                         boolean stunRoll = botConfig.stunEnabled
                             && (shieldDifficulty.equals("hard")
                                 || (shieldDifficulty.equals("medium") && RANDOM.nextFloat() < 0.50f));
@@ -1118,7 +1118,7 @@ public final class BotAiController {
             state.axeBreakReady = false;
         }
 
-        String difficulty = BotManager.difficulty(bot.getName().getString());
+        String difficulty = combatDifficulty(bot);
         boolean enemyHasShield = enemyShielding && state.targetShieldDisabledTicks <= 0;
         boolean axeAvailable = hasItem(bot, "_axe");
         // Backstab is occasional; most shield holds get a direct axe break.
@@ -1395,7 +1395,7 @@ public final class BotAiController {
         if (botHealth < state.botHealth - 0.01f) {
             state.lastCombatTick = serverTick;
             state.lastBotDamageTick = serverTick;
-            String difficulty = BotManager.difficulty(bot.getName().getString());
+            String difficulty = combatDifficulty(bot);
             // During the opening of an encounter, an opponent's hit from 2.7-3.0
             // blocks away can make Easy/Medium deliberately whiff their next attack.
             double incomingHitDistance = Math.sqrt(bot.squaredDistanceTo(target));
@@ -1519,7 +1519,7 @@ public final class BotAiController {
                 && hasWindChargeInInventory(bot)) {
                 state.windChargeAttackPending = true;
             }
-            if (BotManager.difficulty(bot.getName().getString()).equals("medium")) {
+            if (combatDifficulty(bot).equals("medium")) {
                 state.mediumSuccessfulHits++;
                 if (state.mediumSuccessfulHits >= 3) {
                     double[] ranges = {2.2, 2.3, 2.4, 2.6};
@@ -1535,7 +1535,7 @@ public final class BotAiController {
                 state.critChainActive = true;
             }
             BotConfig config = BotConfig.forBot(bot.getName().getString());
-            float sneakChance=BotManager.difficulty(bot.getName().getString()).equals("medium")?0.16f:0.28f;
+            float sneakChance=combatDifficulty(bot).equals("medium")?0.16f:0.28f;
             if(config.sneakHit&&RANDOM.nextFloat()<sneakChance){state.sneakhitTicks=Math.max(1,config.sneakHitMinTicks+RANDOM.nextInt(Math.max(1,config.sneakHitMaxTicks-config.sneakHitMinTicks+1)));state.sneakNextAttack=RANDOM.nextFloat()<0.20f;bot.setSneaking(true);}
             if (state.wasSprintFallingAttack) {
                 state.fallingTechLandingPending = true;
@@ -1608,7 +1608,7 @@ public final class BotAiController {
         while (!state.hitsTaken.isEmpty() && serverTick - state.hitsTaken.peekFirst() > 40) {
             state.hitsTaken.removeFirst();
         }
-        if(BotManager.difficulty(bot.getName().getString()).equals("medium")&&state.successfulHitsInCombo>=2&&!state.mediumRetreatTriggered&&distance>=4.0&&distance<=10.0){state.mediumRetreatTriggered=true;state.openingDelay=Math.max(state.openingDelay,10);state.mediumRetreatMisses=0;}
+        if(combatDifficulty(bot).equals("medium")&&state.successfulHitsInCombo>=2&&!state.mediumRetreatTriggered&&distance>=4.0&&distance<=10.0){state.mediumRetreatTriggered=true;state.openingDelay=Math.max(state.openingDelay,10);state.mediumRetreatMisses=0;}
         if (!state.encounterActive
             && distance >= BotConfig.forBot(bot.getName().getString()).firstEncounterRangeMin
             && distance <= BotConfig.forBot(bot.getName().getString()).firstEncounterRangeMax
@@ -1619,7 +1619,7 @@ public final class BotAiController {
             state.initialRangeTicks = 20;
             state.firstShieldJumpStarted = false;
             state.firstShieldJumpDone = false;
-            state.mediumShortOpening = BotManager.difficulty(bot.getName().getString()).equals("medium")
+            state.mediumShortOpening = combatDifficulty(bot).equals("medium")
                 && RANDOM.nextFloat() < 0.60f;
             if (state.mediumShortOpening) {
                 state.openingDelay = 6; // 300 ms at 20 server ticks per second.
@@ -1630,7 +1630,7 @@ public final class BotAiController {
             // Each newly detected encounter gets one opening delay; there are no extra
             // reaction delays when the bot re-enters attack range during that encounter.
             state.openingDelay = Math.max(state.openingDelay, openingDelayTicks(bot, target));
-            String encounterDifficulty = BotManager.difficulty(bot.getName().getString());
+            String encounterDifficulty = combatDifficulty(bot);
             if ((encounterDifficulty.equals("hard") || encounterDifficulty.equals("medium"))
                 && RANDOM.nextFloat() < 0.25f) {
                 state.openingDelay += 12; // 0.6-second reaction delay, rolled on 25% of encounters.
@@ -1835,7 +1835,7 @@ public final class BotAiController {
             bot.setSprinting(false);
         }
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()&&!state.positioningForBackstab){bot.jump();state.obstacleJumpCooldown=12;}
-        String difficulty = BotManager.difficulty(bot.getName().getString());
+        String difficulty = combatDifficulty(bot);
         boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
             || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath())
             || (target.isUsingItem() && !target.getActiveItem().isEmpty()
@@ -1989,7 +1989,7 @@ public final class BotAiController {
         }
         if (state.strafeNeutralTicks > 0) state.strafeNeutralTicks--;
         if (desiredStrafeSign != 0 && state.strafeNeutralTicks <= 0) state.lastStrafeSign = desiredStrafeSign;
-        double strafeChance = switch (BotManager.difficulty(bot.getName().getString())) {
+        double strafeChance = switch (combatDifficulty(bot)) {
             case "hard" -> 0.19;
             case "medium" -> 0.13;
             case "normal" -> 0.08;
@@ -3094,7 +3094,7 @@ public final class BotAiController {
 
 
     private static float missChance(ServerPlayerEntity bot, State state) {
-        String difficulty = BotManager.difficulty(bot.getName().getString());
+        String difficulty = combatDifficulty(bot);
         if (difficulty.equals("hard")) return 0.05f;
         if (difficulty.equals("medium")) return 0.10f;
         return 0.20f;
@@ -3392,7 +3392,7 @@ public final class BotAiController {
     }
 
     private static boolean hasMediumDurabilityAdvantage(ServerPlayerEntity bot, LivingEntity target, String id) {
-        if (!"medium".equals(BotManager.difficulty(bot.getName().getString()))
+        if (!"medium".equals(combatDifficulty(bot))
             || target == null || !target.isAlive()) {
             DURABILITY_COMPARISONS.remove(id);
             return false;
@@ -3553,7 +3553,7 @@ public final class BotAiController {
             yaw += state.closeMissYaw;
             pitch += state.closeMissPitch;
         }
-        float turnRate = switch (BotManager.difficulty(bot.getName().getString())) {
+        float turnRate = switch (combatDifficulty(bot)) {
             case "hard" -> distance < 3.0 ? 25.0f : 19.0f;
             case "medium" -> distance < 3.0 ? 21.0f : 16.0f;
             case "normal" -> distance < 3.0 ? 17.0f : 13.0f;
