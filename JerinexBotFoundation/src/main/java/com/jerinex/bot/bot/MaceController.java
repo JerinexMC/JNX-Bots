@@ -152,14 +152,20 @@ public final class MaceController {
                 return true;
             }
             if (combo.phase == 2) {
+                // The axe hit happened on the previous tick. Equip the mace now,
+                // then give the hotbar change exactly one full tick to apply.
                 if (tick >= combo.actionAt) {
                     Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
-                        && target.isAlive() && !isMaceCoolingDown(bot)) {
+                        && target.isAlive() && !isMaceCoolingDown(bot) && has(bot, Items.MACE)) {
                         equip(bot, Items.MACE, server);
-                        face(bot, target);
-                        combo.phase = 6;
-                        combo.actionAt = tick + 1;
+                        if (bot.getMainHandStack().isOf(Items.MACE)) {
+                            face(bot, target);
+                            combo.phase = 6;
+                            combo.actionAt = tick + 1;
+                        } else {
+                            combo.phase = 3;
+                        }
                     } else {
                         combo.phase = 3;
                     }
@@ -167,30 +173,18 @@ public final class MaceController {
                 return true;
             }
             if (combo.phase == 6) {
+                // One and only one mace attack, exactly one tick after equipping it.
                 if (tick >= combo.actionAt) {
                     Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
-                        && target.isAlive() && bot.squaredDistanceTo(target) <= 16.0
-                        && !isMaceCoolingDown(bot)) {
-                        if (!bot.getMainHandStack().isOf(Items.MACE)) {
-                            equip(bot, Items.MACE, server);
-                            combo.actionAt = tick + 1;
-                            return true;
-                        }
-                        if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && bot.fallDistance >= 3.0f) {
-                            face(bot, target);
-                            heroAttack(bot, target, server);
-                            recordAttack(bot);
-                            combo.phase = 3;
-                        } else if (!bot.isOnGround() && bot.getVelocity().y < 0.0) {
-                            face(bot, target);
-                            return true;
-                        } else {
-                            combo.phase = 3;
-                        }
-                    } else {
-                        combo.phase = 3;
+                        && target.isAlive() && bot.squaredDistanceTo(target) <= 9.0
+                        && bot.getMainHandStack().isOf(Items.MACE) && !isMaceCoolingDown(bot)
+                        && !bot.isOnGround() && bot.getVelocity().y < 0.0) {
+                        face(bot, target);
+                        heroAttack(bot, target, server);
+                        recordAttack(bot);
                     }
+                    combo.phase = 3;
                 }
                 return true;
             }
@@ -528,12 +522,12 @@ public final class MaceController {
 
     private static void finish(ServerPlayerEntity bot, MinecraftServer server) {
         bot.removeStatusEffect(StatusEffects.JUMP_BOOST);
+        // Do not restore the pre-combo rotation: it may be the downward wind-charge
+        // setup angle or a stale retreat angle. Reacquire the combo target instead.
         Combo combo = COMBOS.get(bot.getUuid());
-        if (combo != null) {
-            bot.setYaw(combo.previousYaw);
-            bot.setHeadYaw(combo.previousYaw);
-            bot.setPitch(combo.previousPitch);
-        }
+        Entity entity = combo == null || combo.target == null
+            ? null : bot.getEntityWorld().getEntity(combo.target);
+        if (entity instanceof LivingEntity target && target.isAlive()) face(bot, target);
         equipBestSword(bot, server);
         COMBOS.remove(bot.getUuid());
     }

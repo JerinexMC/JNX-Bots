@@ -31,6 +31,7 @@ public final class MaceThreatController {
     // Surprise drops do not have a wind-charge timestamp; remember their threat type while defending.
     private static final Set<UUID> SURPRISE_THREATS = new HashSet<>();
     private static final Map<UUID, Integer> DEFENSE_MODES = new HashMap<>();
+    private static final Map<UUID, Long> DEFENSE_MODE_START_TICK = new HashMap<>();
     private static final Map<UUID, Integer> CHARGE_SOURCE_SLOTS = new HashMap<>();
     private static final Map<UUID, Integer> PREVIOUS_HOTBAR_SLOTS = new HashMap<>();
     private static final Map<UUID, Long> LAST_SCAN_TICK = new HashMap<>();
@@ -109,6 +110,7 @@ public final class MaceThreatController {
                 if (mode == 2 && !hasItem(bot, Items.COBWEB)) mode = 3;
             }
             DEFENSE_MODES.put(botId, mode);
+            DEFENSE_MODE_START_TICK.put(botId, tick);
         }
 
         // Keep defending until the opponent lands, the launch window expires, or the mace is cooling down.
@@ -172,9 +174,16 @@ public final class MaceThreatController {
                 return true;
             }
             DEFENSE_MODES.put(botId, 3);
+            DEFENSE_MODE_START_TICK.put(botId, tick);
             mode = 3;
         }
         if (mode == 3) {
+            // Retreat is a short emergency response, not a permanent combat state.
+            // After 30 ticks, release movement and let normal PvP reacquire the target.
+            if (tick - DEFENSE_MODE_START_TICK.getOrDefault(botId, tick) >= 30L) {
+                finishThreat(bot);
+                return false;
+            }
             // Body faces down the escape lane; head keeps tracking the attacker.
             runPlayerCommand(bot, "move forward");
             runPlayerCommand(bot, "jump continuous");
@@ -254,9 +263,18 @@ public final class MaceThreatController {
     }
 
     private static void finishThreat(ServerPlayerEntity bot) {
-        ACTIVE_THREATS.remove(bot.getUuid());
-        SURPRISE_THREATS.remove(bot.getUuid());
-        DEFENSE_MODES.remove(bot.getUuid());
+        UUID botId = bot.getUuid();
+        UUID opponentId = ACTIVE_THREATS.get(botId);
+        Entity threatEntity = opponentId == null ? null : bot.getEntityWorld().getEntity(opponentId);
+        if (threatEntity instanceof LivingEntity opponent && opponent.isAlive()) {
+            // Re-face the attacker before releasing the defense controller so the
+            // next normal combat tick never inherits the backward escape yaw.
+            faceThreatImmediately(bot, opponent);
+        }
+        ACTIVE_THREATS.remove(botId);
+        SURPRISE_THREATS.remove(botId);
+        DEFENSE_MODES.remove(botId);
+        DEFENSE_MODE_START_TICK.remove(botId);
         Integer chargeSource = CHARGE_SOURCE_SLOTS.remove(bot.getUuid());
         Integer previousSlot = PREVIOUS_HOTBAR_SLOTS.remove(bot.getUuid());
         if (chargeSource != null && chargeSource >= 9 && chargeSource < bot.getInventory().size()) {
@@ -310,6 +328,18 @@ public final class MaceThreatController {
         bot.setYaw(approach(bot.getYaw(), yaw, 4.0f));
         bot.setHeadYaw(approach(bot.getHeadYaw(), yaw, 5.0f));
         bot.setPitch(approach(bot.getPitch(), pitch, 3.7f));
+    }
+
+    private static void faceThreatImmediately(ServerPlayerEntity bot, LivingEntity opponent) {
+        Vec3d from = bot.getEyePos();
+        Vec3d to = opponent.getEyePos();
+        double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float)(-Math.atan2(dy, horizontal) * 180.0 / Math.PI);
+        bot.setYaw(MathHelper.wrapDegrees(yaw));
+        bot.setHeadYaw(bot.getYaw());
+        bot.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
     }
 
     private static void faceThreatWhileRetreating(ServerPlayerEntity bot, PlayerEntity opponent) {
