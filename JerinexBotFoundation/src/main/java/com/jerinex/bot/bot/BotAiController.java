@@ -442,7 +442,7 @@ public final class BotAiController {
                 continue;
             }
 
-            if (NemoMolePvpController.tick(bot, target, serverTick)) continue;
+            NemoMolePvpController.tick(bot, target, serverTick); // Utility actions must not suppress the normal combat/attack loop.
 
             EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
