@@ -391,6 +391,9 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
+            // Pressure-plate webbing must run before the trapped-target combat branch;
+            // that branch intentionally skips ordinary utility placement.
+            if (CobwebController.tickPressurePlateWebbing(bot, target, serverTick)) continue;
             boolean trappedTarget = isPressurePlateWebbed(target);
             if (trappedTarget) PearlPvpController.cancelForTrappedTarget(bot);
             if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
@@ -674,8 +677,13 @@ public final class BotAiController {
                 // Removed the extra random aim-disable roll; it stacked with ordinary misses.
             }
             aimAt(bot, target, state, distance);
-            boolean visible = bot.canSee(target);
-            boolean facing = isFacingTarget(bot, target, 16.0f);
+            boolean visible = bot.canSee(target) || trappedTarget;
+            boolean facing = trappedTarget || isFacingTarget(bot, target, 16.0f);
+            if (trappedTarget) {
+                state.critChainActive = true;
+                state.openingDelay = 0;
+                state.critJumpPending = false;
+            }
             boolean priorityAction = hasExternalPriorityAction(bot);
 
             if (BotManager.difficulty(bot.getName().getString()).equals("hard") && state.firstEncounter
