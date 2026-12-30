@@ -50,6 +50,8 @@ public final class MoleModeController {
         long pendingWaterTick = -1;
         boolean pendingWaterPlacesWeb;
         boolean pendingWaterPostTrap;
+        boolean mineOneBlock;
+        BlockPos lastDownMineTargetPos;
         boolean active;
     }
 
@@ -68,6 +70,11 @@ public final class MoleModeController {
         if (state.active) {
             bot.setSneaking(true);
             placeBlockAboveIfAir(bot);
+            // Keep the bot's head space closed with wool so it cannot stay
+            // permanently in a crawl pose. Do not interfere with an active mine chase.
+            if (!AdvancedChaseController.isMiningChaseActive(bot, target)) {
+                placeWoolAtTwoAbove(bot);
+            }
         }
         // A water pulse only completes its queued action if the water is still there.
         // If another block (for example a lever/button) replaced it, cancel the follow-up.
@@ -152,6 +159,7 @@ public final class MoleModeController {
             world(bot).playSound(null, opened, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
             if (target.getBlockPos().getY() == bot.getBlockPos().getY() && isDiggable(world(bot), opened.down())) {
                 state.miningPos = opened.down().toImmutable();
+                state.mineOneBlock = true;
                 selectBestMiningTool(bot, world(bot).getBlockState(state.miningPos));
                 aimAt(bot, state.miningPos);
                 runPlayerCommand(bot, "attack continuous");
@@ -172,6 +180,7 @@ public final class MoleModeController {
             }
             if (isDiggable(world(bot), mine)) {
                 state.miningPos = mine;
+                state.mineOneBlock = true;
                 selectBestMiningTool(bot, world(bot).getBlockState(mine));
                 aimAt(bot, mine);
                 runPlayerCommand(bot, "attack continuous");
@@ -183,10 +192,12 @@ public final class MoleModeController {
             state.nextDownCheck = tick + 40;
             boolean close = bot.squaredDistanceTo(target) <= 9.0;
             boolean targetBelow = target.getBlockPos().getY() < bot.getBlockPos().getY();
-            if (close && targetBelow) {
+            if (close && targetBelow && !target.getBlockPos().equals(state.lastDownMineTargetPos)) {
                 BlockPos down = bot.getBlockPos().down();
                 if (isDiggable(world(bot), down)) {
+                    state.lastDownMineTargetPos = target.getBlockPos().toImmutable();
                     state.miningPos = down;
+                    state.mineOneBlock = true;
                     selectBestMiningTool(bot, world(bot).getBlockState(down));
                     aimAt(bot, down);
                     runPlayerCommand(bot, "attack continuous");
@@ -196,8 +207,16 @@ public final class MoleModeController {
                 stopMining(bot, state);
             }
         }
-        // Keep ownership of the view while a continuous mining command is active.
-        // The target's distance/Y condition is re-evaluated every 40 ticks above.
+        // Stop a one-block trap/down-mining action as soon as its exact block is gone.
+        // Without this, Carpet's continuous attack keeps mining the next block and
+        // can dig an escape tunnel directly beneath the opponent.
+        if (state.mineOneBlock && state.miningPos != null
+            && world(bot).getBlockState(state.miningPos).isAir()) {
+            runPlayerCommand(bot, "stop");
+            state.miningPos = null;
+            state.mineOneBlock = false;
+        }
+        // Keep ownership of the view only while the current block is still present.
         if (state.miningPos != null) return true;
 
         BlockPos pressurePlatePos = isPressurePlate(world(bot).getBlockState(bot.getBlockPos()))
@@ -440,6 +459,22 @@ public final class MoleModeController {
         if (block != null) world(bot).setBlockState(above, block, 3);
     }
 
+    private static void placeWoolAtTwoAbove(ServerPlayerEntity bot) {
+        BlockPos woolPos = bot.getBlockPos().up(2);
+        if (!world(bot).getBlockState(woolPos).isAir()) return;
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            var stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || !(stack.getItem() instanceof net.minecraft.item.BlockItem blockItem)) continue;
+            String id = Registries.BLOCK.getId(blockItem.getBlock()).getPath();
+            if (!id.endsWith("_wool")) continue;
+            BlockState wool = blockItem.getBlock().getDefaultState();
+            if (!wool.getCollisionShape(world(bot), woolPos).isEmpty()) {
+                world(bot).setBlockState(woolPos, wool, 3);
+                return;
+            }
+        }
+    }
+
     private static BlockState findSolidInventoryBlock(ServerPlayerEntity bot, BlockPos pos) {
         World world = world(bot);
         for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
@@ -666,6 +701,7 @@ public final class MoleModeController {
             runPlayerCommand(bot, "stop");
             state.miningPos = null;
         }
+        state.mineOneBlock = false;
     }
 
     private static void aimAt(ServerPlayerEntity bot, BlockPos pos) {
