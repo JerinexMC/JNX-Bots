@@ -258,6 +258,7 @@ public final class BotAiController {
         int sixBlockJumpCooldownTicks;
         boolean sixBlockJumpPending;
         int pressureTrapStrafeTicks;
+        boolean pressureTrapSneaking;
         int pressureTrapStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
         long goldenAppleAggroUntil;
     }
@@ -391,6 +392,9 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
+            // Pressure-plate webbing must run before the trapped-target combat branch;
+            // that branch intentionally skips ordinary utility placement.
+            if (CobwebController.tickPressurePlateWebbing(bot, target, serverTick)) continue;
             boolean trappedTarget = isPressurePlateWebbed(target);
             if (trappedTarget) PearlPvpController.cancelForTrappedTarget(bot);
             if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
@@ -674,8 +678,13 @@ public final class BotAiController {
                 // Removed the extra random aim-disable roll; it stacked with ordinary misses.
             }
             aimAt(bot, target, state, distance);
-            boolean visible = bot.canSee(target);
-            boolean facing = isFacingTarget(bot, target, 16.0f);
+            boolean visible = bot.canSee(target) || trappedTarget;
+            boolean facing = trappedTarget || isFacingTarget(bot, target, 16.0f);
+            if (trappedTarget) {
+                state.critChainActive = true;
+                state.openingDelay = 0;
+                state.critJumpPending = false;
+            }
             boolean priorityAction = hasExternalPriorityAction(bot);
 
             if (BotManager.difficulty(bot.getName().getString()).equals("hard") && state.firstEncounter
@@ -708,7 +717,13 @@ public final class BotAiController {
             updateMovement(bot, target, state, distance);
             dodgeNearbyCobweb(bot, state);
             if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
-            else state.pressureTrapStrafeTicks = 0;
+            else {
+                state.pressureTrapStrafeTicks = 0;
+                if (state.pressureTrapSneaking) {
+                    bot.setSneaking(false);
+                    state.pressureTrapSneaking = false;
+                }
+            }
             equipCombatWeapon(bot, target, state);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             // A trapped opponent is a damage opportunity, not a utility/shielding window.
@@ -3418,7 +3433,10 @@ public final class BotAiController {
             if (horizontalDistance > 2.7) {
                 // Close the gap first. The trap stance must not freeze the bot
                 // at range just because the opponent is head-webbed.
-                bot.setSneaking(false);
+                if (state.pressureTrapSneaking) {
+                    bot.setSneaking(false);
+                    state.pressureTrapSneaking = false;
+                }
                 state.pressureTrapStrafeTicks = 0;
                 if (toward.lengthSquared() > 0.0001) toward = toward.normalize().multiply(0.26);
                 bot.forwardSpeed = 0.0f;
@@ -3428,7 +3446,10 @@ public final class BotAiController {
                 return;
             }
         }
-        bot.setSneaking(true);
+        if (!state.pressureTrapSneaking) {
+            bot.setSneaking(true);
+            state.pressureTrapSneaking = true;
+        }
         Vec3d from = bot.getEyePos();
         Vec3d to = Vec3d.ofCenter(target.getBlockPos());
         double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
@@ -3447,8 +3468,11 @@ public final class BotAiController {
             Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
             if (toward.lengthSquared() > 0.0001) {
                 toward = toward.normalize();
-                Vec3d side = new Vec3d(-toward.z, 0.0, toward.x).multiply(state.pressureTrapStrafeSign * 0.18);
-                bot.setVelocity(side.x, bot.getVelocity().y, side.z);
+                // Move toward the target when terrain blocks the view instead of crouching in place.
+                Vec3d approach = toward.multiply(0.20);
+                double yVelocity = bot.getVelocity().y;
+                if (target.getY() > bot.getY() + 0.8 && bot.isOnGround()) yVelocity = 0.32;
+                bot.setVelocity(approach.x, yVelocity, approach.z);
             }
             bot.setSprinting(false);
         } else {
