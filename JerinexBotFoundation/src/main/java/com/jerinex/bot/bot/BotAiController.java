@@ -697,6 +697,7 @@ public final class BotAiController {
             }
             updateEncounter(bot, target, state, distance);
             boolean nethSmpKit = isNethSmpKit(bot);
+            boolean diamondSmpKit = isDiamondSmpKit(bot);
             if (state.panicRetreatActive && (!isSwordKitCached(bot, id) || hasFoodInInventory(bot))) {
                 state.panicRetreatActive = false;
                 state.panicRetreatTicks = 0;
@@ -789,7 +790,9 @@ public final class BotAiController {
                 case "normal" -> 0.58f;
                 default -> 0.42f;
             };
-            boolean shouldStartCrit = !nethSmpKit && (state.firstEncounterAxeActive || state.critChainActive) && safeForJumpCrit
+            boolean diamondAllowsCrit = !diamondSmpKit || (state.successfulHitsInCombo % 3 == 0 && RANDOM.nextFloat() < 0.35f);
+            boolean shouldStartCrit = !nethSmpKit && diamondAllowsCrit
+                && (state.firstEncounterAxeActive || state.critChainActive) && safeForJumpCrit
                 && inCritSpacing && bot.isOnGround() && !state.critJumpPending;
 
             if (botConfig.uppercut && state.uppercutReady && bot.isOnGround() && !state.critJumpPending) {
@@ -835,7 +838,8 @@ public final class BotAiController {
             boolean normalAttackAllowed = BotConfig.forBot(bot.getName().getString()).swordAutoAttackEnabled
                 && state.attackDisabledTicks <= 0 && !priorityAction && hitSelectReleased && state.hitSelectPunishDelay <= 0
                 && state.openingDelay <= 0
-                && (nethSmpKit ? (target.getHealth() <= 8.0f || pCritFalling || serverTick - state.lastBotDamageTick >= 3)
+                && ((nethSmpKit || (diamondSmpKit && target.getHealth() <= 8.0f))
+                    ? (target.getHealth() <= 8.0f || pCritFalling || serverTick - state.lastBotDamageTick >= 3)
                     : (state.axeBreakReady || state.shieldCounterReady || (state.firstEncounterAxeActive ? pCritFalling : (pCritFalling || serverTick - state.lastBotDamageTick >= 8))))
                 && cooldown >= 0.90f && state.shieldStunDelay <= 0
                 && (!state.shieldCounterJumped || state.shieldCounterReady);
@@ -2966,6 +2970,29 @@ public final class BotAiController {
     }
 
     private static boolean isSwordKitCached(ServerPlayerEntity bot,String id){long last=KIT_CHECK_TICKS.getOrDefault(id,Long.MIN_VALUE);if(!KIT_CACHE.containsKey(id)||serverTick-last>=100){KIT_CACHE.put(id,isSwordKit(bot));KIT_CHECK_TICKS.put(id,serverTick);}return KIT_CACHE.getOrDefault(id,false);}
+
+    private static boolean isDiamondSmpKit(ServerPlayerEntity bot) {
+        boolean shield = hasItem(bot, "shield") || !bot.getOffHandStack().isEmpty()
+            && Registries.ITEM.getId(bot.getOffHandStack().getItem()).getPath().equals("shield");
+        int diamondArmor = 0;
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
+        }) {
+            String item = Registries.ITEM.getId(bot.getEquippedStack(slot).getItem()).getPath();
+            if (item.startsWith("diamond_") && (item.endsWith("_helmet") || item.endsWith("_chestplate")
+                || item.endsWith("_leggings") || item.endsWith("_boots"))) diamondArmor++;
+        }
+        int diamondTools = 0;
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty()) continue;
+            String item = Registries.ITEM.getId(stack.getItem()).getPath();
+            if (item.startsWith("diamond_") && (item.endsWith("_sword") || item.endsWith("_axe")
+                || item.endsWith("_pickaxe") || item.endsWith("_shovel") || item.endsWith("_hoe"))) diamondTools++;
+        }
+        return shield && diamondArmor >= 3 && diamondTools >= 2;
+    }
 
     private static boolean isNethSmpKit(ServerPlayerEntity bot) {
         boolean shield = hasItem(bot, "shield") || !bot.getOffHandStack().isEmpty()
