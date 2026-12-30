@@ -510,7 +510,7 @@ public final class BotSpawnCommands {
             return 0;
         }
         if (!validMode(mode)) {
-            source.sendError(Text.literal("Mode must be default, easy, medium, hard, or random."));
+            source.sendError(Text.literal("Mode must be default, easy, medium, hard, nn, or random."));
             return 0;
         }
 
@@ -590,7 +590,7 @@ public final class BotSpawnCommands {
 
     private static int spawnRandom(ServerCommandSource source, String mode) {
         if (!validMode(mode)) {
-            source.sendError(Text.literal("Mode must be default, easy, medium, hard, or random."));
+            source.sendError(Text.literal("Mode must be default, easy, medium, hard, nn, or random."));
             return 0;
         }
         List<String> names = pickNames(1, mode, new HashSet<>());
@@ -603,7 +603,7 @@ public final class BotSpawnCommands {
 
     private static int massSpawn(ServerCommandSource source, int count, String mode) {
         if (!validMode(mode)) {
-            source.sendError(Text.literal("Mode must be default, easy, medium, hard, or random."));
+            source.sendError(Text.literal("Mode must be default, easy, medium, hard, nn, or random."));
             return 0;
         }
         Set<String> used = new HashSet<>();
@@ -697,7 +697,7 @@ public final class BotSpawnCommands {
         switch (mode.toLowerCase(Locale.ROOT)) {
             case "easy" -> preferred.addAll(EASY_NAMES);
             case "medium" -> preferred.addAll(MEDIUM_NAMES);
-            case "hard" -> preferred.addAll(HARD_NAMES);
+            case "hard", "nn" -> preferred.addAll(HARD_NAMES);
             default -> preferred.addAll(ALL_NAMES);
         }
         Collections.shuffle(preferred);
