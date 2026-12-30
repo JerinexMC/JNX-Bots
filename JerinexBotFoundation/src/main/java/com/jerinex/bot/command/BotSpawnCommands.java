@@ -76,6 +76,33 @@ public final class BotSpawnCommands {
 
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(literal("nexbot")
+            .then(literal("1v1")
+                .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> { suggestKits(builder); return builder.buildFuture(); })
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> { suggestModes(builder); return builder.buildFuture(); })
+                        .executes(ctx -> startNvN(ctx.getSource(), 1, StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode"))))
+                    .executes(ctx -> startNvN(ctx.getSource(), 1, StringArgumentType.getString(ctx, "kit"), "default")))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("jump")
+                .then(argument("count", IntegerArgumentType.integer(1, 20))
+                    .then(argument("kit", StringArgumentType.word())
+                        .suggests((ctx, builder) -> { suggestKits(builder); return builder.buildFuture(); })
+                        .then(argument("mode", StringArgumentType.word())
+                            .suggests((ctx, builder) -> { suggestModes(builder); return builder.buildFuture(); })
+                            .executes(ctx -> startJump(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count"), "rush", StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode"))))
+                        .executes(ctx -> startJump(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count"), "rush", StringArgumentType.getString(ctx, "kit"), "default"))))));
+        dispatcher.register(literal("nexbot")
+            .then(literal("testjump")
+                .then(argument("jumpstyle", StringArgumentType.word())
+                    .suggests((ctx, builder) -> { for (String style : List.of("invis", "spread", "fakeout", "rush", "surround", "pincer", "decoy", "waves", "mixed")) builder.suggest(style); return builder.buildFuture(); })
+                    .then(argument("count", IntegerArgumentType.integer(1, 20))
+                        .then(argument("kit", StringArgumentType.word())
+                            .suggests((ctx, builder) -> { suggestKits(builder); return builder.buildFuture(); })
+                            .then(argument("mode", StringArgumentType.word())
+                                .suggests((ctx, builder) -> { suggestModes(builder); return builder.buildFuture(); })
+                                .executes(ctx -> startJump(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count"), StringArgumentType.getString(ctx, "jumpstyle"), StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode")))))))));
+        dispatcher.register(literal("nexbot")
             .then(literal("2v2")
                 .then(argument("kit", StringArgumentType.word())
                     .suggests((ctx, builder) -> {
@@ -431,6 +458,15 @@ public final class BotSpawnCommands {
 
     }
 
+    private static int startJump(ServerCommandSource source, int count, String style, String kit, String mode) {
+        ServerPlayerEntity player = source.getPlayer();
+        if (player == null) { source.sendError(Text.literal("Run this command as a player.")); return 0; }
+        if (!kit.equalsIgnoreCase("random") && !BotKitManager.exists(kit)) { source.sendError(Text.literal("Unknown kit: " + kit)); return 0; }
+        if (!validMode(mode)) { source.sendError(Text.literal("Mode must be default, easy, medium, hard, or random.")); return 0; }
+        int spawned = com.jerinex.bot.bot.JumpController.start(player, pickNames(count, mode, new HashSet<>()), style, kit, difficultyFor(mode), source);
+        source.sendFeedback(() -> Text.literal("Jump started: " + spawned + " bots using " + style + "."), false);
+        return spawned;
+    }
     private static void applyRandomTeamColors(Team playerTeam, Team botTeam) {
         List<Formatting> colors = new ArrayList<>(List.of(
             Formatting.GREEN, Formatting.RED, Formatting.GOLD, Formatting.YELLOW,
