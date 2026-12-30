@@ -87,7 +87,7 @@ public final class BotSpawnCommands {
                     int count = resumed;
                     ctx.getSource().sendFeedback(() -> Text.literal("Fight continued: reset target locks for " + count + " bots so they can reacquire opponents."), false);
                     return count;
-                })));
+                }))));
         dispatcher.register(literal("nexbot")
             .then(literal("1v1")
                 .then(argument("kit", StringArgumentType.word())
