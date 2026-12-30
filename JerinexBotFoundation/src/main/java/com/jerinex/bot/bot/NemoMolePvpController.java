@@ -49,7 +49,8 @@ public final class NemoMolePvpController {
     /** Runs only in detected Mole Mode and at three blocks or closer. */
     public static boolean tick(ServerPlayerEntity bot, LivingEntity target, long tick) {
         if (bot == null || target == null || !target.isAlive()
-            || !MoleModeController.isActive(bot) || bot.squaredDistanceTo(target) > 9.0) {
+            || !MoleModeController.isActive(bot) || bot.squaredDistanceTo(target) > 9.0
+            || bot.squaredDistanceTo(target) < 4.0) {
             if (bot != null) {
                 State old = STATES.remove(bot.getUuid());
                 if (old != null) restoreOffhand(bot, old);
