@@ -158,8 +158,9 @@ public final class NemoMolePvpController {
         if (s.digStep == 0) {
             if (bot.getBlockPos().getY() != target.getBlockPos().getY()) {
                 s.digStep = 1; // opponent is lower: skip the initial same-level mine
-            } else if (!world.getBlockState(under).isAir() && near(bot, under)
-                && visible(bot, under) && !crosshairInterrupted(bot, under)) {
+            } else if (world.getBlockState(under).isAir()) {
+                s.digStep = 1;
+            } else if (near(bot, under) && visible(bot, under) && !crosshairInterrupted(bot, under)) {
                 s.fallWaitY = bot.getBlockPos().getY();
                 world.breakBlock(under, true, bot);
                 s.digStep = 10;
@@ -168,7 +169,7 @@ public final class NemoMolePvpController {
             return;
         }
         if (s.digStep == 10 || s.digStep == 20 || s.digStep == 30) {
-            if (bot.getBlockPos().getY() < s.fallWaitY || world.getBlockState(bot.getBlockPos().down()).isAir()) {
+            if (bot.getBlockPos().getY() < s.fallWaitY) {
                 s.digStep = s.digStep == 10 ? 1 : s.digStep == 20 ? 3 : 5;
                 s.nextDig = tick + 1;
             }
@@ -279,7 +280,8 @@ public final class NemoMolePvpController {
         if (slot < 0) return false;
         ItemStack stack = bot.getInventory().getStack(slot);
         Block block = ((BlockItem) stack.getItem()).getBlock();
-        bot.getInventory().selectedSlot = slot < 9 ? slot : bot.getInventory().selectedSlot;
+        if (slot >= 9 && slot < 36) bot.getInventory().swapSlotWithHotbar(slot);
+        else if (slot < 9) bot.getInventory().selectedSlot = slot;
         bot.setPitch(-90.0f);
         if (!bot.getEntityWorld().setBlockState(pos, block.getDefaultState(), 3)) return false;
         stack.decrement(1);
@@ -319,10 +321,9 @@ public final class NemoMolePvpController {
         ItemStack sourceStack = bot.getInventory().getStack(source);
         s.previousOffhand = offhand.copy();
         s.cobwebSourceSlot = source;
-        if (!offhand.isEmpty()) {
-            int empty = findEmptyMainSlot(bot);
-            if (empty >= 0) bot.getInventory().setStack(empty, offhand.copy());
-        }
+        int emptyForOldOffhand = offhand.isEmpty() ? -1 : findEmptyMainSlot(bot);
+        if (!offhand.isEmpty() && emptyForOldOffhand < 0) return;
+        if (!offhand.isEmpty()) bot.getInventory().setStack(emptyForOldOffhand, offhand.copy());
         ItemStack oneWeb = sourceStack.copy();
         oneWeb.setCount(1);
         sourceStack.decrement(1);
@@ -338,7 +339,17 @@ public final class NemoMolePvpController {
             int destination = s.cobwebSourceSlot >= 0
                 && s.cobwebSourceSlot < 36 && bot.getInventory().getStack(s.cobwebSourceSlot).isEmpty()
                 ? s.cobwebSourceSlot : findEmptyMainSlot(bot);
-            if (destination >= 0) bot.getInventory().setStack(destination, web);
+            if (destination >= 0) {
+                ItemStack existing = bot.getInventory().getStack(destination);
+                if (existing.isEmpty()) bot.getInventory().setStack(destination, web);
+                else if (ItemStack.areItemsAndComponentsEqual(existing, web)
+                    && existing.getCount() + web.getCount() <= existing.getMaxCount()) {
+                    existing.increment(web.getCount());
+                } else {
+                    int empty = findEmptyMainSlot(bot);
+                    if (empty >= 0) bot.getInventory().setStack(empty, web);
+                }
+            }
         }
         bot.getInventory().setStack(40, s.previousOffhand.copy());
         bot.getInventory().markDirty();
