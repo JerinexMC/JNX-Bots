@@ -123,6 +123,7 @@ public final class JumpController {
     }
 
     private static Vec3d positionFor(ServerPlayerEntity target, String style, int index, int count) {
+        Vec3d targetPosition = new Vec3d(target.getX(), target.getY(), target.getZ());
         Vec3d forward = target.getRotationVec(1.0f);
         Vec3d flat = new Vec3d(forward.x, 0.0, forward.z);
         if (flat.lengthSquared() < 1.0E-5) flat = new Vec3d(0, 0, 1);
@@ -130,12 +131,12 @@ public final class JumpController {
         Vec3d side = new Vec3d(-flat.z, 0, flat.x);
         double angle = (Math.PI * 2.0 * index / Math.max(1, count));
         return switch (style) {
-            case "rush" -> new Vec3d(target.getX(), target.getY(), target.getZ()).add(flat.multiply(12.0 + index * 1.5)).add(side.multiply((index % 3 - 1) * 2.0));
-            case "surround" -> target.getPos().add(Math.cos(angle) * 9.0, 0, Math.sin(angle) * 9.0);
-            case "pincer" -> target.getPos().subtract(flat.multiply(13.0)).add(side.multiply(index % 2 == 0 ? 7.0 : -7.0));
+            case "rush" -> targetPosition.add(flat.multiply(12.0 + index * 1.5)).add(side.multiply((index % 3 - 1) * 2.0));
+            case "surround" -> targetPosition.add(Math.cos(angle) * 9.0, 0, Math.sin(angle) * 9.0);
+            case "pincer" -> targetPosition.subtract(flat.multiply(13.0)).add(side.multiply(index % 2 == 0 ? 7.0 : -7.0));
             case "spread", "fakeout", "decoy", "waves", "mixed", "invis" ->
-                target.getPos().subtract(flat.multiply(28.0)).add(side.multiply((index - (count - 1) / 2.0) * 5.0));
-            default -> target.getPos().add(flat.multiply(10.0));
+                targetPosition.subtract(flat.multiply(28.0)).add(side.multiply((index - (count - 1) / 2.0) * 5.0));
+            default -> targetPosition.add(flat.multiply(10.0));
         };
     }
 
