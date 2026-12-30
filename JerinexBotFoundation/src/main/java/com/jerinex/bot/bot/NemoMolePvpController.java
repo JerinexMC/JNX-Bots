@@ -98,7 +98,7 @@ public final class NemoMolePvpController {
                 else if (s.retry == Retry.MOLE) placeMole(bot, s.retryPos);
             }
             if (s.retryChangedSlot && s.selectedSlotBeforeRetry >= 0) {
-                bot.getInventory().selectedSlot = s.selectedSlotBeforeRetry;
+                bot.getInventory().setSelectedSlot(s.selectedSlotBeforeRetry);
             }
             s.retryPos = null;
             s.retry = null;
@@ -240,8 +240,8 @@ public final class NemoMolePvpController {
         s.retryTick = tick + 3 + RANDOM.nextInt(3); // 3–5 ticks
         int waterSlot = findHotbarItem(bot, Items.WATER_BUCKET);
         if (waterSlot >= 0) {
-            s.selectedSlotBeforeRetry = bot.getInventory().selectedSlot;
-            bot.getInventory().selectedSlot = waterSlot;
+            s.selectedSlotBeforeRetry = bot.getInventory().getSelectedSlot();
+            bot.getInventory().setSelectedSlot(waterSlot);
             s.retryChangedSlot = true;
         }
         bot.getEntityWorld().setBlockState(pos, Blocks.WATER.getDefaultState(), 3);
@@ -281,7 +281,7 @@ public final class NemoMolePvpController {
         ItemStack stack = bot.getInventory().getStack(slot);
         Block block = ((BlockItem) stack.getItem()).getBlock();
         if (slot >= 9 && slot < 36) bot.getInventory().swapSlotWithHotbar(slot);
-        else if (slot < 9) bot.getInventory().selectedSlot = slot;
+        else if (slot < 9) bot.getInventory().setSelectedSlot(slot);
         bot.setPitch(-90.0f);
         if (!bot.getEntityWorld().setBlockState(pos, block.getDefaultState(), 3)) return false;
         stack.decrement(1);
@@ -365,7 +365,7 @@ public final class NemoMolePvpController {
 
     private static void aimAtFeet(ServerPlayerEntity bot, LivingEntity target) {
         Vec3d from = bot.getEyePos();
-        Vec3d to = target.getPos().add(0.0, 0.1, 0.0);
+        Vec3d to = new Vec3d(target.getX(), target.getY() + 0.1, target.getZ());
         double dx = to.x - from.x, dy = to.y - from.y, dz = to.z - from.z;
         double horizontal = Math.sqrt(dx * dx + dz * dz);
         float yaw = (float) (Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
