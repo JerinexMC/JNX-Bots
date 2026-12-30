@@ -261,6 +261,17 @@ public final class BotAiController {
         boolean pressureTrapSneaking;
         int pressureTrapStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
         long goldenAppleAggroUntil;
+        // NN adaptive opponent model and deliberately variable combat rhythm.
+        double nnLastTargetX = Double.NaN;
+        double nnLastTargetZ = Double.NaN;
+        int nnTargetStrafeSign;
+        int nnStrafeReadSamples;
+        int nnAttackDelayTicks;
+        long nnNextStyleTick;
+        long nnStyleUntil;
+        int nnStyle;
+        int nnObservedShieldTicks;
+        int nnObservedComboTicks;
     }
 
     public static boolean isCombatTargetAllowed(LivingEntity target) {
@@ -726,6 +737,9 @@ public final class BotAiController {
                 state.panicRetreatActive = false;
                 state.panicRetreatTicks = 0;
             }
+            if ("nn".equals(BotManager.difficulty(bot.getName().getString()))) {
+                updateNnAdaptation(bot, target, state, distance);
+            }
             updateMovement(bot, target, state, distance);
             dodgeNearbyCobweb(bot, state);
             if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
@@ -875,7 +889,8 @@ public final class BotAiController {
                 && state.openingDelay <= 0
                 && ((nethSmpKit || (diamondSmpKit && target.getHealth() <= 8.0f))
                     ? (target.getHealth() <= 8.0f || pCritFalling || serverTick - state.lastBotDamageTick >= 3)
-                    : (state.axeBreakReady || state.shieldCounterReady || (state.firstEncounterAxeActive ? pCritFalling : (pCritFalling || serverTick - state.lastBotDamageTick >= 8))))
+                    : (state.axeBreakReady || state.shieldCounterReady || isCobwebbed(target)
+                        || (state.firstEncounterAxeActive ? pCritFalling : (pCritFalling || serverTick - state.lastBotDamageTick >= 8))))
                 && cooldown >= 0.90f && state.shieldStunDelay <= 0
                 && (!state.shieldCounterJumped || state.shieldCounterReady);
             boolean urgentFacing = urgentShieldFollowup && isFacingTarget(bot, target, 35.0f);
@@ -884,6 +899,22 @@ public final class BotAiController {
                 && visible && (urgentFacing || facing) && !state.botShielding && !bot.isUsingItem()
                 && !isCobwebBlockingAttack(bot, target, distance)
                 && (urgentShieldFollowup || state.baitTicks <= 0 || distance <= 1.65);
+
+            boolean nnMode = "nn".equals(BotManager.difficulty(bot.getName().getString()));
+            if (nnMode && mayAttack && !urgentShieldFollowup) {
+                if (state.nnAttackDelayTicks > 0) {
+                    state.nnAttackDelayTicks--;
+                    mayAttack = false;
+                } else if (distance <= 3.25 && (target.isBlocking() || targetSwinging)
+                    && RANDOM.nextFloat() < 0.42f) {
+                    // Hold a ready hit briefly to bait a shield or swing, then punish the reaction.
+                    state.nnAttackDelayTicks = 2 + RANDOM.nextInt(5);
+                    mayAttack = false;
+                } else if (distance <= 3.25 && RANDOM.nextFloat() < 0.10f) {
+                    state.nnAttackDelayTicks = 1 + RANDOM.nextInt(3);
+                    mayAttack = false;
+                }
+            }
 
             if (mayAttack) {
                 boolean closeSwordMiss = !urgentShieldFollowup && distance <= 1.5 && !bot.getMainHandStack().isEmpty()
@@ -1824,6 +1855,71 @@ public final class BotAiController {
             if (world.getBlockState(base.add(dx, y, dz)).isOf(Blocks.COBWEB)) return true;
         }
         return false;
+    }
+
+    /** NN observes opponent lateral movement and rotates its own combat rhythm/styles. */
+    private static void updateNnAdaptation(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
+        double dx = target.getX() - bot.getX();
+        double dz = target.getZ() - bot.getZ();
+        double length = Math.sqrt(dx * dx + dz * dz);
+        if (Double.isFinite(state.nnLastTargetX) && length > 0.001) {
+            double vx = target.getX() - state.nnLastTargetX;
+            double vz = target.getZ() - state.nnLastTargetZ;
+            // Signed lateral velocity relative to the bot-target line.
+            double lateral = (vx * -dz + vz * dx) / length;
+            if (Math.abs(lateral) > 0.035) {
+                int sign = lateral > 0.0 ? 1 : -1;
+                if (state.nnTargetStrafeSign == sign) state.nnStrafeReadSamples++;
+                else {
+                    state.nnTargetStrafeSign = sign;
+                    state.nnStrafeReadSamples = Math.max(1, state.nnStrafeReadSamples - 1);
+                }
+                if (state.nnStrafeReadSamples >= 3) {
+                    // Mirror the opponent's observed dodge lane to cut off the next step.
+                    state.preferredStrafeSign = -sign;
+                    state.nnStrafeReadSamples = 3;
+                }
+            }
+        }
+        state.nnLastTargetX = target.getX();
+        state.nnLastTargetZ = target.getZ();
+
+        if (target.isBlocking()) state.nnObservedShieldTicks = Math.min(100, state.nnObservedShieldTicks + 1);
+        else state.nnObservedShieldTicks = Math.max(0, state.nnObservedShieldTicks - 2);
+        if (target instanceof PlayerEntity player && player.handSwinging)
+            state.nnObservedComboTicks = Math.min(100, state.nnObservedComboTicks + 1);
+        else state.nnObservedComboTicks = Math.max(0, state.nnObservedComboTicks - 1);
+
+        long now = serverTick;
+        if (now >= state.nnNextStyleTick) {
+            state.nnNextStyleTick = now + 16 + RANDOM.nextInt(30);
+            state.nnStyleUntil = now + 12 + RANDOM.nextInt(35);
+            // 0: long strafe, 1: short aggressive combo, 2: shield/bait, 3: pressure chase.
+            int preferred = state.nnObservedShieldTicks >= 5 ? 2
+                : state.nnObservedComboTicks >= 5 ? 0 : RANDOM.nextInt(4);
+            state.nnStyle = preferred;
+            if (state.nnStyle == 0) {
+                state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+                state.movementTicks = 10 + RANDOM.nextInt(15);
+            } else if (state.nnStyle == 1) {
+                state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
+                state.movementTicks = 3 + RANDOM.nextInt(5);
+                state.baitTicks = 0;
+                state.critChainActive = true;
+            } else if (state.nnStyle == 2) {
+                state.baitTicks = 2 + RANDOM.nextInt(4);
+                state.movementMode = RANDOM.nextBoolean() ? 1 : 2 + RANDOM.nextInt(2);
+                state.movementTicks = 4 + RANDOM.nextInt(8);
+            } else {
+                state.movementMode = 0;
+                state.movementTicks = 5 + RANDOM.nextInt(9);
+            }
+        }
+        // Re-evaluate often; don't let a stale style lock the bot into one movement forever.
+        if (now > state.nnStyleUntil && state.movementTicks > 0 && distance <= 4.0
+            && (state.movementMode == 2 || state.movementMode == 3)) {
+            state.movementTicks = Math.min(state.movementTicks, 3);
+        }
     }
 
     private static void updateMovement(ServerPlayerEntity bot, LivingEntity target, State state, double distance) {
@@ -3574,11 +3670,12 @@ public final class BotAiController {
         String blockId = Registries.BLOCK.getId(blocking.getBlock()).getPath();
         // A cobweb occupying the trapped opponent's own hitbox must not make that
         // opponent permanently unattackable. Keep lever/button hitboxes as blockers.
-        if (blocking.isOf(Blocks.COBWEB) && isPressurePlateWebbed(target)) {
-            BlockPos feet = target.getBlockPos();
-            if (blockHit.getBlockPos().equals(feet)
-                || blockHit.getBlockPos().equals(feet.up())
-                || blockHit.getBlockPos().equals(BlockPos.ofFloored(target.getEyePos()))) return false;
+        if (blocking.isOf(Blocks.COBWEB)) {
+            // Webs inside the opponent's body must not become an artificial line-of-sight wall.
+            var targetBox = target.getBoundingBox().expand(0.12);
+            BlockPos hitPos = blockHit.getBlockPos();
+            if (targetBox.intersects(hitPos.getX(), hitPos.getY(), hitPos.getZ(),
+                hitPos.getX() + 1.0, hitPos.getY() + 1.0, hitPos.getZ() + 1.0)) return false;
         }
         return blocking.isOf(Blocks.COBWEB) || blockId.endsWith("lever")
             || blockId.endsWith("_button");
