@@ -10,6 +10,7 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.world.RaycastContext;
+import net.minecraft.world.Heightmap;
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
@@ -129,7 +130,7 @@ public final class JumpController {
         Vec3d side = new Vec3d(-flat.z, 0, flat.x);
         double angle = (Math.PI * 2.0 * index / Math.max(1, count));
         return switch (style) {
-            case "rush" -> target.getPos().add(flat.multiply(12.0 + index * 1.5)).add(side.multiply((index % 3 - 1) * 2.0));
+            case "rush" -> new Vec3d(target.getX(), target.getY(), target.getZ()).add(flat.multiply(12.0 + index * 1.5)).add(side.multiply((index % 3 - 1) * 2.0));
             case "surround" -> target.getPos().add(Math.cos(angle) * 9.0, 0, Math.sin(angle) * 9.0);
             case "pincer" -> target.getPos().subtract(flat.multiply(13.0)).add(side.multiply(index % 2 == 0 ? 7.0 : -7.0));
             case "spread", "fakeout", "decoy", "waves", "mixed", "invis" ->
@@ -150,7 +151,7 @@ public final class JumpController {
                     if (!world.getBlockState(feet).isAir() || !world.getBlockState(feet.up()).isAir()) continue;
                     if (!world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
                     if (floor.getCollisionShape(world, feet.down()).isEmpty()) continue;
-                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() >= world.getTopY() - 2) continue;
+                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() >= world.getTopY(Heightmap.Type.WORLD_SURFACE, feet.getX(), feet.getZ()) - 2) continue;
                     if (requireCover) {
                         Vec3d from = observer.getEyePos();
                         Vec3d to = Vec3d.ofCenter(feet).add(0.0, 0.8, 0.0);
