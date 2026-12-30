@@ -907,6 +907,9 @@ public final class BotAiController {
                         }
                     }
                     if (state.axeBreakReady) {
+                        state.backstabPositioned = false;
+                        state.positioningForBackstab = false;
+                        state.repositionSequence = false;
                         state.axeBreakReady = false;
                         state.axeBreakReadyTicks = 0;
                         state.axeBreakDelay = -1;
@@ -1085,20 +1088,22 @@ public final class BotAiController {
         String difficulty = BotManager.difficulty(bot.getName().getString());
         boolean enemyHasShield = enemyShielding && state.targetShieldDisabledTicks <= 0;
         boolean axeAvailable = hasItem(bot, "_axe");
-        // The locked opponent and distance are the only combat conditions for choosing a break.
-        // The bot's own shield, active item, axe inventory, and configured toggle remain hard safety gates.
-        // Do not walk straight into a held shield and feed it an axe-break trade.
-        // Read the shield for up to one second, then commit to a backstab route.
-        boolean canBreak = false;
-        if (enemyShielding && distance <= 4.0 && state.enemyShieldHoldTicks >= 20
-            && !state.positioningForBackstab && !state.backstabPositioned) {
-            state.positioningForBackstab = true;
-            state.positioningForSideHit = false;
-            state.positioningTicks = 0;
-            state.repositionSequence = true;
-            state.positioningSideSign = RANDOM.nextBoolean() ? -1 : 1;
-            state.movementMode = RANDOM.nextBoolean() ? 2 : 3;
-            state.movementTicks = 12;
+        // Backstab is occasional; most shield holds get a direct axe break.
+        // If the flank route stalls, the timeout falls back to the same break.
+        boolean canBreak = enemyShielding && axeAvailable && distance <= 3.2
+            && state.backstabPositioned;
+        if (enemyShielding && axeAvailable && distance <= 4.0 && state.enemyShieldHoldTicks >= 20
+            && !state.positioningForBackstab && !state.backstabPositioned && !state.axeBreakReady) {
+            if (RANDOM.nextFloat() < 0.18f) {
+                state.positioningForBackstab = true;
+                state.positioningForSideHit = false;
+                state.positioningTicks = 0;
+                state.repositionSequence = true;
+                state.movementMode = 0;
+                state.movementTicks = 0;
+            } else {
+                state.backstabPositioned = true;
+            }
         }
 
         if (!enemyShielding) {
@@ -1668,10 +1673,16 @@ public final class BotAiController {
                 }
             }
             if (state.positioningTicks > 32) {
+                boolean failedBackstab = state.positioningForBackstab;
                 state.positioningForBackstab = false;
                 state.positioningForSideHit = false;
                 state.positioningTicks = 0;
                 state.repositionSequence = false;
+                if (failedBackstab) {
+                    state.backstabPositioned = true;
+                    state.movementMode = 0;
+                    state.movementTicks = 0;
+                }
             }
         }
 
@@ -1790,7 +1801,7 @@ public final class BotAiController {
             bot.setVelocity(velocity.x * shieldMoveMultiplier, velocity.y, velocity.z * shieldMoveMultiplier);
             bot.setSprinting(false);
         }
-        if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()){bot.jump();state.obstacleJumpCooldown=12;}
+        if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()&&!state.positioningForBackstab){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = BotManager.difficulty(bot.getName().getString());
         boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
             || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath())
@@ -2054,7 +2065,11 @@ public final class BotAiController {
             }
         }
 
-        if (state.jukeStep > 0 && (state.movementMode == 7 || state.movementMode == 8)) {
+        if (state.positioningForBackstab) {
+            // Straight forward toward the back of the shield user; no lateral or vertical steering.
+            horizontal = toward.multiply(0.24);
+            bot.setSprinting(true);
+        } else if (state.jukeStep > 0 && (state.movementMode == 7 || state.movementMode == 8)) {
             int sign = state.movementMode == 7 ? -1 : 1;
             // At longer range, sell the bait with lateral movement and no forward
             // pressure. Once the opponent closes, allow a small diagonal re-entry.
@@ -2823,28 +2838,36 @@ public final class BotAiController {
         }
         if (state.waterEscapePhase == 0) return false;
         if (state.waterEscapePhase == 1) {
+            if (!bot.isTouchingWater()) {
+                state.waterEscapePhase = 2;
+                state.waterEscapeTicks = 4;
+                return true;
+            }
             bot.setSwimming(true);
             bot.setPitch(-45.0f);
             bot.setHeadYaw(bot.getYaw());
             Vec3d forward = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())), 0.0,
                 Math.cos(Math.toRadians(bot.getYaw()))).normalize().multiply(0.18);
-            bot.setVelocity(forward.x, 0.28, forward.z);
+            // Small swim impulse only; never reset airborne vertical velocity to +0.28.
+            double vertical = Math.min(0.10, bot.getVelocity().y + 0.025);
+            bot.setVelocity(forward.x, vertical, forward.z);
             if (bot.getAir() >= 290 || --state.waterEscapeTicks <= 0) {
                 state.waterEscapePhase = 2;
-                state.waterEscapeTicks = 10;
+                state.waterEscapeTicks = 4;
             }
             return true;
         }
         if (state.waterEscapePhase == 2) {
-            if (state.waterEscapeTicks-- > 0) {
+            if (state.waterEscapeTicks-- > 0 && bot.isTouchingWater()) {
                 bot.setSwimming(true);
                 bot.setPitch(45.0f);
                 Vec3d forward = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())), 0.0,
                     Math.cos(Math.toRadians(bot.getYaw()))).normalize().multiply(0.15);
-                bot.setVelocity(forward.x, -0.18, forward.z);
+                bot.setVelocity(forward.x, Math.max(-0.10, bot.getVelocity().y - 0.025), forward.z);
                 return true;
             }
             state.waterEscapePhase = 0;
+            bot.setSwimming(false);
             bot.setPitch(0.0f);
         }
         return false;
