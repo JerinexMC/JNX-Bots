@@ -119,6 +119,7 @@ public final class MoleModeController {
             if (isProtectedMoleBlock(world(bot).getBlockState(mine))) {
                 state.pendingMoleWebPos = mine.toImmutable();
                 state.miningPos = mine.toImmutable();
+                selectBestMiningTool(bot, world(bot).getBlockState(mine));
                 aimAt(bot, mine);
                 runPlayerCommand(bot, "attack continuous");
                 return true;
