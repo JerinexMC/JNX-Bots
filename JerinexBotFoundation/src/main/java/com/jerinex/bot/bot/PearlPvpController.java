@@ -40,6 +40,7 @@ public final class PearlPvpController {
         boolean waitingForTeleport;
         Vec3d escapeOrigin = Vec3d.ZERO;
         long teleportWaitUntil;
+        long mealWaitUntil;
         boolean jumpPending;
         long jumpTick;
     }
@@ -146,7 +147,8 @@ public final class PearlPvpController {
             brain.waitingForTeleport = false;
         }
         if (brain.waitingForMeal) {
-            if (bot.isUsingItem()) return true;
+            if (bot.isUsingItem() && tick < brain.mealWaitUntil) return true;
+            if (bot.isUsingItem()) bot.clearActiveItem();
             brain.waitingForMeal = false;
             if (brain.mealSlot >= 9) bot.getInventory().swapSlotWithHotbar(brain.mealSlot);
             brain.mealSlot = -1;
@@ -163,6 +165,7 @@ public final class PearlPvpController {
                     bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
                 if (result.isAccepted()) {
                     brain.waitingForMeal = true;
+                    brain.mealWaitUntil = tick + 50L;
                     return true;
                 }
                 if (brain.mealSlot >= 9) bot.getInventory().swapSlotWithHotbar(brain.mealSlot);
