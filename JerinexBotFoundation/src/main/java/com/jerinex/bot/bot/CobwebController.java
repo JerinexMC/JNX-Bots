@@ -1057,6 +1057,13 @@ public final class CobwebController {
     public static boolean tickPressurePlateWebbing(ServerPlayerEntity bot, LivingEntity target, long tick) {
         if (bot == null || target == null || !bot.isAlive() || !target.isAlive() || bot.isTeammate(target)) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+
+        // Defensive self-web mining temporarily swaps a sword into the selected hotbar
+        // slot. Do not run the offensive pressure-plate inventory swap at the same time:
+        // the two temporary swaps can overlap and leave the sword in the wrong slot.
+        // Finish clearing the bot's own head web first, then resume trapping the target.
+        if (brain.miningPos != null || findCobwebTouchingHead(bot) != null) return false;
+
         return handlePressurePlateWebbing(bot, target, tick, brain);
     }
 
