@@ -29,8 +29,8 @@ public final class NnStyleController {
         BlockPos waterPos;
         long webAtTick;
         long nextAttemptTick;
-        long successWindowEnd;
-        float lastTargetHealth;
+        long resultDeadline;
+        boolean awaitingResult;
         float healthAtTestStart;
         int sideVariant;
         int successfulTests;
@@ -52,18 +52,25 @@ public final class NnStyleController {
         if (!target.getUuid().equals(brain.target)) {
             cancel(bot, brain);
             brain.target = target.getUuid();
-            brain.lastTargetHealth = target.getHealth();
+            brain.healthAtTestStart = target.getHealth();
+            brain.awaitingResult = false;
             brain.nextAttemptTick = tick + 5;
         }
 
-        // Measure whether the last tested setup led to damage. Successful setups
-        // are retried sooner; failed ones rotate to a different side and wait longer.
-        if (target.getHealth() < brain.lastTargetHealth - 0.01f) {
-            brain.successfulTests++;
-            brain.sideVariant = (brain.sideVariant + 1) % 4;
-            brain.nextAttemptTick = Math.min(brain.nextAttemptTick, tick + 12);
+        // Give each experiment time to affect the opponent. If it causes damage,
+        // repeat the same setup; if it does not, change the placement side.
+        if (brain.awaitingResult) {
+            if (target.getHealth() < brain.healthAtTestStart - 0.01f) {
+                brain.successfulTests++;
+                brain.awaitingResult = false;
+                brain.nextAttemptTick = tick + 20;
+            } else if (tick >= brain.resultDeadline) {
+                brain.failedTests++;
+                brain.sideVariant = (brain.sideVariant + 1) % 4;
+                brain.awaitingResult = false;
+                brain.nextAttemptTick = tick + 50;
+            }
         }
-        brain.lastTargetHealth = target.getHealth();
 
         if (brain.waterPos != null) {
             if (tick < brain.webAtTick) {
@@ -89,7 +96,10 @@ public final class NnStyleController {
             returnWaterBucket(bot);
             brain.waterPos = null;
             brain.webAtTick = -1;
-            brain.nextAttemptTick = tick + (brain.successfulTests > 0 ? 22 : 55);
+            brain.healthAtTestStart = target.getHealth();
+            brain.awaitingResult = true;
+            brain.resultDeadline = tick + 40;
+            brain.nextAttemptTick = brain.resultDeadline;
             return true;
         }
 
