@@ -1053,23 +1053,33 @@ public final class CobwebController {
         return count;
     }
 
+    /** Runs before normal combat gating so a webbed target can be plated even when line of sight is blocked. */
+    public static boolean tickPressurePlateWebbing(ServerPlayerEntity bot, LivingEntity target, long tick) {
+        if (bot == null || target == null || !bot.isAlive() || !target.isAlive() || bot.isTeammate(target)) return false;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
+        return handlePressurePlateWebbing(bot, target, tick, brain);
+    }
+
     private static boolean handlePressurePlateWebbing(ServerPlayerEntity bot, LivingEntity target, long tick, Brain brain) {
         if (!(target instanceof PlayerEntity)) return false;
         PlayerInventory inventory = bot.getInventory();
         World world = target.getEntityWorld();
         BlockPos feet = target.getBlockPos();
         double distanceSquared = bot.squaredDistanceTo(target);
-        boolean headWebbed = world.getBlockState(feet.up()).isOf(Blocks.COBWEB);
+        boolean headWebbed = world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(target.getEyePos())).isOf(Blocks.COBWEB);
         boolean feetWebbed = world.getBlockState(feet).isOf(Blocks.COBWEB);
-        if (!headWebbed || !feetWebbed || distanceSquared > 3.5 * 3.5 || !bot.canSee(target)) {
+        if (!headWebbed || distanceSquared > 9.0) {
             brain.pressurePlateReactionTicks = -1;
             return false;
         }
-        if (brain.pressurePlateReactionTicks < 0) {
-            brain.pressurePlateReactionTicks = 4 + RANDOM.nextInt(12);
+        // Do not repeatedly replace an already placed plate.
+        if (Registries.BLOCK.getId(world.getBlockState(feet).getBlock()).getPath().endsWith("pressure_plate")) {
+            brain.pressurePlateReactionTicks = -1;
             return false;
         }
-        if (--brain.pressurePlateReactionTicks > 0) return false;
+        // Aim at the exact feet-web block when present; head-only traps plate the feet cell.
+        aimAt(bot, feet);
 
         // No water placement against an opponent already trapped in head-and-feet webs.
         int slot = -1;
