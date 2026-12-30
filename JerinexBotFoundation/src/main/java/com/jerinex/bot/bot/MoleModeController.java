@@ -70,11 +70,10 @@ public final class MoleModeController {
         if (state.active) {
             bot.setSneaking(true);
             placeBlockAboveIfAir(bot);
-            // Keep the bot's head space closed with wool so it cannot stay
-            // permanently in a crawl pose. Do not interfere with an active mine chase.
-            if (!AdvancedChaseController.isMiningChaseActive(bot, target)) {
-                placeWoolAtTwoAbove(bot);
-            }
+            // Clear the crawl-height space with a wool/mole block before resuming combat.
+            // This helper deliberately does not return from tick: normal PvP aiming and
+            // attacking continue in the same AI tick after the placement.
+            placeMoleBlockAtTwoAbove(bot);
         }
         // A water pulse only completes its queued action if the water is still there.
         // If another block (for example a lever/button) replaced it, cancel the follow-up.
@@ -459,20 +458,38 @@ public final class MoleModeController {
         if (block != null) world(bot).setBlockState(above, block, 3);
     }
 
-    private static void placeWoolAtTwoAbove(ServerPlayerEntity bot) {
-        BlockPos woolPos = bot.getBlockPos().up(2);
-        if (!world(bot).getBlockState(woolPos).isAir()) return;
-        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
-            var stack = bot.getInventory().getStack(slot);
-            if (stack.isEmpty() || !(stack.getItem() instanceof net.minecraft.item.BlockItem blockItem)) continue;
-            String id = Registries.BLOCK.getId(blockItem.getBlock()).getPath();
-            if (!id.endsWith("_wool")) continue;
-            BlockState wool = blockItem.getBlock().getDefaultState();
-            if (!wool.getCollisionShape(world(bot), woolPos).isEmpty()) {
-                world(bot).setBlockState(woolPos, wool, 3);
-                return;
+    private static void placeMoleBlockAtTwoAbove(ServerPlayerEntity bot) {
+        BlockPos placePos = bot.getBlockPos().up(2);
+        World world = world(bot);
+        if (!world.getBlockState(placePos).isAir()) return;
+
+        // Prefer wool, then another protected Mole block. Only use a hotbar slot
+        // because the requested sequence is to look up, select the block, place it,
+        // and immediately hand control back to the normal fight AI.
+        int selectedSlot = -1;
+        BlockState selectedState = null;
+        for (int pass = 0; pass < 2 && selectedSlot < 0; pass++) {
+            for (int slot = 0; slot < 9; slot++) {
+                var stack = bot.getInventory().getStack(slot);
+                if (stack.isEmpty() || !(stack.getItem() instanceof net.minecraft.item.BlockItem blockItem)) continue;
+                BlockState candidate = blockItem.getBlock().getDefaultState();
+                String id = Registries.BLOCK.getId(blockItem.getBlock()).getPath();
+                boolean wool = id.endsWith("_wool");
+                boolean moleBlock = isProtectedMoleBlock(candidate);
+                if ((pass == 0 && !wool) || (pass == 1 && (wool || !moleBlock))) continue;
+                if (candidate.getCollisionShape(world, placePos).isEmpty()
+                    || !candidate.getFluidState().isEmpty()) continue;
+                selectedSlot = slot;
+                selectedState = candidate;
+                break;
             }
         }
+        if (selectedSlot < 0 || selectedState == null) return;
+
+        runPlayerCommand(bot, "look up");
+        bot.getInventory().setSelectedSlot(selectedSlot);
+        runPlayerCommand(bot, "hotbar " + (selectedSlot + 1));
+        world.setBlockState(placePos, selectedState, 3);
     }
 
     private static BlockState findSolidInventoryBlock(ServerPlayerEntity bot, BlockPos pos) {
