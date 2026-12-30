@@ -384,7 +384,17 @@ public final class MaceController {
         // Eating is only a punish window when the opponent is already at six hearts or less.
         boolean lowHealthEat = target.getHealth() <= 12.0f && holdsGoldenApple(target);
         return target.getHealth() <= 8.0f || lowHealthEat || isCobwebbed(target)
-            || hasShieldDisabled(target);
+            || isStandingOnPressurePlate(target) || hasShieldDisabled(target);
+    }
+
+    private static boolean isStandingOnPressurePlate(LivingEntity target) {
+        if (target == null || !target.isAlive()) return false;
+        var world = target.getEntityWorld();
+        var feet = target.getBlockPos();
+        return net.minecraft.registry.Registries.BLOCK.getId(world.getBlockState(feet).getBlock())
+                .getPath().endsWith("pressure_plate")
+            || net.minecraft.registry.Registries.BLOCK.getId(world.getBlockState(feet.down()).getBlock())
+                .getPath().endsWith("pressure_plate");
     }
 
     private static boolean hasShieldDisabled(LivingEntity target) {

@@ -47,6 +47,27 @@ public final class PearlPvpController {
 
     private PearlPvpController() {}
 
+    /** Cancel pearl/healing ownership when a trapped opponent becomes a guaranteed combat target. */
+    public static void cancelForTrappedTarget(ServerPlayerEntity bot) {
+        if (bot == null) return;
+        Brain brain = BRAINS.get(bot.getUuid());
+        if (brain == null) return;
+        if (bot.isUsingItem() && !bot.getActiveItem().isEmpty() && isFoodId(
+            Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath())) bot.clearActiveItem();
+        if (brain.mealSlot >= 9 && brain.mealSlot < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(brain.mealSlot);
+        }
+        if (brain.previousSlot >= 0) bot.getInventory().setSelectedSlot(brain.previousSlot);
+        brain.healing = false;
+        brain.waitingForMeal = false;
+        brain.waitingForTeleport = false;
+        brain.mealsRemaining = 0;
+        brain.mealSlot = -1;
+        brain.previousSlot = -1;
+        brain.jumpPending = false;
+        brain.observedPearl = null;
+    }
+
     /** Emergency escape is available to every difficulty; advanced chase reactions are not. */
     public static boolean tick(ServerPlayerEntity bot, LivingEntity target, long tick) {
         if (bot == null || !bot.isAlive()) return false;
