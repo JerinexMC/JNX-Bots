@@ -64,9 +64,7 @@ public final class AdvancedChaseController {
         MiningState activeMining = MINING.get(bot.getUuid());
         ChargeState charge = CHARGES.get(bot.getUuid());
         // A committed mining chase owns movement; do not interrupt it with a jump/charge.
-        boolean targetNeedsMining = countSolidNeighbors(target.getEntityWorld(), target.getBlockPos()) >= 12
-            && countSolidNeighbors(bot.getEntityWorld(), bot.getBlockPos()) < 12
-            && !bot.canSee(target) && bot.squaredDistanceTo(target) <= 400.0;
+        boolean targetNeedsMining = isMiningChaseActive(bot, target);
         if (activeMining == null && !targetNeedsMining
             && charge != null && target.getUuid().equals(charge.target)) {
             if (tick > charge.expiresAt) {
@@ -104,10 +102,14 @@ public final class AdvancedChaseController {
         }
 
         MiningState state = MINING.get(bot.getUuid());
-        boolean targetEnclosed = countSolidNeighbors(target.getEntityWorld(), target.getBlockPos()) >= 12;
-        boolean botEnclosed = countSolidNeighbors(bot.getEntityWorld(), bot.getBlockPos()) >= 12;
-        boolean needsMining = targetEnclosed && !botEnclosed && !bot.canSee(target)
-            && bot.squaredDistanceTo(target) <= 400.0;
+        boolean targetEnclosed = countSolidNeighbors(target.getEntityWorld(), target.getBlockPos()) >= 6;
+        boolean botEnclosed = countSolidNeighbors(bot.getEntityWorld(), bot.getBlockPos()) >= 6;
+        // Keep a started route alive while line-of-sight is still blocked. Mining one
+        // block can drop the enclosure count below the initial threshold; that must
+        // not cancel the chase before the bot reaches the opponent.
+        boolean needsMining = !botEnclosed && !bot.canSee(target)
+            && bot.squaredDistanceTo(target) <= 256.0
+            && (targetEnclosed || state != null);
         if (!needsMining) {
             stopMining(bot, state);
             MINING.remove(bot.getUuid());
@@ -158,6 +160,21 @@ public final class AdvancedChaseController {
             runPlayerCommand(bot, "attack continuous");
         }
         return true;
+    }
+
+    /** True while either this bot is mining toward its target or its target is mining toward it. */
+    public static boolean isMiningChaseActive(ServerPlayerEntity bot, LivingEntity target) {
+        if (bot == null || target == null || !bot.isAlive() || !target.isAlive()) return false;
+        if (MINING.containsKey(bot.getUuid())) return true;
+        if (bot.getEntityWorld() != target.getEntityWorld()
+            || bot.squaredDistanceTo(target) > 256.0 || bot.canSee(target)) return false;
+        int botCover = countSolidNeighbors(bot.getEntityWorld(), bot.getBlockPos());
+        int targetCover = countSolidNeighbors(target.getEntityWorld(), target.getBlockPos());
+        return botCover >= 6 && targetCover < 6;
+    }
+
+    public static boolean isMiningActive(ServerPlayerEntity bot) {
+        return bot != null && MINING.containsKey(bot.getUuid());
     }
 
     public static void reset(ServerPlayerEntity bot) {
