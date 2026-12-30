@@ -76,6 +76,19 @@ public final class BotSpawnCommands {
 
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
         dispatcher.register(literal("nexbot")
+            .then(literal("fight")
+                .then(literal("-continue").executes(ctx -> {
+                    int resumed = 0;
+                    for (ServerPlayerEntity bot : BotManager.all()) {
+                        if (bot == null || !bot.isAlive()) continue;
+                        com.jerinex.bot.bot.BotAiController.clearTarget(bot.getName().getString());
+                        resumed++;
+                    }
+                    int count = resumed;
+                    ctx.getSource().sendFeedback(() -> Text.literal("Fight continued: reset target locks for " + count + " bots so they can reacquire opponents."), false);
+                    return count;
+                })));
+        dispatcher.register(literal("nexbot")
             .then(literal("1v1")
                 .then(argument("kit", StringArgumentType.word())
                     .suggests((ctx, builder) -> { suggestKits(builder); return builder.buildFuture(); })
