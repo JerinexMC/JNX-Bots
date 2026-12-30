@@ -20,6 +20,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.minecraft.entity.projectile.WindChargeEntity;
 import com.jerinex.bot.bot.IncomingWindchargeController;
 import com.jerinex.bot.bot.AdvancedChaseController;
+import com.jerinex.bot.bot.JumpController;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
@@ -102,6 +103,7 @@ public final class JerinexBot implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             BotManager.tick(server);
+            JumpController.tick(server);
             BotAiController.tick(server);
         });
 
