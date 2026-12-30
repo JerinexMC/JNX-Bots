@@ -545,6 +545,7 @@ public final class BotAiController {
                 || distance >= 10.0
                 || (target.getHealth() <= 10.0f && bot.getHealth() > target.getHealth());
             if (BotConfig.forBot(bot.getName().getString()).bunnyhopEnabled && hardBunnyhopAllowed
+                && !AdvancedChaseController.isMiningChaseActive(bot, target)
                 && bot.isOnGround() && !isCobwebbed(bot) && !bot.isUsingItem() && !hasExternalPriorityAction(bot)
                 && (distance >= 4.5 || (distance <= 3.5 && (target.getHealth() <= 8.0f || (targetEatingFood && distance <= 4.0))))) {
                 MoleModeController.tryJump(bot);
@@ -941,7 +942,9 @@ public final class BotAiController {
             }
 
             if (state.openingDelay > 0) state.openingDelay--;
-            if (serverTick % 3 == 0) BlockChaseController.tick(bot, target);
+            if (serverTick % 3 == 0 && !AdvancedChaseController.isMiningChaseActive(bot, target)) {
+                BlockChaseController.tick(bot, target);
+            }
         }
     }
 
