@@ -125,27 +125,16 @@ public final class MaceController {
                     && !bot.isOnGround() && bot.getVelocity().y < 0.0
                     && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
-                    // Occasionally fake an eat during the fall, then cancel it and
-                    // use that brief item-use window to surprise-swap into a mace hit.
-                    int baitFoodSlot = findBaitFoodSlot(bot);
-                    if (baitFoodSlot >= 0 && java.util.concurrent.ThreadLocalRandom.current().nextFloat() < 0.20f) {
-                        equip(bot, bot.getInventory().getStack(baitFoodSlot).getItem(), server);
-                        bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
-                            bot.getMainHandStack(), Hand.MAIN_HAND);
-                        combo.phase = 8;
-                        combo.actionAt = tick + 1;
-                    } else {
-                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
-                            Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
-                        // Never attack with whatever utility/block happened to be selected
-                        // when the kit has no axe or the hotbar swap did not take.
-                        if (!Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath().endsWith("_axe")) {
-                            equipBestSword(bot, server);
-                        }
-                        heroAttack(bot, target, server);
-                        combo.phase = 2;
-                        combo.actionAt = tick + 1;
+                    // Never fake an eating action during the fall. Keep the axe hit
+                    // deterministic, then equip the mace on the following tick.
+                    equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
+                        Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
+                    if (!Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath().endsWith("_axe")) {
+                        equipBestSword(bot, server);
                     }
+                    heroAttack(bot, target, server);
+                    combo.phase = 2;
+                    combo.actionAt = tick + 1;
                 } else if (bot.isOnGround() && tick > combo.startedAt + 2) {
                     finish(bot, server);
                 }
