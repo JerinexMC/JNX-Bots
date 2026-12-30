@@ -102,6 +102,7 @@ public final class JerinexBot implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             BotManager.tick(server);
+            JumpController.tick(server);
             BotAiController.tick(server);
         });
 
