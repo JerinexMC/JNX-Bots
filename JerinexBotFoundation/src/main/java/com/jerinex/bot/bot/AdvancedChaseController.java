@@ -102,14 +102,10 @@ public final class AdvancedChaseController {
         }
 
         MiningState state = MINING.get(bot.getUuid());
-        boolean targetEnclosed = countSolidNeighbors(target.getEntityWorld(), target.getBlockPos()) >= 6;
-        boolean botEnclosed = countSolidNeighbors(bot.getEntityWorld(), bot.getBlockPos()) >= 6;
-        // Keep a started route alive while line-of-sight is still blocked. Mining one
-        // block can drop the enclosure count below the initial threshold; that must
-        // not cancel the chase before the bot reaches the opponent.
-        boolean needsMining = !botEnclosed && !bot.canSee(target)
-            && bot.squaredDistanceTo(target) <= 256.0
-            && (targetEnclosed || state != null);
+        // Any solid obstruction can require a mine route: a single wall, a cave
+        // ceiling, or a fully boxed opponent. Do not require six surrounding blocks,
+        // and do not refuse to mine merely because the bot itself is enclosed.
+        boolean needsMining = !bot.canSee(target) && bot.squaredDistanceTo(target) <= 256.0;
         if (!needsMining) {
             stopMining(bot, state);
             MINING.remove(bot.getUuid());
@@ -125,34 +121,26 @@ public final class AdvancedChaseController {
 
         BlockPos botPos = bot.getBlockPos();
         BlockPos targetPos = target.getBlockPos();
-        BlockPos next;
-        // Align vertically first when the opponent is below; only then mine horizontally.
+        BlockPos next = null;
+        // If the opponent is below, first try the block directly under the bot.
+        // If that cell is open, use the first real obstruction on the 3D route.
         if (targetPos.getY() < botPos.getY()) {
-            next = botPos.down();
-        } else {
-            Vec3d horizontal = new Vec3d(target.getX() - bot.getX(), 0.0,
-                target.getZ() - bot.getZ());
-            if (horizontal.lengthSquared() < 0.01) {
-                next = botPos.up();
-            } else {
-                horizontal = horizontal.normalize();
-                next = botPos.add(Math.abs(horizontal.x) >= Math.abs(horizontal.z)
-                    ? (horizontal.x > 0 ? 1 : -1) : 0, 0,
-                    Math.abs(horizontal.z) > Math.abs(horizontal.x)
-                    ? (horizontal.z > 0 ? 1 : -1) : 0);
-            }
+            BlockPos below = botPos.down();
+            BlockState belowState = bot.getEntityWorld().getBlockState(below);
+            if (!belowState.isAir() && !belowState.getCollisionShape(bot.getEntityWorld(), below).isEmpty()
+                && isDiggable(bot.getEntityWorld(), below)) next = below;
+        }
+        if (next == null) next = findFirstObstruction(bot, target);
+        if (next == null) {
+            stopMining(bot, state);
+            return false;
         }
 
         BlockState block = bot.getEntityWorld().getBlockState(next);
-        if (block.isAir() || block.getCollisionShape(bot.getEntityWorld(), next).isEmpty()) {
+        if (!selectBestTool(bot, block)) {
             stopMining(bot, state);
             return false;
         }
-        if (!isDiggable(bot.getEntityWorld(), next)) {
-            stopMining(bot, state);
-            return false;
-        }
-        selectBestTool(bot, block);
         aimAt(bot, next);
         if (state.miningPos == null || !state.miningPos.equals(next)) {
             runPlayerCommand(bot, "stop");
@@ -204,25 +192,52 @@ public final class AdvancedChaseController {
             && !state.isOf(Blocks.END_PORTAL_FRAME);
     }
 
-    private static void selectBestTool(ServerPlayerEntity bot, BlockState block) {
+    private static BlockPos findFirstObstruction(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d from = bot.getEyePos();
+        Vec3d to = target.getEyePos();
+        Vec3d delta = to.subtract(from);
+        double length = delta.length();
+        if (length < 0.75) return null;
+        Vec3d direction = delta.normalize();
+        BlockPos botPos = bot.getBlockPos();
+        World world = bot.getEntityWorld();
+        // Sample the full 3D route so the bot mines the actual wall/ceiling/floor
+        // between the two entities instead of repeatedly attacking an empty cell.
+        for (double distance = 0.65; distance < length - 0.35; distance += 0.20) {
+            BlockPos candidate = BlockPos.ofFloored(from.add(direction.multiply(distance)));
+            if (candidate.equals(botPos)) continue;
+            BlockState state = world.getBlockState(candidate);
+            if (state.getCollisionShape(world, candidate).isEmpty()) continue;
+            return isDiggable(world, candidate) ? candidate : null;
+        }
+        return null;
+    }
+
+    private static boolean selectBestTool(ServerPlayerEntity bot, BlockState block) {
         int bestSlot = -1;
         float bestSpeed = -1.0f;
         for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
-            if (stack.isEmpty() || stack.get(net.minecraft.component.DataComponentTypes.FOOD) != null) continue;
+            if (stack.isEmpty()) continue;
+            String item = Registries.ITEM.getId(stack.getItem()).getPath();
+            // Never select wind charges, food, blocks, or other random inventory items.
+            boolean miningTool = item.endsWith("_pickaxe") || item.endsWith("_axe")
+                || item.endsWith("_shovel") || item.endsWith("_hoe") || item.equals("shears");
+            if (!miningTool) continue;
             float speed = stack.getMiningSpeedMultiplier(block);
             if (speed > bestSpeed) {
                 bestSpeed = speed;
                 bestSlot = slot;
             }
         }
-        if (bestSlot < 0) return;
+        if (bestSlot < 0) return false;
         if (bestSlot >= 9) {
             int selected = bot.getInventory().getSelectedSlot();
             bot.getInventory().swapSlotWithHotbar(bestSlot);
             bestSlot = selected;
         }
         bot.getInventory().setSelectedSlot(bestSlot);
+        return true;
     }
 
     private static int findItem(ServerPlayerEntity bot, net.minecraft.item.Item item) {
