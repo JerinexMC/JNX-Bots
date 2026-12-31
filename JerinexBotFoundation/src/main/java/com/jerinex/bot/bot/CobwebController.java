@@ -94,6 +94,7 @@ public final class CobwebController {
         int webBubbleFoodUsesRemaining;
         boolean webBubbleFoodActive;
         boolean webBubbleFailedFoodFallback;
+        long webBubbleFailureCooldownUntil = -1L;
         int webBubblePreviousSlot = -1;
         int webBubbleSourceSlot = -1;
         boolean webBubbleWasSwapped;
@@ -950,7 +951,7 @@ public final class CobwebController {
         if ((!moleMode && !maceThreat && !lowHealthKnockbackBubble && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
                 || countNearbyPlayers(bot, 5.0) < 2))
             || brain.webBubbleWaterPending || brain.waterPos != null || bot.isUsingItem()
-            || tick - brain.lastWebBubbleTick < 40
+            || tick - brain.lastWebBubbleTick < 40 || tick < brain.webBubbleFailureCooldownUntil
             || (maceThreat && bot.getHealth() > 12.0f)
             || findPhysicalCobweb(bot) != null || findItem(bot, Items.COBWEB, 2) < 0
             || findFoodSlot(bot) < 0 || (!maceThreat && findItem(bot, Items.WATER_BUCKET, 1) < 0)) return false;
@@ -970,6 +971,7 @@ public final class CobwebController {
         }
         if (!isSafePlacement(world, feet)) {
             brain.webBubbleFailedFoodFallback = true;
+            brain.webBubbleFailureCooldownUntil = tick + 200L;
             return tickFailedBubbleFoodFallback(bot, brain);
         }
         if (!world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3)) {
