@@ -318,6 +318,26 @@ public final class BotAiController {
         }
     }
 
+    /** Most recent living attacker recorded from actual damage to this bot. */
+    public static LivingEntity getRecentAttacker(ServerPlayerEntity bot, Class<? extends LivingEntity> type, long maxAge) {
+        if (bot == null) return null;
+        Map<UUID, Long> attackers = RECENT_ATTACKERS.get(key(bot.getName().getString()));
+        if (attackers == null) return null;
+        UUID selected = null;
+        long newest = Long.MIN_VALUE;
+        for (Map.Entry<UUID, Long> entry : attackers.entrySet()) {
+            long age = serverTick - entry.getValue();
+            if (age < 0 || age > maxAge || entry.getValue() <= newest) continue;
+            Entity entity = bot.getEntityWorld().getEntity(entry.getKey());
+            if (entity instanceof LivingEntity living && living.isAlive() && type.isInstance(living)) {
+                selected = entry.getKey();
+                newest = entry.getValue();
+            }
+        }
+        Entity entity = selected == null ? null : bot.getEntityWorld().getEntity(selected);
+        return entity instanceof LivingEntity living ? living : null;
+    }
+
     public static void clearTarget(String botName) {
         String id = key(botName);
         stop(BotManager.get(botName));
@@ -387,6 +407,9 @@ public final class BotAiController {
         for (ServerPlayerEntity bot : BotManager.all()) {
             if (bot == null || !bot.isAlive()) continue;
 
+            // End encounters own the entire combat tick: crystal phase, dragon phase,
+            // then post-dragon egg/PvP. Do not let ordinary target selection override it.
+            if (EndFightController.tick(bot, server, serverTick)) continue;
             // Keep reusable combat supplies in the hotbar as stacks run low or empty.
             if (serverTick % 5 == 0) InventoryRefillController.tick(bot);
             String id = key(bot.getName().getString());
