@@ -5,7 +5,7 @@ import net.minecraft.block.Blocks;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.boss.dragon.EnderDragonEntity;
-import net.minecraft.entity.boss.dragon.phase.DragonPhaseTypes;
+import net.minecraft.entity.boss.dragon.phase.PhaseType;
 import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.entity.mob.EndermanEntity;
 import net.minecraft.entity.player.PlayerInventory;
@@ -198,22 +198,23 @@ public final class EndFightController {
     }
 
     private static void towerUp(ServerPlayerEntity bot, ServerWorld world, State state, long tick) {
-        if (!bot.isOnGround()) {
-            bot.setVelocity(bot.getVelocity().x * 0.35, bot.getVelocity().y, bot.getVelocity().z * 0.35);
+        if (state.towerCooldown > 0) {
+            state.towerCooldown--;
             return;
         }
-        if (state.towerCooldown > 0) return;
+        if (bot.isOnGround()) {
+            // Start each tower step with a genuine jump; place the next block only
+            // once the bot has risen into the next block-space.
+            bot.jump();
+            bot.setVelocity(0.0, Math.max(bot.getVelocity().y, 0.42), 0.0);
+            state.towerCooldown = 1;
+            return;
+        }
+        if (bot.getVelocity().y <= 0.0) return;
         BlockPos feet = bot.getBlockPos();
         BlockPos place = feet.down();
-        if (!world.getBlockState(place).isReplaceable()) {
-            // Step to a clear adjacent column beside the obsidian pillar.
-            BlockPos side = feet.add(1, -1, 0);
-            if (world.getBlockState(side).isReplaceable()
-                && world.getBlockState(side.down()).isSolidBlock(world, side.down())) place = side;
-            else {
-                moveToward(bot, Vec3d.ofCenter(state.pillarBase).add(1.5, 0, 1.5), 0.12);
-                return;
-            }
+        if (feet.getY() <= state.pillarBase.getY() + 1 || !world.getBlockState(place).isReplaceable()) {
+            return;
         }
         int slot = findBuildingBlock(bot, world, place);
         if (slot < 0) return;
@@ -256,6 +257,20 @@ public final class EndFightController {
     private static void tickDragon(ServerPlayerEntity bot, MinecraftServer server, State state,
                                    EnderDragonEntity dragon, long tick) {
         if (state.foodCooldown > 0) state.foodCooldown--;
+        LivingEntity recentAttacker = BotAiController.getRecentAttacker(bot, LivingEntity.class, 80L);
+        if (recentAttacker != null && (recentAttacker instanceof ServerPlayerEntity
+            || recentAttacker instanceof EndermanEntity) && !bot.isTeammate(recentAttacker)
+            && bot.squaredDistanceTo(recentAttacker) <= 144.0) {
+            bot.stopUsingItem();
+            face(bot, recentAttacker.getEyePos());
+            if (bot.squaredDistanceTo(recentAttacker) <= 16.0) {
+                equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD,
+                    Items.STONE_SWORD, Items.WOODEN_SWORD);
+                bot.attack(recentAttacker);
+                bot.swingHand(Hand.MAIN_HAND);
+            } else moveToward(bot, recentAttacker.getPos(), 0.28);
+            return;
+        }
         if (bot.getHealth() <= 10.0f && state.foodCooldown == 0 && eatIfAvailable(bot)) {
             state.foodCooldown = 30;
             return;
@@ -304,9 +319,9 @@ public final class EndFightController {
 
     private static boolean isPerching(EnderDragonEntity dragon) {
         var type = dragon.getPhaseManager().getCurrent().getType();
-        return type == DragonPhaseTypes.SITTING_SCANNING
-            || type == DragonPhaseTypes.SITTING_ATTACKING
-            || type == DragonPhaseTypes.SITTING_FLAMING;
+        return type == PhaseType.SITTING_SCANNING
+            || type == PhaseType.SITTING_ATTACKING
+            || type == PhaseType.SITTING_FLAMING;
     }
 
     private static void tickEggPvp(ServerPlayerEntity bot, ServerWorld world, State state, long tick) {
@@ -397,7 +412,7 @@ public final class EndFightController {
         return bot.getEntityWorld().getEntitiesByClass(LivingEntity.class,
             new Box(bot.getBlockPos()).expand(radius),
             entity -> entity != bot && entity.isAlive() && !bot.isTeammate(entity)
-                && (entity instanceof ServerPlayerEntity || entity instanceof EndermanEntity))
+                && entity instanceof ServerPlayerEntity)
             .stream().min((a, b) -> Double.compare(bot.squaredDistanceTo(a), bot.squaredDistanceTo(b)))
             .orElse(null);
     }
