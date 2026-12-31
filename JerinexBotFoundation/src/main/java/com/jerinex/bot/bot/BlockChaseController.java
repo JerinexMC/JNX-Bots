@@ -44,7 +44,7 @@ public final class BlockChaseController {
         if (state != null && state.lookDownTicks > 0) bot.setPitch(state.previousPitch);
     }
 
-    public static void tick(ServerPlayerEntity bot, LivingEntity target) {
+    public static boolean tick(ServerPlayerEntity bot, LivingEntity target) {
         double dx = target.getX() - bot.getX();
         double dz = target.getZ() - bot.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
@@ -59,17 +59,17 @@ public final class BlockChaseController {
         if (!healthEligible || (state == null && distance < 4.0)
             || (state != null && distance <= 3.9)) {
             reset(bot);
-            return;
+            return false;
         }
 
         // Never tower into a blocked one-block head cell; let mining chase clear it first.
         if (!bot.getEntityWorld().getBlockState(bot.getBlockPos().up()).isAir()) {
             reset(bot);
-            return;
+            return false;
         }
 
         if (state == null) {
-            if (!bot.isOnGround() || findBlockSlot(bot, bot.getBlockPos().down()) < 0) return;
+            if (!bot.isOnGround() || findBlockSlot(bot, bot.getBlockPos().down()) < 0) return false;
             state = new ChaseState();
             state.active = true;
             state.takeoffY = bot.getY();
@@ -79,7 +79,7 @@ public final class BlockChaseController {
         } else if (bot.isOnGround()) {
             if (!state.placedThisJump) {
                 reset(bot);
-                return;
+                return false;
             }
             state.placedThisJump = false;
             state.takeoffY = bot.getY();
@@ -122,7 +122,7 @@ public final class BlockChaseController {
             int slot = findBlockSlot(bot, placePos);
             if (slot < 0) {
                 reset(bot);
-                return;
+                return false;
             }
             PlayerInventory inventory = bot.getInventory();
             ItemStack stack = inventory.getStack(slot);
@@ -161,7 +161,7 @@ public final class BlockChaseController {
             bot.setVelocity(toward.x * horizontalSpeed, current.y, toward.z * horizontalSpeed);
         }
         bot.setSprinting(true);
-
+        return true;
     }
 
     private static int findGroundTopY(net.minecraft.world.World world, BlockPos start) {
