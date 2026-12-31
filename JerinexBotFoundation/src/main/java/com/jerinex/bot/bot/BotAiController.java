@@ -536,7 +536,7 @@ public final class BotAiController {
             if (!trappedTarget) {
                 if (CobwebController.tickLowHealthCobwebSurvival(bot, target, combatDifficulty(bot), serverTick)) continue;
                 IncomingWindchargeController.cancelIfCobwebbed(bot);
-                if (CobwebController.tickWebBubble(bot, combatDifficulty(bot), serverTick)) continue;
+                if (CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
                 if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
                 if (CobwebController.tickWateringAway(bot, combatDifficulty(bot),
                     serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
