@@ -2269,7 +2269,7 @@ public final class BotAiController {
             }
             bot.setSprinting(shieldMoveMultiplier >= 1.0);
         } else if (approaching || closeCommit) {
-            horizontal = toward.multiply(bot.isOnGround() ? (closeCommit ? 0.30 : 0.28) : 0.25);
+            horizontal = toward.multiply(bot.isOnGround() ? (closeCommit ? 0.34 : 0.31) : 0.28);
             bot.setSprinting(shieldMoveMultiplier >= 1.0);
         } else {
             bot.setSprinting(false);
@@ -2331,14 +2331,14 @@ public final class BotAiController {
         // Direct velocity steering bypasses part of vanilla movement-speed scaling,
         // so explicitly carry the active Speed effect into both the desired vector
         // and its cap. Keep shield slowdown independent.
-        double maxHorizontal = (backpedaling ? 0.28 : 0.31)
+        double maxHorizontal = (backpedaling ? 0.32 : 0.36)
             * shieldMoveMultiplier * speedEffectMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
         Vec3d change = horizontal.subtract(current);
-        double acceleration = bot.isOnGround() ? 0.085 : 0.050;
+        double acceleration = bot.isOnGround() ? 0.11 : 0.065;
         if (change.lengthSquared() > acceleration * acceleration) {
             change = change.normalize().multiply(acceleration);
         }
