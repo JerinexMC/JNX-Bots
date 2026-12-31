@@ -100,8 +100,25 @@ public final class BlockChaseController {
             ? Double.POSITIVE_INFINITY : bot.getY() - groundTopY;
         if (!state.placedThisJump && bot.getVelocity().y < 0.0
             && groundGap > 0.0 && groundGap <= 1.1) {
-            BlockPos placePos = new BlockPos(MathHelper.floor(bot.getX()),
-                groundTopY, MathHelper.floor(bot.getZ()));
+            Vec3d chaseDirection = new Vec3d(dx, 0.0, dz);
+            if (chaseDirection.lengthSquared() > 1.0E-5) chaseDirection = chaseDirection.normalize();
+            // The bot is still moving while descending. Placing directly under
+            // its current X/Z makes it run off the block before it can land.
+            // Predict a short landing point ahead and only use it when it has
+            // real support at the same surface height; otherwise fall back underfoot.
+            double landingLead = 0.60;
+            int placeX = MathHelper.floor(bot.getX() + chaseDirection.x * landingLead);
+            int placeZ = MathHelper.floor(bot.getZ() + chaseDirection.z * landingLead);
+            BlockPos placePos = new BlockPos(placeX, groundTopY, placeZ);
+            int aheadTopY = findGroundTopY(bot.getEntityWorld(), placePos.down());
+            if (aheadTopY == Integer.MIN_VALUE || Math.abs(aheadTopY - groundTopY) > 1
+                || !bot.getEntityWorld().getBlockState(new BlockPos(placeX, aheadTopY, placeZ)).isReplaceable()
+                || !bot.getEntityWorld().getBlockState(new BlockPos(placeX, aheadTopY - 1, placeZ))
+                    .isSolidBlock(bot.getEntityWorld(), new BlockPos(placeX, aheadTopY - 1, placeZ))) {
+                placePos = new BlockPos(MathHelper.floor(bot.getX()), groundTopY, MathHelper.floor(bot.getZ()));
+            } else {
+                placePos = new BlockPos(placeX, aheadTopY, placeZ);
+            }
             int slot = findBlockSlot(bot, placePos);
             if (slot < 0) {
                 reset(bot);
@@ -138,7 +155,10 @@ public final class BlockChaseController {
             bot.setYaw(yaw);
             bot.setHeadYaw(yaw);
             Vec3d current = bot.getVelocity();
-            bot.setVelocity(toward.x * 0.30, current.y, toward.z * 0.30);
+            // Ease off after placing so the bot stays over the predicted block
+            // long enough to land and begin the next jump.
+            double horizontalSpeed = state.placedThisJump ? 0.12 : 0.30;
+            bot.setVelocity(toward.x * horizontalSpeed, current.y, toward.z * horizontalSpeed);
         }
         bot.setSprinting(true);
 
