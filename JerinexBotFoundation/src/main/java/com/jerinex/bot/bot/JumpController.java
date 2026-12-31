@@ -66,6 +66,10 @@ public final class JumpController {
             Vec3d desired = positionFor(target, mode, i, names.size());
             boolean hide = mode.equals("invis") || mode.equals("spread") || mode.equals("fakeout") || mode.equals("decoy") || mode.equals("waves") || mode.equals("mixed");
             BlockPos safe = safeFeet((ServerWorld) target.getEntityWorld(), desired, target.getBlockPos().getY(), target, hide);
+            // Prefer a concealed position, but never silently drop a whole wave
+            // just because terrain has no valid covered cell in the search radius.
+            if (safe == null) safe = safeFeet((ServerWorld) target.getEntityWorld(), desired,
+                target.getBlockPos().getY(), target, false);
             if (safe == null) continue;
             String name = names.get(i);
             try {
@@ -98,6 +102,8 @@ public final class JumpController {
             Vec3d desired = positionFor(ambush.target, "spread", index++, ambush.reserves.size());
             BlockPos safe = safeFeet((ServerWorld) ambush.target.getEntityWorld(), desired,
                 ambush.target.getBlockPos().getY(), ambush.target, true);
+            if (safe == null) safe = safeFeet((ServerWorld) ambush.target.getEntityWorld(), desired,
+                ambush.target.getBlockPos().getY(), ambush.target, false);
             if (safe == null) continue;
             try {
                 BotManager.spawnAt(name, ambush.source, ambush.difficulty,
@@ -120,7 +126,7 @@ public final class JumpController {
             var entry = targetIterator.next();
             ServerPlayerEntity bot = BotManager.get(entry.getKey());
             if (bot == null) continue;
-            var targetEntity = server.getOverworld().getEntity(entry.getValue());
+            var targetEntity = bot.getEntityWorld().getEntity(entry.getValue());
             if (targetEntity instanceof ServerPlayerEntity target && target.isAlive()) {
                 BotAiController.setTarget(bot.getName().getString(), target);
             }
