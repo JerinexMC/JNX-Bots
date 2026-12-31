@@ -86,6 +86,7 @@ public final class NemoMolePvpController {
             BlockPos safeWeb = findSafeSideWebPosition(bot);
             if (safeWeb != null) placeWeb(bot, safeWeb);
         } else {
+            s.ownLevers.remove(leverPos);
             s.pendingOwnLeverWater = null;
         }
     }
