@@ -15,6 +15,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.world.ServerWorld;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.server.network.ServerPlayerEntity;
+import com.jerinex.bot.config.PvpServerMode;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
@@ -736,8 +737,8 @@ public final class BotAiController {
             boolean nearLearnedAttackDistance = Math.abs(distance - state.learnedTargetAttackDistance)
                 <= (shieldCounterDifficulty.equals("hard") ? 0.65 : 0.45);
             boolean learnedAttackWindow = state.observedTargetSwingSamples >= 2 && nearLearnedAttackDistance
-                && ticksSinceObservedSwing >= expectedSwingInterval - 1
-                && ticksSinceObservedSwing <= expectedSwingInterval + 1;
+                && ticksSinceObservedSwing >= expectedSwingInterval - (PvpServerMode.isEnabled() ? 6 : 1)
+                && ticksSinceObservedSwing <= expectedSwingInterval - (PvpServerMode.isEnabled() ? 4 : -1);
             if (learnedAttackWindow && !targetEatingFood && !isCobwebbed(bot)
                 && state.adaptiveShieldTicks <= 0 && distance <= 4.0) {
                 state.adaptiveShieldTicks = shieldCounterDifficulty.equals("hard") ? 8 : 14;
