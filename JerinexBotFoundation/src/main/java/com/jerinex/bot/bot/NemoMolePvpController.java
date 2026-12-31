@@ -98,7 +98,7 @@ public final class NemoMolePvpController {
         if (s.retryPos != null && tick >= s.retryTick) {
             BlockState atRetry = world.getBlockState(s.retryPos);
             if (near(bot, s.retryPos) && visible(bot, s.retryPos)) {
-                if (s.retry == Retry.WEB && isLeverOrButton(atRetry) && !s.retryWaterPlaced) {
+                if (s.retry == Retry.WEB && isLeverOrButton(atRetry)) {
                     // Head-web healing: wait ten ticks, water the interfering lever/button,
                     // then clear the water on the following tick and web the opened cell.
                     world.setBlockState(s.retryPos, Blocks.WATER.getDefaultState(), 3);
@@ -106,7 +106,7 @@ public final class NemoMolePvpController {
                     s.retryTick = tick + 1L;
                     return true;
                 }
-                if (s.retry == Retry.WEB && s.retryWaterPlaced && atRetry.isOf(Blocks.WATER)) {
+                if (s.retry == Retry.WEB && atRetry.isOf(Blocks.WATER)) {
                     world.setBlockState(s.retryPos, Blocks.AIR.getDefaultState(), 3);
                     if (world.getBlockState(s.retryPos).isAir()) placeWeb(bot, s.retryPos);
                 } else if (s.retry == Retry.WEB && atRetry.isAir()) {
