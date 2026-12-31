@@ -1175,6 +1175,25 @@ public final class BotAiController {
         return count;
     }
 
+    /** Stable left/right assignment for every bot currently committed to this target. */
+    private static int flankSignFor(ServerPlayerEntity bot, LivingEntity target) {
+        java.util.List<ServerPlayerEntity> focused = BotManager.all().stream()
+            .filter(candidate -> candidate != null && candidate.isAlive())
+            .filter(candidate -> {
+                State candidateState = STATES.get(key(candidate.getName().getString()));
+                return candidateState != null && target.getUuid().equals(candidateState.target);
+            })
+            .sorted(java.util.Comparator.comparing(candidate -> candidate.getUuid().toString()))
+            .toList();
+        if (focused.size() < 2) return 0;
+        int index = -1;
+        for (int i = 0; i < focused.size(); i++) {
+            if (focused.get(i).getUuid().equals(bot.getUuid())) { index = i; break; }
+        }
+        if (index < 0) return 0;
+        return index % 2 == 0 ? -1 : 1;
+    }
+
     private static void updateShielding(ServerPlayerEntity bot, LivingEntity target, State state, double distance, BotConfig config) {
         if (!config.shieldingEnabled) {
             if (state.botShielding) bot.clearActiveItem();
@@ -2294,14 +2313,25 @@ public final class BotAiController {
         if (suppressStrafe && distance >= 3.0) {
             horizontal = toward.multiply(horizontal.dotProduct(toward));
         }
+        // When multiple bots focus one opponent, give them deterministic opposite
+        // lanes instead of stacking in the same collision box.
+        int flankSign = flankSignFor(bot, target);
+        if (flankSign != 0 && distance >= 3.2 && distance <= 12.0) {
+            horizontal = horizontal.add(side.multiply(flankSign * 0.15));
+        }
 
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
-        horizontal = horizontal.multiply(shieldMoveMultiplier);
-        // Ice already preserves horizontal momentum through vanilla friction.
-        // Do not reduce the bot's speed cap or acceleration on slippery blocks:
-        // doing so makes it noticeably slower than a player while bunny hopping.
-        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * shieldMoveMultiplier;
+        double speedEffectMultiplier = 1.0;
+        if (bot.hasStatusEffect(StatusEffects.SPEED)) {
+            speedEffectMultiplier += 0.20 * (bot.getStatusEffect(StatusEffects.SPEED).getAmplifier() + 1);
+        }
+        horizontal = horizontal.multiply(shieldMoveMultiplier * speedEffectMultiplier);
+        // Direct velocity steering bypasses part of vanilla movement-speed scaling,
+        // so explicitly carry the active Speed effect into both the desired vector
+        // and its cap. Keep shield slowdown independent.
+        double maxHorizontal = (backpedaling ? 0.28 : 0.31)
+            * shieldMoveMultiplier * speedEffectMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
