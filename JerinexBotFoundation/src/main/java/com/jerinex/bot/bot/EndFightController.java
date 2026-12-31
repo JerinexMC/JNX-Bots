@@ -36,7 +36,7 @@ import java.util.UUID;
 public final class EndFightController {
     private enum Stage { CRYSTALS, DRAGON, EGG_PVP }
     private static final Map<UUID, State> STATES = new HashMap<>();
-    private static final int SEARCH_RADIUS = 96;
+    private static final int SEARCH_RADIUS = 192;
 
     private static final class State {
         Stage stage = Stage.CRYSTALS;
@@ -359,9 +359,9 @@ public final class EndFightController {
             // Deliberately imperfect search: each bot samples a local direction
             // and advances in stages rather than receiving a global egg coordinate.
             if (state.eggGuess == null) state.eggGuess = bot.getBlockPos().add(
-                (bot.getRandom().nextInt(49) - 24), 0, (bot.getRandom().nextInt(49) - 24));
+                (java.util.concurrent.ThreadLocalRandom.current().nextInt(49) - 24), 0, (java.util.concurrent.ThreadLocalRandom.current().nextInt(49) - 24));
             else if (bot.squaredDistanceTo(Vec3d.ofCenter(state.eggGuess)) < 36.0) {
-                state.eggGuess = state.eggGuess.add(bot.getRandom().nextInt(25) - 12, 0,
+                state.eggGuess = state.eggGuess.add(java.util.concurrent.ThreadLocalRandom.current().nextInt(25) - 12, 0,
                     bot.getRandom().nextInt(25) - 12);
             }
             moveToward(bot, Vec3d.ofCenter(state.eggGuess), 0.22);
@@ -384,20 +384,25 @@ public final class EndFightController {
     private static void tryTorchEgg(ServerPlayerEntity bot, ServerWorld world, BlockPos egg, State state) {
         if (state.undergroundAttempted || bot.squaredDistanceTo(Vec3d.ofCenter(egg)) > 25.0) return;
         state.undergroundAttempted = true;
-        BlockPos below = egg.down();
-        if (world.getBlockState(below).isSolidBlock(world, below)) {
-            int slot = findItem(bot, Items.TORCH);
-            if (slot >= 0 && world.getBlockState(below).isReplaceable()) {
-                equip(bot, Items.TORCH);
-                world.setBlockState(below, Blocks.TORCH.getDefaultState(), 3);
-            } else {
-                // Dig a short approach below the egg so the bot can attempt the
-                // torch method without assuming it knows a perfect route.
-                BlockPos dig = egg.down(2);
-                if (!world.getBlockState(dig).isAir()) world.breakBlock(dig, true, bot);
-                bot.setSneaking(true);
-                bot.setVelocity(0.0, -0.12, 0.0);
+        BlockPos support = egg.down();
+        BlockPos floor = support.down();
+        int torchSlot = findItem(bot, Items.TORCH);
+        if (torchSlot >= 0 && world.getBlockState(support).isSolidBlock(world, support)
+            && world.getBlockState(floor).isSolidBlock(world, floor)) {
+            // Break the egg's support and replace that exact space with a torch
+            // in the same server tick so the falling egg can be collected.
+            world.breakBlock(support, false, bot);
+            equip(bot, Items.TORCH);
+            world.setBlockState(support, Blocks.TORCH.getDefaultState(), 3);
+        } else {
+            // A few bots try the underground route: dig a descending approach
+            // near the egg, then search upward toward its underside.
+            BlockPos dig = bot.getBlockPos().down();
+            if (!world.getBlockState(dig).isAir() && !world.getBlockState(dig).isOf(Blocks.BEDROCK)) {
+                world.breakBlock(dig, true, bot);
             }
+            bot.setSneaking(true);
+            bot.setVelocity(bot.getVelocity().x * 0.5, -0.12, bot.getVelocity().z * 0.5);
         }
     }
 
