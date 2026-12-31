@@ -477,7 +477,11 @@ public final class BotSpawnCommands {
         if (!kit.equalsIgnoreCase("random") && !BotKitManager.exists(kit)) { source.sendError(Text.literal("Unknown kit: " + kit)); return 0; }
         if (!validMode(mode)) { source.sendError(Text.literal("Mode must be default, easy, medium, hard, nn, or random.")); return 0; }
         int spawned = com.jerinex.bot.bot.JumpController.start(player, pickNames(count, mode, new HashSet<>()), style, kit, difficultyFor(mode), source);
-        source.sendFeedback(() -> Text.literal("Jump started: " + spawned + " bots using " + style + "."), false);
+        if (spawned == 0) {
+            source.sendError(Text.literal("Jump failed: no bots spawned. Check that bot names are available and a safe spawn position exists."));
+        } else {
+            source.sendFeedback(() -> Text.literal("Jump started: " + spawned + "/" + count + " bots using " + style + "."), false);
+        }
         return spawned;
     }
     private static void applyRandomTeamColors(Team playerTeam, Team botTeam) {
