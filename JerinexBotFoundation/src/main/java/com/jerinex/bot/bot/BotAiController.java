@@ -426,7 +426,10 @@ public final class BotAiController {
                 // A trapped opponent is a combat-only window: cancel item use and
                 // suppress every utility/action controller that can steal the attack tick.
                 PearlPvpController.cancelForTrappedTarget(bot);
-                if (bot.isUsingItem()) bot.clearActiveItem();
+                // Keep an emergency food use running even while the opponent is trapped.
+                boolean usingFoodForSurvival = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                    && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
+                if (bot.isUsingItem() && !usingFoodForSurvival) bot.clearActiveItem();
             } else {
                 if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
                 if (PearlPvpController.tick(bot, target, serverTick)) continue;
@@ -751,15 +754,23 @@ public final class BotAiController {
             // A trapped opponent is a damage opportunity, not a utility/shielding window.
             // Clear any active use and force a real sword after all defensive item logic.
             if (trappedTarget) {
-                // A trapped opponent overrides every food/utility action immediately.
-                if (bot.isUsingItem()) bot.clearActiveItem();
-                state.autoEating = false;
-                state.autoEatWasUsing = false;
-                state.autoEatUsesRemaining = 0;
+                // Keep emergency eating available while the opponent is webbed.
+                // Otherwise the bot still commits to the trapped-target punish.
+                boolean emergencyWebFood = isCobwebbed(target)
+                    && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f
+                    && hasFoodInInventory(bot);
+                boolean activeFood = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                    && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
+                if (bot.isUsingItem() && !activeFood) bot.clearActiveItem();
+                if (!emergencyWebFood && !activeFood) {
+                    state.autoEating = false;
+                    state.autoEatWasUsing = false;
+                    state.autoEatUsesRemaining = 0;
+                    equipBestSword(bot);
+                }
                 state.botShielding = false;
-                state.critChainActive = true;
+                state.critChainActive = !emergencyWebFood && !activeFood;
                 state.openingDelay = 0;
-                equipBestSword(bot);
             }
             if (isStandingOnPressurePlate(target) && state.autoEating) {
                 if (bot.isUsingItem()) bot.clearActiveItem();
@@ -780,7 +791,10 @@ public final class BotAiController {
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
             if (!trappedTarget && crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
-            if (!trappedTarget && !MaceController.isComboActive(bot)
+            boolean emergencyWebFood = trappedTarget && isCobwebbed(target)
+                && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f
+                && hasFoodInInventory(bot);
+            if ((!trappedTarget || emergencyWebFood) && !MaceController.isComboActive(bot)
                 && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
@@ -2699,12 +2713,17 @@ public final class BotAiController {
         boolean eatAtDistance = distance >= 6.0;
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
+        // When the opponent is trapped, take a brief survival window at <=12 HP
+        // instead of blindly committing to melee until the bot dies. Totem or not.
+        boolean webbedTargetEmergencyEat = isCobwebbed(target) && bot.getHealth() <= 12.0f
+            && hasFoodInInventory(bot);
         boolean crowdedEmergencyEat = bot.getHealth() <= 10.0f && opponentsWithinFour >= 2;
         boolean armorDisadvantageEat = state.armorDisadvantageMode
             && serverTick >= state.nextArmorEatTick
             && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold;
         boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
-            || crowdedEmergencyEat || armorDisadvantageEat) && bot.getHungerManager().getFoodLevel() < 20;
+            || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
+            && bot.getHungerManager().getFoodLevel() < 20;
 
         if (bot.isTouchingWater() && needsToEat && hasFoodInInventory(bot) && !bot.isUsingItem()) {
             if (!state.underwaterEatPreparing) {
