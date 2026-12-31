@@ -66,7 +66,7 @@ public final class NemoMolePvpController {
         if (bot == null || !bot.isAlive() || !MoleModeController.isActive(bot)) return;
         State s = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
         var world = bot.getEntityWorld();
-    // Self-lever routine: inspect the bot's feet and head once per second.
+    // Self-lever routine: inspect the bot's feet and head once per second (20 server ticks).
     // Try legal floor, wall, and ceiling attachments; only place a supported state.
     if (s.pendingOwnLeverWater != null && tick >= s.ownLeverWaterTick) {
         BlockPos leverPos = s.pendingOwnLeverWater;
