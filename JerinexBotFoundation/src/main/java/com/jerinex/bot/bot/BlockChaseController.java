@@ -61,6 +61,12 @@ public final class BlockChaseController {
             return;
         }
 
+        // Never tower into a blocked one-block head cell; let mining chase clear it first.
+        if (!bot.getEntityWorld().getBlockState(bot.getBlockPos().up()).isAir()) {
+            reset(bot);
+            return;
+        }
+
         if (state == null) {
             if (!bot.isOnGround() || findBlockSlot(bot, bot.getBlockPos().down()) < 0) return;
             state = new ChaseState();
