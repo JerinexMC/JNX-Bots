@@ -469,6 +469,7 @@ public final class BotAiController {
                 equipBestArmor(bot);
                 ARMOR_CHECK_TICKS.put(id, serverTick);
             }
+            NemoMolePvpController.tickSelfLever(bot, serverTick);
             if (!isSwordKitCached(bot, id) && !hasCobwebItem(bot)) {
                 stop(bot);
                 continue;
