@@ -142,7 +142,7 @@ public final class NemoMolePvpController {
                     if (!state.isOf(Blocks.LEVER)) continue;
                     var shape = state.getCollisionShape(world, pos);
                     if (shape.isEmpty() || !shape.getBoundingBox().offset(pos).intersects(body)) continue;
-                    Vec3d delta = bot.getPos().subtract(Vec3d.ofCenter(pos));
+                    Vec3d delta = new Vec3d(bot.getX(), bot.getY(), bot.getZ()).subtract(Vec3d.ofCenter(pos));
                     delta = new Vec3d(delta.x, 0.0, delta.z);
                     if (delta.lengthSquared() < 1.0E-5) {
                         delta = new Vec3d(-x, 0.0, -z);
