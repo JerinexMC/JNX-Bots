@@ -5,7 +5,7 @@ import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
 import net.minecraft.block.HorizontalFacingBlock;
 import net.minecraft.block.WallMountedBlock;
-import net.minecraft.block.enums.WallMountLocation;
+import net.minecraft.block.enums.BlockFace;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.BlockItem;
@@ -373,7 +373,7 @@ public final class NemoMolePvpController {
         BlockState lever = null;
         // Try every legal attachment: floor, each wall, and ceiling. Only a
         // state whose support check succeeds may be placed, so no floating levers.
-        for (WallMountLocation face : WallMountLocation.values()) {
+        for (BlockFace face : BlockFace.values()) {
             for (Direction direction : Direction.Type.HORIZONTAL) {
                 BlockState candidate = Blocks.LEVER.getDefaultState()
                     .with(WallMountedBlock.FACE, face)
