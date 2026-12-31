@@ -976,6 +976,7 @@ public final class CobwebController {
         }
         if (!world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3)) {
             brain.webBubbleFailedFoodFallback = true;
+            brain.webBubbleFailureCooldownUntil = tick + 200L;
             return tickFailedBubbleFoodFallback(bot, brain);
         }
         BotPlacedBlockTracker.record(world, feet);
@@ -983,6 +984,7 @@ public final class CobwebController {
             || !world.setBlockState(head, Blocks.COBWEB.getDefaultState(), 3)) {
             world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
             brain.webBubbleFailedFoodFallback = true;
+            brain.webBubbleFailureCooldownUntil = tick + 200L;
             return tickFailedBubbleFoodFallback(bot, brain);
         }
         BotPlacedBlockTracker.record(world, head);
