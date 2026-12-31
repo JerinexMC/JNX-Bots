@@ -46,6 +46,15 @@ public final class BotAiController {
     private static final Map<String, UUID> BASE_TARGETS = new HashMap<>();
     private static final Map<String, Long> TARGET_SCAN_TICKS = new HashMap<>();
     private static final Map<String, State> STATES = new HashMap<>();
+    private static final Map<String, OpponentWebDodgeState> OPPONENT_WEB_DODGES = new HashMap<>();
+
+    private static final class OpponentWebDodgeState {
+        UUID target;
+        int lastCobwebCount = -1;
+        final java.util.Set<BlockPos> knownWebs = new java.util.HashSet<>();
+        long dodgeUntil = -1L;
+        double sideX, sideZ;
+    }
     private static final Map<UUID, BoostAssignment> ACTIVE_BOOSTS = new HashMap<>();
     private static final Map<UUID, Long> BOOST_RECALC_TICKS = new HashMap<>();
     private static final Map<String, Long> ATTACKER_SCAN_TICKS = new HashMap<>();
@@ -283,6 +292,72 @@ public final class BotAiController {
         STATES.remove(id);
     }
 
+    private static boolean tickOpponentCobwebDodge(ServerPlayerEntity bot, LivingEntity target, String id, long tick) {
+        if (!(target instanceof PlayerEntity opponent) || !opponent.isAlive()
+            || bot.squaredDistanceTo(opponent) > 100.0) {
+            OPPONENT_WEB_DODGES.remove(id);
+            return false;
+        }
+        OpponentWebDodgeState state = OPPONENT_WEB_DODGES.computeIfAbsent(id, ignored -> new OpponentWebDodgeState());
+        if (!opponent.getUuid().equals(state.target)) {
+            state.target = opponent.getUuid();
+            state.lastCobwebCount = countCobwebItems(opponent);
+            state.knownWebs.clear();
+            collectOpponentWebs(opponent, state.knownWebs);
+            state.dodgeUntil = -1L;
+        }
+
+        java.util.Set<BlockPos> currentWebs = new java.util.HashSet<>();
+        collectOpponentWebs(opponent, currentWebs);
+        int currentCount = countCobwebItems(opponent);
+        boolean newPhysicalWeb = currentWebs.stream().anyMatch(pos -> !state.knownWebs.contains(pos));
+        boolean consumedWeb = state.lastCobwebCount >= 0 && currentCount < state.lastCobwebCount;
+        if (newPhysicalWeb && consumedWeb) {
+            double dx = opponent.getX() - bot.getX();
+            double dz = opponent.getZ() - bot.getZ();
+            double length = Math.sqrt(dx * dx + dz * dz);
+            if (length > 1.0E-4) {
+                double sign = RANDOM.nextBoolean() ? 1.0 : -1.0;
+                state.sideX = (-dz / length) * sign;
+                state.sideZ = (dx / length) * sign;
+                state.dodgeUntil = tick + 5L;
+            }
+        }
+        state.knownWebs.clear();
+        state.knownWebs.addAll(currentWebs);
+        state.lastCobwebCount = currentCount;
+
+        if (tick > state.dodgeUntil) return false;
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(false);
+        Vec3d velocity = bot.getVelocity();
+        bot.setVelocity(state.sideX * 0.22, velocity.y, state.sideZ * 0.22);
+        return true;
+    }
+
+    private static int countCobwebItems(PlayerEntity player) {
+        int count = 0;
+        for (int i = 0; i < Math.min(36, player.getInventory().size()); i++) {
+            ItemStack stack = player.getInventory().getStack(i);
+            if (stack.isOf(Items.COBWEB)) count += stack.getCount();
+        }
+        return count;
+    }
+
+    private static void collectOpponentWebs(PlayerEntity opponent, java.util.Set<BlockPos> result) {
+        BlockPos center = opponent.getBlockPos();
+        var world = opponent.getEntityWorld();
+        for (int x = -2; x <= 2; x++) {
+            for (int y = -2; y <= 2; y++) {
+                for (int z = -2; z <= 2; z++) {
+                    BlockPos pos = center.add(x, y, z);
+                    if (world.getBlockState(pos).isOf(Blocks.COBWEB)) result.add(pos.toImmutable());
+                }
+            }
+        }
+    }
+
     public static void recordDamage(ServerPlayerEntity bot, LivingEntity attacker) {
         recordDamage(bot, attacker, false);
     }
@@ -417,6 +492,9 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
+            // React only to a real opponent cobweb placement (inventory decrease + new world block).
+            // This intentionally does not react to predicted/hit/stun web logic or the bot's own web bubble.
+            if (tickOpponentCobwebDodge(bot, target, id, serverTick)) continue;
             // NN combat stays in the main combat loop. Do not run the old water-to-web
             // experiment: its water source can wash away the opponent's existing cobweb.
             // Pressure-plate webbing must run before the trapped-target combat branch;
