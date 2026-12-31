@@ -124,9 +124,9 @@ public final class MountainChaseController {
                     chargeSlot = state.selectedSlot;
                 }
                 bot.getInventory().setSelectedSlot(chargeSlot);
-                // A slightly forward-downward launch gives the explosion room to
-                // propel the bot upward instead of detonating directly beneath it.
-                bot.setPitch(78.0f);
+                // Aim straight down so the wind charge detonates at the bot's feet
+                // and launches it vertically upward to gain the mountain height.
+                bot.setPitch(90.0f);
                 bot.setHeadYaw(bot.getYaw());
                 bot.jump();
                 var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
