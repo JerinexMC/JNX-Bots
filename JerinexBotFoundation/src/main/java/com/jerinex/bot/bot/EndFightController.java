@@ -56,6 +56,8 @@ public final class EndFightController {
         UUID pvpTarget;
         boolean dragonSeen;
         boolean undergroundAttempted;
+        boolean undergroundRoute;
+        int undergroundTicks;
         long lastStageTick;
     }
 
@@ -381,30 +383,53 @@ public final class EndFightController {
     }
 
     private static void tryTorchEgg(ServerPlayerEntity bot, ServerWorld world, BlockPos egg, State state) {
-        if (state.undergroundAttempted || bot.squaredDistanceTo(Vec3d.ofCenter(egg)) > 25.0) return;
-        state.undergroundAttempted = true;
-        // Only some bots commit to the underground/torch route; others contest
-        // the surface approach so the group does not behave identically.
-        if (java.util.concurrent.ThreadLocalRandom.current().nextInt(100) >= 35) return;
+        if (!state.undergroundAttempted) {
+            state.undergroundAttempted = true;
+            // Only some bots commit to the underground/torch route; others contest
+            // the surface approach so the group does not behave identically.
+            state.undergroundRoute = java.util.concurrent.ThreadLocalRandom.current().nextInt(100) < 35;
+        }
+        if (!state.undergroundRoute) return;
+
+        // Dig a real descending tunnel and approach the egg's underside instead
+        // of simply teleporting or assuming its exact position from far away.
+        double horizontal = horizontalDistance(bot.getX(), bot.getZ(), egg.getX() + 0.5, egg.getZ() + 0.5);
+        if (horizontal > 1.6 || bot.getY() > egg.getY() - 2.0) {
+            bot.setSneaking(true);
+            BlockPos feet = bot.getBlockPos();
+            for (BlockPos dig : List.of(feet, feet.up(), feet.down())) {
+                if (!world.getBlockState(dig).isAir()
+                    && !world.getBlockState(dig).isOf(Blocks.BEDROCK)
+                    && !world.getBlockState(dig).isOf(Blocks.END_PORTAL_FRAME)) {
+                    world.breakBlock(dig, true, bot);
+                }
+            }
+            Vec3d target = new Vec3d(egg.getX() + 0.5, bot.getY(), egg.getZ() + 0.5);
+            moveToward(bot, target, 0.13);
+            if (bot.getY() > egg.getY() - 2.0) {
+                Vec3d velocity = bot.getVelocity();
+                bot.setVelocity(velocity.x, -0.12, velocity.z);
+            }
+            if (++state.undergroundTicks > 240) state.undergroundRoute = false;
+            return;
+        }
+
         BlockPos support = egg.down();
         BlockPos floor = support.down();
         int torchSlot = findItem(bot, Items.TORCH);
         if (torchSlot >= 0 && world.getBlockState(support).isSolidBlock(world, support)
             && world.getBlockState(floor).isSolidBlock(world, floor)) {
-            // Break the egg's support and replace that exact space with a torch
-            // in the same server tick so the falling egg can be collected.
+            // Replace the egg's support with a torch so the egg falls and can be
+            // collected from the tunnel underneath.
             world.breakBlock(support, false, bot);
             equip(bot, Items.TORCH);
-            world.setBlockState(support, Blocks.TORCH.getDefaultState(), 3);
-        } else {
-            // A few bots try the underground route: dig a descending approach
-            // near the egg, then search upward toward its underside.
-            BlockPos dig = bot.getBlockPos().down();
-            if (!world.getBlockState(dig).isAir() && !world.getBlockState(dig).isOf(Blocks.BEDROCK)) {
-                world.breakBlock(dig, true, bot);
+            if (world.setBlockState(support, Blocks.TORCH.getDefaultState(), 3)) {
+                bot.getMainHandStack().decrement(1);
+                bot.getInventory().markDirty();
+                bot.playerScreenHandler.sendContentUpdates();
             }
-            bot.setSneaking(true);
-            bot.setVelocity(bot.getVelocity().x * 0.5, -0.12, bot.getVelocity().z * 0.5);
+        } else if (world.getBlockState(support).isSolidBlock(world, support)) {
+            world.breakBlock(support, true, bot);
         }
     }
 
