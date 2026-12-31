@@ -320,7 +320,7 @@ public final class BotAiController {
                 double sign = RANDOM.nextBoolean() ? 1.0 : -1.0;
                 state.sideX = (-dz / length) * sign;
                 state.sideZ = (dx / length) * sign;
-                state.dodgeUntil = tick + 5L;
+                state.dodgeUntil = tick + 4L;
             }
         }
         state.knownWebs.clear();
