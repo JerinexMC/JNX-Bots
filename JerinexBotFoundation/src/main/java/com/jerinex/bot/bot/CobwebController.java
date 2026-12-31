@@ -67,7 +67,8 @@ public final class CobwebController {
         int waterSourceSlot = -1;
         boolean waterWasSwapped;
         long nextPeriodicWaterCheckTick = -1;
-        int pressurePlateReactionTicks = -1;
+        long pressurePlateReadyTick = -1;
+        UUID pressurePlateTarget;
         int successfulHitsSinceHitweb;
         int nextHitWebAt = nextHitWebThreshold();
         int hitsWhileWebbed;
@@ -1075,20 +1076,34 @@ public final class CobwebController {
         double distanceSquared = bot.squaredDistanceTo(target);
         boolean headWebbed = world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
             || world.getBlockState(BlockPos.ofFloored(target.getEyePos())).isOf(Blocks.COBWEB);
-        boolean feetWebbed = world.getBlockState(feet).isOf(Blocks.COBWEB);
         if (!headWebbed || distanceSquared > 9.0) {
-            brain.pressurePlateReactionTicks = -1;
+            brain.pressurePlateReadyTick = -1;
+            brain.pressurePlateTarget = null;
             return false;
         }
+
+        // Start a full 20-tick reaction window for each newly webbed target.
+        // This is time-based rather than a decrementing counter because this
+        // handler can be reached from more than one controller path in a tick.
+        if (!target.getUuid().equals(brain.pressurePlateTarget)) {
+            brain.pressurePlateTarget = target.getUuid();
+            brain.pressurePlateReadyTick = tick + 20L;
+            return false;
+        }
+        if (brain.pressurePlateReadyTick < 0) {
+            brain.pressurePlateReadyTick = tick + 20L;
+            return false;
+        }
+        if (tick < brain.pressurePlateReadyTick) return false;
+
         // Do not repeatedly replace an already placed plate.
         if (Registries.BLOCK.getId(world.getBlockState(feet).getBlock()).getPath().endsWith("pressure_plate")) {
-            brain.pressurePlateReactionTicks = -1;
+            brain.pressurePlateReadyTick = -1;
+            brain.pressurePlateTarget = null;
             return false;
         }
-        // Aim at the exact feet-web block when present; head-only traps plate the feet cell.
         aimAt(bot, feet);
 
-        // No water placement against an opponent already trapped in head-and-feet webs.
         int slot = -1;
         String itemId = null;
         for (int i = 0; i < Math.min(36, inventory.size()); i++) {
@@ -1123,13 +1138,11 @@ public final class CobwebController {
             }
         }
         if (slot < 0 || itemId == null) {
-            brain.pressurePlateReactionTicks = 4 + RANDOM.nextInt(12);
+            brain.pressurePlateReadyTick = tick + 20L;
             return false;
         }
 
         BlockState existing = world.getBlockState(feet);
-        // Only replace the opponent's feet cell when it is air or the feet cobweb.
-        // Never overwrite solid blocks, and never place a plate at the bot's position.
         if (existing.isOf(Blocks.COBWEB)) {
             world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
             world.playSound(null, feet, SoundEvents.BLOCK_COBWEB_BREAK,
@@ -1137,38 +1150,50 @@ public final class CobwebController {
             existing = world.getBlockState(feet);
         }
         if (!existing.isAir()) {
-            brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
+            brain.pressurePlateReadyTick = tick + 20L;
             return false;
         }
         var plate = Registries.BLOCK.get(Identifier.of("minecraft", itemId));
         BlockState plateState = plate.getDefaultState();
         if (plate == Blocks.AIR || !plateState.canPlaceAt(world, feet)) {
-            brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
+            brain.pressurePlateReadyTick = tick + 20L;
             return false;
         }
 
         int previousSelected = inventory.getSelectedSlot();
         int sourcePlateSlot = slot;
         boolean swappedToHotbar = sourcePlateSlot >= 9;
-        if (swappedToHotbar) {
-            inventory.swapSlotWithHotbar(sourcePlateSlot);
-            slot = previousSelected;
-        }
-        inventory.setSelectedSlot(slot);
-        if (!world.setBlockState(feet, plateState, 3)) {
-            if (swappedToHotbar) inventory.swapSlotWithHotbar(sourcePlateSlot);
+        boolean swappedBack = false;
+        try {
+            if (swappedToHotbar) {
+                // The selected sword is moved to sourcePlateSlot and must be
+                // returned in the finally block, even if placement fails.
+                inventory.swapSlotWithHotbar(sourcePlateSlot);
+                slot = previousSelected;
+            }
+            inventory.setSelectedSlot(slot);
+            if (!world.setBlockState(feet, plateState, 3)) {
+                brain.pressurePlateReadyTick = tick + 20L;
+                return false;
+            }
+            BotPlacedBlockTracker.record(world, feet);
+            ItemStack placedPlateStack = inventory.getStack(slot);
+            if (!placedPlateStack.isEmpty()
+                && Registries.ITEM.getId(placedPlateStack.getItem()).getPath().endsWith("pressure_plate")) {
+                placedPlateStack.decrement(1);
+            }
+            world.playSound(null, feet, SoundEvents.BLOCK_STONE_PLACE,
+                SoundCategory.BLOCKS, 0.9f, 1.0f);
+            brain.pressurePlateReadyTick = -1;
+            brain.pressurePlateTarget = null;
+            return true;
+        } finally {
+            if (swappedToHotbar && !swappedBack) {
+                inventory.swapSlotWithHotbar(sourcePlateSlot);
+                swappedBack = true;
+            }
             inventory.setSelectedSlot(previousSelected);
-            brain.pressurePlateReactionTicks = 5 + RANDOM.nextInt(6);
-            return false;
         }
-        BotPlacedBlockTracker.record(world, feet);
-        inventory.getStack(slot).decrement(1);
-        world.playSound(null, feet, SoundEvents.BLOCK_STONE_PLACE,
-            SoundCategory.BLOCKS, 0.9f, 1.0f);
-        if (swappedToHotbar) inventory.swapSlotWithHotbar(sourcePlateSlot);
-        inventory.setSelectedSlot(previousSelected);
-        brain.pressurePlateReactionTicks = -1;
-        return true;
     }
 
     private static void placeWaterBesideTargetWeb(ServerPlayerEntity bot, BlockPos targetFeet, long tick, Brain brain) {
