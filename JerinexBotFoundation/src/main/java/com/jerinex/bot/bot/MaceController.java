@@ -221,8 +221,10 @@ public final class MaceController {
                     return true;
                 }
                 if (tick == combo.startedAt + 1) {
-                    equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
-                        Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
+                    // After launching, briefly select a zero/fast-cooldown item before
+                    // the falling punish. Empty hand is preferred; otherwise use a block
+                    // or a spare wind charge. Do not expose the axe until the hit window.
+                    equipFastCooldownItem(bot);
                     bot.removeStatusEffect(StatusEffects.JUMP_BOOST);
                 }
                 // Hold position during the wind-charge setup to maximize vertical launch height.
@@ -240,10 +242,10 @@ public final class MaceController {
                 // Axe hit first while falling within 3 blocks; mace follows on separate ticks.
                 if (combo.windChargeUsed && target != null && tick >= combo.startedAt + 3
                     && !bot.isOnGround() && bot.getVelocity().y < 0.0
-                    && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0) {
+                    && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0
+                    && isShielding(target)) {
+                    // The axe is selected and swung on this exact falling tick.
                     face(bot, target);
-                    // Never fake an eating action during the fall. Keep the axe hit
-                    // deterministic, then equip the mace on the following tick.
                     equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
                         Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
                     if (!Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath().endsWith("_axe")) {
@@ -265,10 +267,14 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && !isMaceCoolingDown(bot) && has(bot, Items.MACE)) {
                         equip(bot, Items.MACE, server);
-                        if (bot.getMainHandStack().isOf(Items.MACE)) {
+                        if (bot.getMainHandStack().isOf(Items.MACE)
+                            && !bot.isOnGround() && bot.getVelocity().y < 0.0
+                            && bot.squaredDistanceTo(target) <= 9.0) {
+                            // One tick after the axe strike: switch to mace and strike once.
                             face(bot, target);
-                            combo.phase = 6;
-                            combo.actionAt = tick + 1;
+                            heroAttack(bot, target, server);
+                            recordAttack(bot);
+                            combo.phase = 3;
                         } else {
                             combo.phase = 3;
                         }
@@ -484,7 +490,7 @@ public final class MaceController {
         // Eating is only a punish window when the opponent is already at six hearts or less.
         boolean lowHealthEat = target.getHealth() <= 12.0f && holdsGoldenApple(target);
         return target.getHealth() <= 8.0f || lowHealthEat || isCobwebbed(target)
-            || isStandingOnPressurePlate(target) || hasShieldDisabled(target);
+            || isStandingOnPressurePlate(target) || hasShieldDisabled(target) || isShielding(target);
     }
 
     private static boolean isStandingOnPressurePlate(LivingEntity target) {
@@ -552,6 +558,29 @@ public final class MaceController {
     private static boolean has(ServerPlayerEntity bot, net.minecraft.item.Item item) {
         for (int i = 0; i < bot.getInventory().size(); i++) if (bot.getInventory().getStack(i).isOf(item)) return true;
         return false;
+    }
+
+    private static void equipFastCooldownItem(ServerPlayerEntity bot) {
+        // An empty hotbar slot is the fastest option (fist/no item cooldown).
+        for (int slot = 0; slot < 9; slot++) {
+            if (bot.getInventory().getStack(slot).isEmpty()) {
+                bot.getInventory().setSelectedSlot(slot);
+                return;
+            }
+        }
+        // Otherwise use a block, then a spare wind charge, before the axe is needed.
+        for (int slot = 0; slot < 9; slot++) {
+            if (bot.getInventory().getStack(slot).getItem() instanceof net.minecraft.item.BlockItem) {
+                bot.getInventory().setSelectedSlot(slot);
+                return;
+            }
+        }
+        for (int slot = 0; slot < 9; slot++) {
+            if (bot.getInventory().getStack(slot).isOf(Items.WIND_CHARGE)) {
+                bot.getInventory().setSelectedSlot(slot);
+                return;
+            }
+        }
     }
 
     private static void equip(ServerPlayerEntity bot, net.minecraft.item.Item... items) {

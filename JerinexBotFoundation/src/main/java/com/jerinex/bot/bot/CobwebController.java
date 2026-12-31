@@ -768,7 +768,9 @@ public final class CobwebController {
         if (brain.miningPos != null) {
             boolean blockStillWeb = world.getBlockState(brain.miningPos).isOf(Blocks.COBWEB);
             boolean headStillWebbed = headCobweb != null;
-            if (needsToEat || bot.getHealth() < 10.0f || !headStillWebbed || !blockStillWeb
+            // Four hearts or less is an unconditional abort: stop mining now and
+            // return control to food/escape logic, even if the hunger heuristic missed it.
+            if (needsToEat || bot.getHealth() <= 8.0f || !headStillWebbed || !blockStillWeb
                 || tick - brain.miningStartedTick >= 40) {
                 stopDefensiveMining(bot, brain, blockStillWeb);
                 return false;
@@ -778,7 +780,9 @@ public final class CobwebController {
 
         // Defensive mining is strictly limited to a cobweb intersecting the bot's head hitbox.
         // Crosshair, feet, legs, and nearby cobwebs must never trigger this behavior.
-        if (bot.getHealth() < 10.0f || needsToEat || headCobweb == null) return false;
+        // Never begin a mining sequence at four hearts or lower; survival food
+        // and escape take priority over clearing a web.
+        if (bot.getHealth() <= 8.0f || needsToEat || headCobweb == null) return false;
 
         brain.miningPreviousYaw = bot.getYaw();
         brain.miningPreviousPitch = bot.getPitch();
