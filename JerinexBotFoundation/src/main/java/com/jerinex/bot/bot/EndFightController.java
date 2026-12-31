@@ -282,6 +282,7 @@ public final class EndFightController {
         }
 
         boolean perching = isPerching(dragon);
+        if (perching && CartPvpController.tick(bot, dragon, tick)) return;
         MaceController.tickDragonPerch(bot, dragon, tick, server, perching);
         if (perching) {
             bot.stopUsingItem();
