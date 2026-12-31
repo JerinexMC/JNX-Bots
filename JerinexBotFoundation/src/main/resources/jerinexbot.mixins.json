@@ -5,6 +5,7 @@
   "refmap": "jerinexbot-refmap.json",
   "mixins": [
     "PlayerListEntryMixin",
+    "PlayerEntityShieldDelayMixin",
     "ServerPlayerEntityAccessor",
     "SetBlockCommandMixin",
     "FillCommandMixin"
