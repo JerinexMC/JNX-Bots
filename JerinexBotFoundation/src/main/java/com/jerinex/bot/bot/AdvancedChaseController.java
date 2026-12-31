@@ -122,7 +122,10 @@ public final class AdvancedChaseController {
             state.target = target.getUuid();
             MINING.put(bot.getUuid(), state);
         }
-        if (tick < state.nextRouteCheck && state.miningPos != null) return true;
+        if (tick < state.nextRouteCheck && state.miningPos != null) {
+            moveAlongMiningRoute(bot, target);
+            return true;
+        }
         state.nextRouteCheck = tick + 3;
 
         BlockPos next = findNextRouteBlock(bot, target);
@@ -133,9 +136,12 @@ public final class AdvancedChaseController {
                 stopMining(bot, state);
                 return true;
             }
+            // A clear immediate cell is not a reason to freeze. Walk the open
+            // corridor toward the target and rescan; if a new obstruction enters
+            // the feet/head lane, the next scan will start mining it.
             stopMining(bot, state);
-            MINING.remove(bot.getUuid());
-            return false;
+            moveAlongMiningRoute(bot, target);
+            return true;
         }
 
         BlockState block = bot.getEntityWorld().getBlockState(next);
@@ -150,6 +156,9 @@ public final class AdvancedChaseController {
             state.miningPos = next.toImmutable();
             runPlayerCommand(bot, "attack continuous");
         }
+        // Mining and movement must happen together: once the selected block
+        // breaks, the bot should already be pressing into the newly opened lane.
+        moveAlongMiningRoute(bot, target);
         return true;
     }
 
@@ -268,6 +277,28 @@ public final class AdvancedChaseController {
             if (isDiggable(world, cursor.up())) return cursor.up();
         }
         return null;
+    }
+
+    private static void moveAlongMiningRoute(ServerPlayerEntity bot, LivingEntity target) {
+        if (bot == null || target == null || !bot.isAlive() || !target.isAlive()) return;
+        int verticalGap = target.getBlockPos().getY() - bot.getBlockPos().getY();
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        if (verticalGap <= -2) {
+            // Mine down first; don't walk off the current ledge while opening
+            // the vertical shaft toward a lower opponent.
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setSprinting(false);
+            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+            return;
+        }
+        if (toward.lengthSquared() < 1.0E-5) return;
+        toward = toward.normalize();
+        double speed = verticalGap >= 2 ? 0.13 : 0.19;
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(bot.isOnGround() && verticalGap < 2);
+        bot.setVelocity(toward.x * speed, bot.getVelocity().y, toward.z * speed);
     }
 
     private static BlockPos horizontalStep(BlockPos feet, LivingEntity target) {
