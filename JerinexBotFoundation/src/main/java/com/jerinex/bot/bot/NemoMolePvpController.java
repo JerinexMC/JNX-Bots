@@ -3,6 +3,9 @@ package com.jerinex.bot.bot;
 import net.minecraft.block.Block;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.block.HorizontalFacingBlock;
+import net.minecraft.block.WallMountedBlock;
+import net.minecraft.block.enums.WallMountLocation;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.item.BlockItem;
@@ -367,10 +370,22 @@ public final class NemoMolePvpController {
         if (!world.getBlockState(pos).isAir()) return false;
         int slot = findItem(bot, Items.LEVER);
         if (slot < 0) return false;
-        BlockState lever = Blocks.LEVER.getDefaultState();
-        // canPlaceAt rejects unsupported wall/floor/ceiling attachments; never force a floating lever.
-        if (!lever.canPlaceAt(world, pos)) return false;
-        if (!world.setBlockState(pos, lever, 3)) return false;
+        BlockState lever = null;
+        // Try every legal attachment: floor, each wall, and ceiling. Only a
+        // state whose support check succeeds may be placed, so no floating levers.
+        for (WallMountLocation face : WallMountLocation.values()) {
+            for (Direction direction : Direction.Type.HORIZONTAL) {
+                BlockState candidate = Blocks.LEVER.getDefaultState()
+                    .with(WallMountedBlock.FACE, face)
+                    .with(HorizontalFacingBlock.FACING, direction);
+                if (candidate.canPlaceAt(world, pos)) {
+                    lever = candidate;
+                    break;
+                }
+            }
+            if (lever != null) break;
+        }
+        if (lever == null || !world.setBlockState(pos, lever, 3)) return false;
         bot.getInventory().getStack(slot).decrement(1);
         bot.getInventory().markDirty();
         s.ownLevers.add(pos.toImmutable());
