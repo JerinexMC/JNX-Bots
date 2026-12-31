@@ -236,8 +236,11 @@ public final class EndFightController {
     private static boolean buildCrystalCover(ServerPlayerEntity bot, ServerWorld world, State state) {
         BlockPos feet = bot.getBlockPos();
         Vec3d toward = Vec3d.ofCenter(state.crystalPos).subtract(bot.getPos());
-        int dx = Math.abs(toward.x) >= Math.abs(toward.z) ? (toward.x >= 0 ? 1 : -1) : 0;
-        int dz = dx == 0 ? (toward.z >= 0 ? 1 : -1) : 0;
+        int towardX = Math.abs(toward.x) >= Math.abs(toward.z) ? (toward.x >= 0 ? 1 : -1) : 0;
+        int towardZ = towardX == 0 ? (toward.z >= 0 ? 1 : -1) : 0;
+        // Put the first blast shield on the side, not directly in the bow's line.
+        int dx = -towardZ;
+        int dz = towardX;
         BlockPos cover = feet.add(dx, 1, dz);
         if (!world.getBlockState(cover).isReplaceable()) return false;
         int slot = findBuildingBlock(bot, world, cover);
@@ -380,6 +383,9 @@ public final class EndFightController {
     private static void tryTorchEgg(ServerPlayerEntity bot, ServerWorld world, BlockPos egg, State state) {
         if (state.undergroundAttempted || bot.squaredDistanceTo(Vec3d.ofCenter(egg)) > 25.0) return;
         state.undergroundAttempted = true;
+        // Only some bots commit to the underground/torch route; others contest
+        // the surface approach so the group does not behave identically.
+        if (java.util.concurrent.ThreadLocalRandom.current().nextInt(100) >= 35) return;
         BlockPos support = egg.down();
         BlockPos floor = support.down();
         int torchSlot = findItem(bot, Items.TORCH);
