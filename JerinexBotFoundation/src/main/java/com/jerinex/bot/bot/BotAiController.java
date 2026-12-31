@@ -1602,11 +1602,17 @@ public final class BotAiController {
             }
             // Jump resets are imperfect: only react when the bot was facing the opponent,
             // and let stronger armor tiers react more reliably. Side/back hits keep their knockback.
-            float facingYaw = MathHelper.wrapDegrees(target.getYaw() - bot.getYaw());
-            boolean expectingHit = Math.abs(facingYaw) <= 45.0f;
+            // Test whether the bot itself is facing its opponent. Comparing the
+            // opponent's yaw to the bot's yaw was unrelated to hit direction and
+            // suppressed jump resets for otherwise valid knockback trades.
+            double towardX = target.getX() - bot.getX();
+            double towardZ = target.getZ() - bot.getZ();
+            float targetBearing = (float)(Math.atan2(towardZ, towardX) * 180.0 / Math.PI) - 90.0f;
+            float facingYaw = MathHelper.wrapDegrees(targetBearing - bot.getYaw());
+            boolean expectingHit = Math.abs(facingYaw) <= 55.0f;
             float resetChance = isHighTierThree(bot) ? 0.70f : 0.40f;
             if (resetJump && bot.isOnGround() && expectingHit && RANDOM.nextFloat() < resetChance) {
-                bot.addVelocity(0.0, 0.42, 0.0);
+                bot.jump();
                 state.hitsSinceJumpReset = 0;
                 state.nextRandomJumpAt = 4 + RANDOM.nextInt(7);
             }
