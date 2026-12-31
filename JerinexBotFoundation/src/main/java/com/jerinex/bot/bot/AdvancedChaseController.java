@@ -188,7 +188,8 @@ public final class AdvancedChaseController {
     private static boolean isDiggable(World world, BlockPos pos) {
         BlockState state = world.getBlockState(pos);
         String id = Registries.BLOCK.getId(state.getBlock()).getPath();
-        return !state.isAir() && state.getHardness(world, pos) >= 0
+        return !state.isAir() && !state.getCollisionShape(world, pos).isEmpty()
+            && state.getHardness(world, pos) >= 0
             && !state.isOf(Blocks.OBSIDIAN) && !state.isOf(Blocks.CRYING_OBSIDIAN)
             && !state.isOf(Blocks.NETHER_WART_BLOCK) && !state.isOf(Blocks.WARPED_WART_BLOCK)
             && !id.endsWith("_wool") && !state.isOf(Blocks.BEDROCK)
