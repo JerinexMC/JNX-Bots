@@ -292,28 +292,22 @@ public final class EndFightController {
             return;
         }
 
-        double distance = bot.squaredDistanceTo(dragon);
-        if (distance > 25.0) {
-            equip(bot, Items.BOW);
-            Vec3d aim = dragon.getPos().add(0, dragon.getHeight() * 0.62 + Math.min(2.0, Math.sqrt(distance) * 0.025), 0);
-            face(bot, aim);
-            if (!bot.getMainHandStack().isOf(Items.BOW)) return;
-            if (!bot.isUsingItem()) {
-                bot.setCurrentHand(Hand.MAIN_HAND);
-                state.bowCharge = 0;
-            } else if (++state.bowCharge >= 20) {
-                bot.stopUsingItem();
-                state.bowCharge = 0;
-            }
-        } else {
+        // While airborne, keep using the bow even at close range. The dragon
+        // is a melee target only during its sitting/perching phases above.
+        equip(bot, Items.BOW);
+        Vec3d aim = dragon.getPos().add(0,
+            dragon.getHeight() * 0.62 + Math.min(2.0, bot.squaredDistanceTo(dragon) * 0.0025), 0);
+        face(bot, aim);
+        if (!bot.getMainHandStack().isOf(Items.BOW)) {
+            moveToward(bot, dragon.getPos(), 0.22);
+            return;
+        }
+        if (!bot.isUsingItem()) {
+            bot.setCurrentHand(Hand.MAIN_HAND);
+            state.bowCharge = 0;
+        } else if (++state.bowCharge >= 20) {
             bot.stopUsingItem();
-            equip(bot, Items.DIAMOND_SWORD, Items.NETHERITE_SWORD, Items.IRON_SWORD,
-                Items.STONE_SWORD, Items.WOODEN_SWORD, Items.GOLDEN_SWORD);
-            face(bot, dragon.getPos().add(0, dragon.getHeight() * 0.5, 0));
-            if (distance <= 16.0) {
-                bot.attack(dragon);
-                bot.swingHand(Hand.MAIN_HAND);
-            } else moveToward(bot, dragon.getPos(), 0.30);
+            state.bowCharge = 0;
         }
     }
 
@@ -327,7 +321,11 @@ public final class EndFightController {
     private static void tickEggPvp(ServerPlayerEntity bot, ServerWorld world, State state, long tick) {
         if (state.eggSearchCooldown > 0) state.eggSearchCooldown--;
         if (state.targetSearchCooldown > 0) state.targetSearchCooldown--;
-        BlockPos egg = findEgg(world, bot.getBlockPos(), 48);
+        BlockPos egg = null;
+        if (state.eggSearchCooldown == 0) {
+            state.eggSearchCooldown = 30;
+            egg = findEgg(world, bot.getBlockPos(), 48);
+        }
         if (egg != null) {
             state.eggGuess = egg;
             double distance = bot.squaredDistanceTo(Vec3d.ofCenter(egg));
@@ -354,15 +352,14 @@ public final class EndFightController {
                 }
                 return;
             }
-        } else if (state.eggSearchCooldown == 0) {
-            state.eggSearchCooldown = 30;
+        } else if (state.eggGuess == null || bot.squaredDistanceTo(Vec3d.ofCenter(state.eggGuess)) < 36.0) {
             // Deliberately imperfect search: each bot samples a local direction
             // and advances in stages rather than receiving a global egg coordinate.
             if (state.eggGuess == null) state.eggGuess = bot.getBlockPos().add(
                 (java.util.concurrent.ThreadLocalRandom.current().nextInt(49) - 24), 0, (java.util.concurrent.ThreadLocalRandom.current().nextInt(49) - 24));
             else if (bot.squaredDistanceTo(Vec3d.ofCenter(state.eggGuess)) < 36.0) {
                 state.eggGuess = state.eggGuess.add(java.util.concurrent.ThreadLocalRandom.current().nextInt(25) - 12, 0,
-                    bot.getRandom().nextInt(25) - 12);
+                    java.util.concurrent.ThreadLocalRandom.current().nextInt(25) - 12);
             }
             moveToward(bot, Vec3d.ofCenter(state.eggGuess), 0.22);
         }
