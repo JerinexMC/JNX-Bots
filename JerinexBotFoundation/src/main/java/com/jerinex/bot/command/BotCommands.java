@@ -19,6 +19,16 @@ public final class BotCommands {
     private BotCommands() {}
 
     public static void register(CommandDispatcher<ServerCommandSource> dispatcher) {
+        dispatcher.register(literal("pvpserver")
+            .then(argument("enabled", BoolArgumentType.bool())
+                .executes(context -> {
+                    boolean enabled = BoolArgumentType.getBool(context, "enabled");
+                    com.jerinex.bot.config.PvpServerMode.setEnabled(enabled);
+                    context.getSource().sendFeedback(() -> Text.literal(
+                        "PvP server timing " + (enabled ? "enabled" : "disabled")
+                            + " (5-tick shield activation rule)."), true);
+                    return 1;
+                })));
         dispatcher.register(
             literal("bot")
                 .then(literal("spawn")
