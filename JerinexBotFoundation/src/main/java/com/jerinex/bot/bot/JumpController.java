@@ -10,7 +10,6 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.world.RaycastContext;
-import net.minecraft.world.Heightmap;
 import net.minecraft.world.World;
 
 import java.util.ArrayList;
@@ -24,6 +23,7 @@ import java.util.UUID;
 public final class JumpController {
     private static final Map<String, Ambush> BAIT_OWNERS = new HashMap<>();
     private static final Map<String, UUID> INVIS_PENDING = new HashMap<>();
+    private static final Map<String, UUID> TARGET_PENDING = new HashMap<>();
 
     private static final class Ambush {
         final ServerPlayerEntity target;
@@ -74,6 +74,7 @@ public final class JumpController {
                 BotManager.giveKitWhenRegistered(name, kit.equalsIgnoreCase("random")
                     ? BotKitManager.randomKit() : kit, source.getServer());
                 BotAiController.setTarget(name, target);
+                TARGET_PENDING.put(name.toLowerCase(Locale.ROOT), target.getUuid());
                 spawnedBaits.add(name.toLowerCase(Locale.ROOT));
                 if (invisible) INVIS_PENDING.put(name.toLowerCase(Locale.ROOT), target.getUuid());
                 spawned++;
@@ -104,6 +105,7 @@ public final class JumpController {
                 BotManager.giveKitWhenRegistered(name, ambush.kit.equalsIgnoreCase("random")
                     ? BotKitManager.randomKit() : ambush.kit, ambush.source.getServer());
                 BotAiController.setTarget(name, ambush.target);
+                TARGET_PENDING.put(name.toLowerCase(Locale.ROOT), ambush.target.getUuid());
                 if (ambush.reserveInvisible) INVIS_PENDING.put(name.toLowerCase(Locale.ROOT), ambush.target.getUuid());
             } catch (Exception ignored) { }
         }
@@ -111,6 +113,19 @@ public final class JumpController {
 
     /** Applies invisibility after asynchronous HeroBot registration completes. */
     public static void tick(MinecraftServer server) {
+        // HeroBot registration can complete after playerspawn returns. Re-apply
+        // the jump target once the fake player is actually online and registered.
+        var targetIterator = TARGET_PENDING.entrySet().iterator();
+        while (targetIterator.hasNext()) {
+            var entry = targetIterator.next();
+            ServerPlayerEntity bot = BotManager.get(entry.getKey());
+            if (bot == null) continue;
+            var targetEntity = server.getOverworld().getEntity(entry.getValue());
+            if (targetEntity instanceof ServerPlayerEntity target && target.isAlive()) {
+                BotAiController.setTarget(bot.getName().getString(), target);
+            }
+            targetIterator.remove();
+        }
         var iterator = INVIS_PENDING.entrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -152,7 +167,7 @@ public final class JumpController {
                     if (!world.getBlockState(feet).isAir() || !world.getBlockState(feet.up()).isAir()) continue;
                     if (!world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
                     if (floor.getCollisionShape(world, feet.down()).isEmpty()) continue;
-                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() >= world.getTopY(Heightmap.Type.WORLD_SURFACE, feet.getX(), feet.getZ()) - 2) continue;
+                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() >= world.getTopY() - 1) continue;
                     if (requireCover) {
                         Vec3d from = observer.getEyePos();
                         Vec3d to = Vec3d.ofCenter(feet).add(0.0, 0.8, 0.0);
