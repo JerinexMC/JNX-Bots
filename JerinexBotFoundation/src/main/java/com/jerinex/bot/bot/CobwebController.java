@@ -843,6 +843,7 @@ public final class CobwebController {
     private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain, boolean maceThreat) {
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
         boolean moleMode = MoleModeController.isActive(bot);
+        if (brain.webBubbleInterferencePos != null && tick < brain.webBubbleInterferenceTick) return true;
         if (brain.webBubbleInterferencePos != null && tick >= brain.webBubbleInterferenceTick) {
             BlockPos blocked = brain.webBubbleInterferencePos;
             BlockState blockedState = bot.getEntityWorld().getBlockState(blocked);
