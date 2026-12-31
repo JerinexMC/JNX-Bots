@@ -352,14 +352,13 @@ public final class EndFightController {
                 }
                 return;
             }
-        } else if (state.eggGuess == null || bot.squaredDistanceTo(Vec3d.ofCenter(state.eggGuess)) < 36.0) {
+        } else {
             // Deliberately imperfect search: each bot samples a local direction
             // and advances in stages rather than receiving a global egg coordinate.
-            if (state.eggGuess == null) state.eggGuess = bot.getBlockPos().add(
-                (java.util.concurrent.ThreadLocalRandom.current().nextInt(49) - 24), 0, (java.util.concurrent.ThreadLocalRandom.current().nextInt(49) - 24));
-            else if (bot.squaredDistanceTo(Vec3d.ofCenter(state.eggGuess)) < 36.0) {
-                state.eggGuess = state.eggGuess.add(java.util.concurrent.ThreadLocalRandom.current().nextInt(25) - 12, 0,
-                    java.util.concurrent.ThreadLocalRandom.current().nextInt(25) - 12);
+            if (state.eggGuess == null || bot.squaredDistanceTo(Vec3d.ofCenter(state.eggGuess)) < 36.0) {
+                state.eggGuess = bot.getBlockPos().add(
+                    java.util.concurrent.ThreadLocalRandom.current().nextInt(49) - 24, 0,
+                    java.util.concurrent.ThreadLocalRandom.current().nextInt(49) - 24);
             }
             moveToward(bot, Vec3d.ofCenter(state.eggGuess), 0.22);
         }
