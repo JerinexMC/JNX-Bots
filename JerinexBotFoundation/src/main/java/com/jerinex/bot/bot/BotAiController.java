@@ -1245,7 +1245,7 @@ public final class BotAiController {
                 equipBestAxe(bot);
             }
         } else {
-            boolean hadHeldShield = state.enemyShieldHoldTicks >= 3;
+            boolean hadHeldShield = state.enemyShieldHoldTicks >= 1;
             if (state.shieldBreakWaitTicks >= 0 && distance <= 3.0) {
                 state.unshieldPunishReady = true;
                 state.shieldBreakWaitTicks = -1;
@@ -1265,7 +1265,7 @@ public final class BotAiController {
         boolean canBreak = enemyShielding && axeAvailable && distance <= 3.2
             && state.backstabPositioned;
         if (enemyShielding && axeAvailable && distance <= 4.0
-            && state.enemyShieldHoldTicks >= (difficulty.equals("hard") ? 5 : 12)
+            && state.enemyShieldHoldTicks >= (difficulty.equals("hard") ? 1 : 2)
             && !state.positioningForBackstab && !state.backstabPositioned && !state.axeBreakReady) {
             // Hard bots commit to axe breaks much more often instead of repeatedly
             // swinging a sword into the shield. Occasional flanks remain possible.
