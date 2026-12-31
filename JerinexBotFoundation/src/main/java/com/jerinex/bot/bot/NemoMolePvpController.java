@@ -15,6 +15,7 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
@@ -495,6 +496,13 @@ public final class NemoMolePvpController {
             String id = Registries.BLOCK.getId(item.getBlock()).getPath();
             if (id.endsWith("_wool") || id.equals("obsidian") || id.equals("crying_obsidian")
                 || id.equals("nether_wart_block")) return i;
+        }
+        return -1;
+    }
+
+    private static int findItem(ServerPlayerEntity bot, net.minecraft.item.Item item) {
+        for (int i = 0; i < bot.getInventory().size(); i++) {
+            if (bot.getInventory().getStack(i).isOf(item)) return i;
         }
         return -1;
     }
