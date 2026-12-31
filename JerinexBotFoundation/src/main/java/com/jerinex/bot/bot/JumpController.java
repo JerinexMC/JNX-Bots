@@ -51,8 +51,10 @@ public final class JumpController {
             "decoy", "waves", "mixed").contains(mode)) return 0;
 
         int baitCount = switch (mode) {
+            // Rush/invis are an ambush: send one lead bot first, then release
+            // every reserve together when that lead bot takes damage.
+            case "rush", "invis", "decoy" -> 1;
             case "spread", "fakeout" -> Math.min(names.size(), Math.max(1, Math.min(4, (names.size() + 3) / 4)));
-            case "decoy" -> 1;
             case "waves" -> Math.min(names.size(), Math.max(1, (names.size() + 1) / 2));
             default -> names.size();
         };
