@@ -494,6 +494,7 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
+            if (TrappedTargetBowController.tick(bot, target)) continue;
             // React only to a real opponent cobweb placement (inventory decrease + new world block).
             // This intentionally does not react to predicted/hit/stun web logic or the bot's own web bubble.
             if (tickOpponentCobwebDodge(bot, target, id, serverTick)) continue;
