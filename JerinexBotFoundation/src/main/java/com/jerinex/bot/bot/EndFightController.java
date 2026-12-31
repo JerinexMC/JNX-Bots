@@ -347,7 +347,7 @@ public final class EndFightController {
                     } else moveToward(bot, threat.getPos(), 0.30);
                     return;
                 }
-                tryTorchEgg(bot, world, egg, state);
+                if (tryTorchEgg(bot, world, egg, state)) return;
                 if (distance > 2.5) moveToward(bot, Vec3d.ofCenter(egg), 0.26);
                 else {
                     // Mine the egg only after reaching its vicinity.
@@ -382,14 +382,14 @@ public final class EndFightController {
         } else bot.setSneaking(false);
     }
 
-    private static void tryTorchEgg(ServerPlayerEntity bot, ServerWorld world, BlockPos egg, State state) {
+    private static boolean tryTorchEgg(ServerPlayerEntity bot, ServerWorld world, BlockPos egg, State state) {
         if (!state.undergroundAttempted) {
             state.undergroundAttempted = true;
             // Only some bots commit to the underground/torch route; others contest
             // the surface approach so the group does not behave identically.
             state.undergroundRoute = java.util.concurrent.ThreadLocalRandom.current().nextInt(100) < 35;
         }
-        if (!state.undergroundRoute) return;
+        if (!state.undergroundRoute) return false;
 
         // Dig a real descending tunnel and approach the egg's underside instead
         // of simply teleporting or assuming its exact position from far away.
@@ -411,7 +411,7 @@ public final class EndFightController {
                 bot.setVelocity(velocity.x, -0.12, velocity.z);
             }
             if (++state.undergroundTicks > 240) state.undergroundRoute = false;
-            return;
+            return state.undergroundRoute;
         }
 
         BlockPos support = egg.down();
@@ -431,6 +431,7 @@ public final class EndFightController {
         } else if (world.getBlockState(support).isSolidBlock(world, support)) {
             world.breakBlock(support, true, bot);
         }
+        return true;
     }
 
     private static BlockPos findEgg(ServerWorld world, BlockPos center, int radius) {
