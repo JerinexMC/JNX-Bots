@@ -490,7 +490,7 @@ public final class MaceController {
         // Eating is only a punish window when the opponent is already at six hearts or less.
         boolean lowHealthEat = target.getHealth() <= 12.0f && holdsGoldenApple(target);
         return target.getHealth() <= 8.0f || lowHealthEat || isCobwebbed(target)
-            || isStandingOnPressurePlate(target) || hasShieldDisabled(target);
+            || isStandingOnPressurePlate(target) || hasShieldDisabled(target) || isShielding(target);
     }
 
     private static boolean isStandingOnPressurePlate(LivingEntity target) {
