@@ -3783,6 +3783,7 @@ public final class BotAiController {
 
     private static void stop(ServerPlayerEntity bot) {
         if (bot == null) return;
+        TrappedTargetBowController.reset(bot);
         NnStyleController.reset(bot);
         State state = STATES.get(key(bot.getName().getString()));
         if (state != null) {
