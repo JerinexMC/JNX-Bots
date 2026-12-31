@@ -78,6 +78,7 @@ public final class JumpController {
             try {
                 BotManager.spawnAt(name, source, difficulty,
                     new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
+                assignJumpTeam(source, name, i);
                 BotManager.giveKitWhenRegistered(name, kit.equalsIgnoreCase("random")
                     ? BotKitManager.randomKit() : kit, source.getServer());
                 BotAiController.setTarget(name, target);
@@ -92,6 +93,24 @@ public final class JumpController {
             for (String baitName : spawnedBaits) BAIT_OWNERS.put(baitName, ambush);
         }
         return spawned;
+    }
+
+    private static void assignJumpTeam(ServerCommandSource source, String botName, int index) {
+        String teamName = "Jump" + (Math.floorMod(index, 5) + 1);
+        try {
+            var dispatcher = source.getServer().getCommandManager().getDispatcher();
+            var serverSource = source.getServer().getCommandSource();
+            if (source.getServer().getScoreboard().getTeam(teamName) == null) {
+                dispatcher.execute("team add " + teamName, serverSource);
+            }
+            dispatcher.execute("team join " + teamName + " " + botName, serverSource);
+        } catch (Exception ignored) {
+            // A pre-existing team is fine; only the membership operation matters.
+            try {
+                source.getServer().getCommandManager().getDispatcher().execute(
+                    "team join " + teamName + " " + botName, source.getServer().getCommandSource());
+            } catch (Exception ignoredAgain) { }
+        }
     }
 
     /** Called when an active bait bot takes damage; releases its hidden reserve squad. */
@@ -111,6 +130,7 @@ public final class JumpController {
             try {
                 BotManager.spawnAt(name, ambush.source, ambush.difficulty,
                     new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
+                assignJumpTeam(ambush.source, name, index - 1);
                 BotManager.giveKitWhenRegistered(name, ambush.kit.equalsIgnoreCase("random")
                     ? BotKitManager.randomKit() : ambush.kit, ambush.source.getServer());
                 BotAiController.setTarget(name, ambush.target);
