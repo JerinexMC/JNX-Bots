@@ -1561,6 +1561,7 @@ public final class BotAiController {
 
         if (targetHealth < state.targetHealth - 0.01f) {
             CobwebController.recordSuccessfulHit(bot, target);
+            NemoMolePvpController.onSuccessfulHit(bot, target);
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
