@@ -1319,6 +1319,11 @@ public final class CobwebController {
         return -1;
     }
 
+    private static boolean isLeverOrButton(BlockState state) {
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath();
+        return id.endsWith("lever") || id.endsWith("_button");
+    }
+
     private static boolean isSafePlacement(World world, BlockPos pos) {
         BlockState existing = world.getBlockState(pos);
         if (!(existing.isAir() || existing.isOf(Blocks.SHORT_GRASS) || existing.isOf(Blocks.TALL_GRASS)
