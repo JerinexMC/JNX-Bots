@@ -503,8 +503,11 @@ public final class EndFightController {
             if (d <= 16.0) {
                 equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD,
                     Items.STONE_SWORD, Items.WOODEN_SWORD);
-                bot.attack(target);
-                bot.swingHand(Hand.MAIN_HAND);
+                if (state.attackCooldown == 0) {
+                    bot.attack(target);
+                    bot.swingHand(Hand.MAIN_HAND);
+                    state.attackCooldown = 8 + RANDOM.nextInt(5);
+                }
             } else moveToward(bot, entityPos(target), 0.30);
         } else bot.setSneaking(false);
     }
