@@ -88,6 +88,9 @@ public final class CobwebController {
         boolean webBubbleActive;
         boolean webBubbleFinalFeetPending;
         boolean webBubbleWaterPending;
+        BlockPos webBubbleInterferencePos;
+        long webBubbleInterferenceTick = -1L;
+        boolean webBubbleInterferenceWaterPlaced;
         int webBubbleFoodUsesRemaining;
         boolean webBubbleFoodActive;
         int webBubblePreviousSlot = -1;
@@ -839,6 +842,24 @@ public final class CobwebController {
 
     private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain, boolean maceThreat) {
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
+        boolean moleMode = MoleModeController.isActive(bot);
+        if (brain.webBubbleInterferencePos != null && tick >= brain.webBubbleInterferenceTick) {
+            BlockPos blocked = brain.webBubbleInterferencePos;
+            BlockState blockedState = bot.getEntityWorld().getBlockState(blocked);
+            if (!brain.webBubbleInterferenceWaterPlaced) {
+                if (isLeverOrButton(blockedState)) {
+                    bot.getEntityWorld().setBlockState(blocked, Blocks.WATER.getDefaultState(), 3);
+                    brain.webBubbleInterferenceWaterPlaced = true;
+                    brain.webBubbleInterferenceTick = tick + 1L;
+                    return true;
+                }
+                brain.webBubbleInterferencePos = null;
+            } else {
+                if (blockedState.isOf(Blocks.WATER)) bot.getEntityWorld().setBlockState(blocked, Blocks.AIR.getDefaultState(), 3);
+                brain.webBubbleInterferencePos = null;
+                brain.webBubbleInterferenceWaterPlaced = false;
+            }
+        }
         boolean lowHealthKnockbackBubble = brain.lowHealthWebKnockbackBubblePending
             && bot.getHealth() <= 8.0f
             && System.currentTimeMillis() - brain.lowHealthWebKnockbackAtMs <= 1500L
@@ -846,7 +867,7 @@ public final class CobwebController {
         if (brain.lowHealthWebKnockbackBubblePending && !lowHealthKnockbackBubble) {
             brain.lowHealthWebKnockbackBubblePending = false;
         }
-        if (!maceThreat && !lowHealthKnockbackBubble && (!profile.webBubble || !profile.wateringAway)) return false;
+        if (!moleMode && !maceThreat && !lowHealthKnockbackBubble && (!profile.webBubble || !profile.wateringAway)) return false;
         ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
         boolean hasHelmet = !helmet.isEmpty();
         if (hasHelmet) {
@@ -893,7 +914,7 @@ public final class CobwebController {
             return true;
         }
 
-        if ((!maceThreat && !lowHealthKnockbackBubble && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
+        if ((!moleMode && !maceThreat && !lowHealthKnockbackBubble && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
                 || countNearbyPlayers(bot, 5.0) < 2))
             || brain.webBubbleWaterPending || brain.waterPos != null || bot.isUsingItem()
             || tick - brain.lastWebBubbleTick < 40
@@ -904,6 +925,16 @@ public final class CobwebController {
         BlockPos feet = bot.getBlockPos();
         BlockPos head = feet.up();
         World world = bot.getEntityWorld();
+        if (moleMode) {
+            BlockPos blocked = isLeverOrButton(world.getBlockState(feet)) ? feet
+                : isLeverOrButton(world.getBlockState(head)) ? head : null;
+            if (blocked != null) {
+                brain.webBubbleInterferencePos = blocked.toImmutable();
+                brain.webBubbleInterferenceTick = tick + 3L + RANDOM.nextInt(3); // 3–5 ticks
+                brain.webBubbleInterferenceWaterPlaced = false;
+                return true;
+            }
+        }
         if (!isSafePlacement(world, feet)) return false;
         if (!world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3)) return false;
         BotPlacedBlockTracker.record(world, feet);
