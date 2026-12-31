@@ -92,7 +92,7 @@ public final class MaceController {
             state.dragon = dragon.getUuid();
             DRAGON_MACE.put(bot.getUuid(), state);
             faceDown(bot);
-            equip(bot, Items.WIND_CHARGE, server);
+            equip(bot, server, Items.WIND_CHARGE);
             return true;
         }
 
@@ -117,8 +117,8 @@ public final class MaceController {
         }
         if (state.phase == 1) {
             if (tick >= state.actionTick) {
-                equip(bot, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
-                    Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE, server);
+                equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
+                    Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
                 state.phase = 2;
             }
             if (!bot.isOnGround() && bot.getVelocity().y < 0.0
@@ -138,7 +138,7 @@ public final class MaceController {
                 equipBestSword(bot, server);
                 return false;
             }
-            equip(bot, Items.MACE, server);
+            equip(bot, server, Items.MACE);
             state.phase = 3;
             state.actionTick = tick + 1;
             return true;
