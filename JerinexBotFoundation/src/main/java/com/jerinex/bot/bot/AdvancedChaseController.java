@@ -337,16 +337,31 @@ public final class AdvancedChaseController {
         }
         if (slot < 0) return false;
         int selected = inventory.getSelectedSlot();
-        if (slot >= 9) {
+        int sourceSlot = slot;
+        boolean swapped = slot >= 9;
+        if (swapped) {
             inventory.swapSlotWithHotbar(slot);
             slot = selected;
         }
         inventory.setSelectedSlot(slot);
         ItemStack stack = inventory.getStack(slot);
-        BlockState block = ((BlockItem) stack.getItem()).getBlock().getDefaultState();
-        if (!world.setBlockState(place, block, 3)) return false;
+        // Re-check after swapping: inventory contents can change between selection
+        // and placement. Never cast an arbitrary item to BlockItem.
+        if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem blockItem)) {
+            if (swapped) inventory.swapSlotWithHotbar(sourceSlot);
+            inventory.setSelectedSlot(selected);
+            return false;
+        }
+        BlockState block = blockItem.getBlock().getDefaultState();
+        if (!world.setBlockState(place, block, 3)) {
+            if (swapped) inventory.swapSlotWithHotbar(sourceSlot);
+            inventory.setSelectedSlot(selected);
+            return false;
+        }
         BotPlacedBlockTracker.record(world, place);
         stack.decrement(1);
+        if (swapped) inventory.swapSlotWithHotbar(sourceSlot);
+        inventory.setSelectedSlot(selected);
         inventory.markDirty();
         bot.playerScreenHandler.sendContentUpdates();
         state.lastBridgePos = place.toImmutable();
