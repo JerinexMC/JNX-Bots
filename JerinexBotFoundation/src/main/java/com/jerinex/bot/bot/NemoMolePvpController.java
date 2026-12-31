@@ -43,6 +43,7 @@ public final class NemoMolePvpController {
         int fallWaitY;
         int selectedSlotBeforeRetry = -1;
         boolean retryChangedSlot;
+        boolean retryWaterPlaced;
         boolean offhandActive;
         ItemStack previousOffhand = ItemStack.EMPTY;
         int cobwebSourceSlot = -1;
@@ -96,12 +97,27 @@ public final class NemoMolePvpController {
         // water bucket is selected in the hotbar for the requested visual behavior.
         if (s.retryPos != null && tick >= s.retryTick) {
             BlockState atRetry = world.getBlockState(s.retryPos);
-            if ((atRetry.isOf(Blocks.WATER) || isLeverOrButton(atRetry))
-                && near(bot, s.retryPos) && visible(bot, s.retryPos)) {
-                world.setBlockState(s.retryPos, Blocks.AIR.getDefaultState(), 3);
-                if (s.retry == Retry.WEB) placeWeb(bot, s.retryPos);
-                else if (s.retry == Retry.PLATE) placePlate(bot, s.retryPos);
-                else if (s.retry == Retry.MOLE) placeMole(bot, s.retryPos);
+            if (near(bot, s.retryPos) && visible(bot, s.retryPos)) {
+                if (s.retry == Retry.WEB && isLeverOrButton(atRetry) && !s.retryWaterPlaced) {
+                    // Head-web healing: wait ten ticks, water the interfering lever/button,
+                    // then clear the water on the following tick and web the opened cell.
+                    world.setBlockState(s.retryPos, Blocks.WATER.getDefaultState(), 3);
+                    s.retryWaterPlaced = true;
+                    s.retryTick = tick + 1L;
+                    return true;
+                }
+                if (s.retry == Retry.WEB && s.retryWaterPlaced && atRetry.isOf(Blocks.WATER)) {
+                    world.setBlockState(s.retryPos, Blocks.AIR.getDefaultState(), 3);
+                    if (world.getBlockState(s.retryPos).isAir()) placeWeb(bot, s.retryPos);
+                } else if (s.retry == Retry.WEB && atRetry.isAir()) {
+                    placeWeb(bot, s.retryPos);
+                } else if (s.retry == Retry.PLATE && (atRetry.isOf(Blocks.WATER) || isLeverOrButton(atRetry))) {
+                    world.setBlockState(s.retryPos, Blocks.AIR.getDefaultState(), 3);
+                    placePlate(bot, s.retryPos);
+                } else if (s.retry == Retry.MOLE && (atRetry.isOf(Blocks.WATER) || isLeverOrButton(atRetry))) {
+                    world.setBlockState(s.retryPos, Blocks.AIR.getDefaultState(), 3);
+                    placeMole(bot, s.retryPos);
+                }
             }
             if (s.retryChangedSlot && s.selectedSlotBeforeRetry >= 0) {
                 bot.getInventory().setSelectedSlot(s.selectedSlotBeforeRetry);
@@ -109,6 +125,7 @@ public final class NemoMolePvpController {
             s.retryPos = null;
             s.retry = null;
             s.retryChangedSlot = false;
+            s.retryWaterPlaced = false;
             s.selectedSlotBeforeRetry = -1;
         }
 
@@ -278,7 +295,8 @@ public final class NemoMolePvpController {
             || !visible(bot, pos)) return;
         s.retryPos = pos;
         s.retry = retry;
-        s.retryTick = retry == Retry.WEB ? tick + 5 + RANDOM.nextInt(6) : tick + 3 + RANDOM.nextInt(3); // head web 5–10; other actions 3–5 ticks
+        s.retryTick = retry == Retry.WEB ? tick + 10L : tick + 3 + RANDOM.nextInt(3); // head-web healing waits ten ticks; other actions 3–5 ticks
+        s.retryWaterPlaced = false;
         int waterSlot = findHotbarItem(bot, Items.WATER_BUCKET);
         if (waterSlot >= 0) {
             s.selectedSlotBeforeRetry = bot.getInventory().getSelectedSlot();
