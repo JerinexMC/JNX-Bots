@@ -36,7 +36,7 @@ import java.util.UUID;
 public final class EndFightController {
     private enum Stage { CRYSTALS, DRAGON, EGG_PVP }
     private static final Map<UUID, State> STATES = new HashMap<>();
-    private static final int SEARCH_RADIUS = 192;
+    private static final int SEARCH_RADIUS = 512;
 
     private static final class State {
         Stage stage = Stage.CRYSTALS;
