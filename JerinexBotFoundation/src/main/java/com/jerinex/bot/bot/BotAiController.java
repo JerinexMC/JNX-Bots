@@ -996,7 +996,7 @@ public final class BotAiController {
                     && target.getActiveItem().isOf(Items.SHIELD));
             // Never let ordinary sword auto-attack waste hits on an active shield.
             // Shield hits are permitted only when the axe-break / counter state explicitly authorizes them.
-            boolean shieldBreakAttackAuthorized = state.axeBreakReady || state.shieldCounterReady;
+            boolean shieldBreakAttackAuthorized = state.axeBreakReady || state.shieldCounterReady || state.unshieldPunishReady;
             boolean mayAttack = (normalAttackAllowed || urgentShieldFollowup)
                 && (!targetCurrentlyShielding || shieldBreakAttackAuthorized)
                 && !priorityAction && distance <= (urgentShieldFollowup ? 3.0 : attackRange)
@@ -1459,7 +1459,7 @@ public final class BotAiController {
         }
         if (state.firstEncounterAxeActive) {
             equipBestAxe(bot);
-        } else if (state.axeBreakReady) {
+        } else if (state.axeBreakReady || (enemyShielding && state.unshieldPunishReady)) {
             equipBestAxe(bot);
         } else {
             equipBestSword(bot);
