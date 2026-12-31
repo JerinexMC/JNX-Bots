@@ -3727,7 +3727,7 @@ public final class BotAiController {
     /** Reject a short movement segment if it would enter a cobweb at feet or head height. */
     private static boolean isCobwebInMovementPath(ServerPlayerEntity bot, Vec3d movement) {
         if (bot == null || movement == null || movement.horizontalLengthSquared() < 0.0004) return false;
-        Vec3d start = bot.getPos();
+        Vec3d start = new Vec3d(bot.getX(), bot.getY(), bot.getZ());
         Vec3d direction = new Vec3d(movement.x, 0.0, movement.z).normalize();
         // Sample the next ~1.2 blocks in small increments so diagonal strafes
         // cannot clip a web that a destination-only check would miss.
