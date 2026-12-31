@@ -180,6 +180,16 @@ public final class MaceController {
 
         if (combo != null) {
             if (combo.phase == 1) {
+                // A wind-charge setup that is interrupted or never launches must not
+                // hold the entire combat loop hostage indefinitely.
+                if (!combo.started && tick - combo.startedAt > 12L) {
+                    finish(bot, server);
+                    return false;
+                }
+                if (combo.started && tick - combo.startedAt > 45L) {
+                    finish(bot, server);
+                    return false;
+                }
                 if (!combo.started) {
                     if (tick < combo.actionAt) return true;
                     if (!combo.aimedDown) {
@@ -202,6 +212,10 @@ public final class MaceController {
                     var windChargeResult = bot.interactionManager.interactItem(
                         bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
                     combo.windChargeUsed = windChargeResult.isAccepted();
+                    if (!combo.windChargeUsed) {
+                        finish(bot, server);
+                        return false;
+                    }
                     combo.started = true;
                     combo.startedAt = tick;
                     return true;
