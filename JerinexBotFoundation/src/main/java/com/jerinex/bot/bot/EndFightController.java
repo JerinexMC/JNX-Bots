@@ -1,0 +1,479 @@
+package com.jerinex.bot.bot;
+
+import net.minecraft.block.BlockState;
+import net.minecraft.block.Blocks;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.boss.dragon.EnderDragonEntity;
+import net.minecraft.entity.boss.dragon.phase.DragonPhaseTypes;
+import net.minecraft.entity.decoration.EndCrystalEntity;
+import net.minecraft.entity.mob.EndermanEntity;
+import net.minecraft.entity.player.PlayerInventory;
+import net.minecraft.item.BlockItem;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.server.world.ServerWorld;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Dedicated End encounter state machine. It owns the bot's tick while an End
+ * fight is active so the ordinary nearest-player combat loop cannot interrupt
+ * crystal clearing or attack the dragon before its healing crystals are gone.
+ */
+public final class EndFightController {
+    private enum Stage { CRYSTALS, DRAGON, EGG_PVP }
+    private static final Map<UUID, State> STATES = new HashMap<>();
+    private static final int SEARCH_RADIUS = 96;
+
+    private static final class State {
+        Stage stage = Stage.CRYSTALS;
+        UUID crystal;
+        BlockPos crystalPos;
+        BlockPos pillarBase;
+        BlockPos eggGuess;
+        int towerCooldown;
+        int coverCooldown;
+        int bowCharge;
+        int bowCooldown;
+        int targetSearchCooldown;
+        int eggSearchCooldown;
+        int lostCrystalTicks;
+        int foodCooldown;
+        int pvpRepath;
+        UUID pvpTarget;
+        boolean dragonSeen;
+        boolean undergroundAttempted;
+        long lastStageTick;
+    }
+
+    private EndFightController() {}
+
+    /** @return true when this controller owns this bot's AI tick. */
+    public static boolean tick(ServerPlayerEntity bot, MinecraftServer server, long tick) {
+        if (bot == null || !(bot.getEntityWorld() instanceof ServerWorld world)
+            || !world.getRegistryKey().equals(World.END)) {
+            STATES.remove(bot == null ? new UUID(0L, 0L) : bot.getUuid());
+            return false;
+        }
+
+        State state = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
+        List<EnderDragonEntity> dragons = world.getAliveEnderDragons();
+        EnderDragonEntity dragon = dragons.isEmpty() ? null : dragons.get(0);
+        if (dragon != null) state.dragonSeen = true;
+
+        if (state.stage != Stage.EGG_PVP) {
+            List<EndCrystalEntity> crystals = world.getEntitiesByClass(
+                EndCrystalEntity.class, new Box(bot.getBlockPos()).expand(SEARCH_RADIUS),
+                EndCrystalEntity::isAlive);
+            if (state.stage == Stage.CRYSTALS) {
+                if (!crystals.isEmpty()) {
+                    tickCrystals(bot, world, state, crystals, tick);
+                    return true;
+                }
+                state.stage = Stage.DRAGON;
+                state.lastStageTick = tick;
+                state.crystal = null;
+                state.crystalPos = null;
+            }
+            if (state.stage == Stage.DRAGON) {
+                if (dragon == null && state.dragonSeen) {
+                    state.stage = Stage.EGG_PVP;
+                    state.lastStageTick = tick;
+                    bot.stopUsingItem();
+                    state.eggGuess = bot.getBlockPos();
+                } else if (dragon != null) {
+                    tickDragon(bot, server, state, dragon, tick);
+                    return true;
+                } else {
+                    // Do not hijack ordinary End exploration before a dragon has
+                    // actually been observed in this encounter.
+                    STATES.remove(bot.getUuid());
+                    return false;
+                }
+            }
+        }
+
+        if (state.stage == Stage.EGG_PVP) {
+            tickEggPvp(bot, world, state, tick);
+            return true;
+        }
+        return true;
+    }
+
+    public static void reset(ServerPlayerEntity bot) {
+        if (bot != null) STATES.remove(bot.getUuid());
+    }
+
+    private static void tickCrystals(ServerPlayerEntity bot, ServerWorld world, State state,
+                                    List<EndCrystalEntity> crystals, long tick) {
+        if (state.bowCooldown > 0) state.bowCooldown--;
+        if (state.towerCooldown > 0) state.towerCooldown--;
+        if (state.coverCooldown > 0) state.coverCooldown--;
+
+        EndCrystalEntity crystal = findCrystal(world, state, crystals);
+        if (crystal == null) return;
+        state.crystal = crystal.getUuid();
+        state.crystalPos = crystal.getBlockPos();
+
+        // Identify the obsidian pillar below this crystal; the bot climbs beside
+        // it using real block placements rather than shooting from the ground.
+        if (state.pillarBase == null || !world.getBlockState(state.pillarBase).isOf(Blocks.OBSIDIAN)) {
+            state.pillarBase = findPillarBase(world, state.crystalPos);
+        }
+        if (state.pillarBase == null) {
+            // Keep searching locally rather than pretending a ground shot succeeded.
+            moveToward(bot, Vec3d.ofCenter(state.crystalPos).add(0, -1.0, 0), 0.24);
+            return;
+        }
+
+        double horizontal = horizontalDistance(bot.getX(), bot.getZ(),
+            state.pillarBase.getX() + 0.5, state.pillarBase.getZ() + 0.5);
+        int targetY = state.crystalPos.getY() - 2;
+        if (horizontal > 2.2) {
+            moveToward(bot, Vec3d.ofCenter(state.pillarBase).add(1.5, 0, 1.5), 0.28);
+            return;
+        }
+
+        if (bot.getY() < targetY - 0.2) {
+            towerUp(bot, world, state, tick);
+            return;
+        }
+
+        // Build a short blast shield on the side facing the crystal before the shot.
+        if (state.coverCooldown == 0 && buildCrystalCover(bot, world, state)) {
+            state.coverCooldown = 4;
+            return;
+        }
+
+        if (bot.isUsingItem() && !bot.getActiveItem().isOf(Items.BOW)) bot.stopUsingItem();
+        equip(bot, Items.BOW);
+        face(bot, Vec3d.ofCenter(state.crystalPos));
+        if (!bot.getMainHandStack().isOf(Items.BOW) || state.bowCooldown > 0) return;
+        if (!bot.isUsingItem()) {
+            bot.setCurrentHand(Hand.MAIN_HAND);
+            state.bowCharge = 0;
+            return;
+        }
+        state.bowCharge++;
+        if (state.bowCharge >= 20) {
+            // stopUsingItem invokes the vanilla bow release path on the server.
+            bot.stopUsingItem();
+            state.bowCharge = 0;
+            state.bowCooldown = 12;
+        }
+    }
+
+    private static EndCrystalEntity findCrystal(ServerWorld world, State state, List<EndCrystalEntity> crystals) {
+        if (state.crystal != null) {
+            for (EndCrystalEntity crystal : crystals) {
+                if (crystal.getUuid().equals(state.crystal)) return crystal;
+            }
+        }
+        return crystals.stream().min((a, b) -> Double.compare(
+            a.squaredDistanceTo(state.crystalPos == null ? a : state.crystalPos.getX() + 0.5,
+                state.crystalPos == null ? a.getY() : state.crystalPos.getY() + 0.5,
+                state.crystalPos == null ? a.getZ() : state.crystalPos.getZ() + 0.5),
+            b.squaredDistanceTo(state.crystalPos == null ? b : state.crystalPos.getX() + 0.5,
+                state.crystalPos == null ? b.getY() : state.crystalPos.getY() + 0.5,
+                state.crystalPos == null ? b.getZ() : state.crystalPos.getZ() + 0.5))).orElse(null);
+    }
+
+    private static BlockPos findPillarBase(ServerWorld world, BlockPos crystal) {
+        for (int y = crystal.getY() - 1; y >= world.getBottomY(); y--) {
+            BlockPos pos = new BlockPos(crystal.getX(), y, crystal.getZ());
+            if (world.getBlockState(pos).isOf(Blocks.OBSIDIAN)) {
+                while (y > world.getBottomY()
+                    && world.getBlockState(new BlockPos(crystal.getX(), y - 1, crystal.getZ())).isOf(Blocks.OBSIDIAN)) y--;
+                return new BlockPos(crystal.getX(), y, crystal.getZ());
+            }
+        }
+        return null;
+    }
+
+    private static void towerUp(ServerPlayerEntity bot, ServerWorld world, State state, long tick) {
+        if (!bot.isOnGround()) {
+            bot.setVelocity(bot.getVelocity().x * 0.35, bot.getVelocity().y, bot.getVelocity().z * 0.35);
+            return;
+        }
+        if (state.towerCooldown > 0) return;
+        BlockPos feet = bot.getBlockPos();
+        BlockPos place = feet.down();
+        if (!world.getBlockState(place).isReplaceable()) {
+            // Step to a clear adjacent column beside the obsidian pillar.
+            BlockPos side = feet.add(1, -1, 0);
+            if (world.getBlockState(side).isReplaceable()
+                && world.getBlockState(side.down()).isSolidBlock(world, side.down())) place = side;
+            else {
+                moveToward(bot, Vec3d.ofCenter(state.pillarBase).add(1.5, 0, 1.5), 0.12);
+                return;
+            }
+        }
+        int slot = findBuildingBlock(bot, world, place);
+        if (slot < 0) return;
+        PlayerInventory inventory = bot.getInventory();
+        ItemStack stack = inventory.getStack(slot);
+        BlockState block = ((BlockItem) stack.getItem()).getBlock().getDefaultState();
+        if (!block.isFullCube(world, place) || !world.getBlockState(place).isReplaceable()) return;
+        if (world.setBlockState(place, block, 3)) {
+            BotPlacedBlockTracker.record(world, place);
+            stack.decrement(1);
+            inventory.markDirty();
+            bot.playerScreenHandler.sendContentUpdates();
+            bot.jump();
+            bot.setVelocity(0.0, Math.max(bot.getVelocity().y, 0.42), 0.0);
+            state.towerCooldown = 2;
+        }
+    }
+
+    private static boolean buildCrystalCover(ServerPlayerEntity bot, ServerWorld world, State state) {
+        BlockPos feet = bot.getBlockPos();
+        Vec3d toward = Vec3d.ofCenter(state.crystalPos).subtract(bot.getPos());
+        int dx = Math.abs(toward.x) >= Math.abs(toward.z) ? (toward.x >= 0 ? 1 : -1) : 0;
+        int dz = dx == 0 ? (toward.z >= 0 ? 1 : -1) : 0;
+        BlockPos cover = feet.add(dx, 1, dz);
+        if (!world.getBlockState(cover).isReplaceable()) return false;
+        int slot = findBuildingBlock(bot, world, cover);
+        if (slot < 0) return false;
+        PlayerInventory inv = bot.getInventory();
+        ItemStack stack = inv.getStack(slot);
+        BlockState block = ((BlockItem) stack.getItem()).getBlock().getDefaultState();
+        if (!block.isFullCube(world, cover)) return false;
+        if (!world.setBlockState(cover, block, 3)) return false;
+        BotPlacedBlockTracker.record(world, cover);
+        stack.decrement(1);
+        inv.markDirty();
+        bot.playerScreenHandler.sendContentUpdates();
+        return true;
+    }
+
+    private static void tickDragon(ServerPlayerEntity bot, MinecraftServer server, State state,
+                                   EnderDragonEntity dragon, long tick) {
+        if (state.foodCooldown > 0) state.foodCooldown--;
+        if (bot.getHealth() <= 10.0f && state.foodCooldown == 0 && eatIfAvailable(bot)) {
+            state.foodCooldown = 30;
+            return;
+        }
+
+        if (isPerching(dragon)) {
+            bot.stopUsingItem();
+            MaceController.tickDragonPerch(bot, dragon, tick, server);
+            if (bot.squaredDistanceTo(dragon) <= 25.0) {
+                equip(bot, Items.DIAMOND_SWORD, Items.NETHERITE_SWORD, Items.IRON_SWORD,
+                    Items.STONE_SWORD, Items.WOODEN_SWORD, Items.GOLDEN_SWORD);
+                face(bot, dragon.getPos().add(0, dragon.getHeight() * 0.55, 0));
+                if (bot.squaredDistanceTo(dragon) <= 16.0) {
+                    bot.attack(dragon);
+                    bot.swingHand(Hand.MAIN_HAND);
+                } else moveToward(bot, dragon.getPos(), 0.32);
+            } else moveToward(bot, dragon.getPos(), 0.30);
+            return;
+        }
+
+        double distance = bot.squaredDistanceTo(dragon);
+        if (distance > 25.0) {
+            equip(bot, Items.BOW);
+            Vec3d aim = dragon.getPos().add(0, dragon.getHeight() * 0.62 + Math.min(2.0, Math.sqrt(distance) * 0.025), 0);
+            face(bot, aim);
+            if (!bot.getMainHandStack().isOf(Items.BOW)) return;
+            if (!bot.isUsingItem()) {
+                bot.setCurrentHand(Hand.MAIN_HAND);
+                state.bowCharge = 0;
+            } else if (++state.bowCharge >= 20) {
+                bot.stopUsingItem();
+                state.bowCharge = 0;
+            }
+        } else {
+            bot.stopUsingItem();
+            equip(bot, Items.DIAMOND_SWORD, Items.NETHERITE_SWORD, Items.IRON_SWORD,
+                Items.STONE_SWORD, Items.WOODEN_SWORD, Items.GOLDEN_SWORD);
+            face(bot, dragon.getPos().add(0, dragon.getHeight() * 0.5, 0));
+            if (distance <= 16.0) {
+                bot.attack(dragon);
+                bot.swingHand(Hand.MAIN_HAND);
+            } else moveToward(bot, dragon.getPos(), 0.30);
+        }
+    }
+
+    private static boolean isPerching(EnderDragonEntity dragon) {
+        var type = dragon.getPhaseManager().getCurrent().getType();
+        return type == DragonPhaseTypes.SITTING_SCANNING
+            || type == DragonPhaseTypes.SITTING_ATTACKING
+            || type == DragonPhaseTypes.SITTING_FLAMING;
+    }
+
+    private static void tickEggPvp(ServerPlayerEntity bot, ServerWorld world, State state, long tick) {
+        if (state.eggSearchCooldown > 0) state.eggSearchCooldown--;
+        if (state.targetSearchCooldown > 0) state.targetSearchCooldown--;
+        BlockPos egg = findEgg(world, bot.getBlockPos(), 48);
+        if (egg != null) {
+            state.eggGuess = egg;
+            double distance = bot.squaredDistanceTo(Vec3d.ofCenter(egg));
+            if (distance <= 64.0) {
+                // Nearby bots contest the egg; defend the immediate area and try
+                // the torch-under-egg collection route when the egg is exposed.
+                LivingEntity threat = nearestEnemy(bot, 12.0);
+                if (threat != null) {
+                    face(bot, threat.getEyePos());
+                    if (bot.squaredDistanceTo(threat) <= 16.0) {
+                        equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD);
+                        bot.attack(threat);
+                        bot.swingHand(Hand.MAIN_HAND);
+                    } else moveToward(bot, threat.getPos(), 0.30);
+                    return;
+                }
+                tryTorchEgg(bot, world, egg, state);
+                if (distance > 2.5) moveToward(bot, Vec3d.ofCenter(egg), 0.26);
+                else {
+                    // Mine the egg only after reaching its vicinity.
+                    bot.setSneaking(true);
+                    bot.setPitch(45.0f);
+                    world.breakBlock(egg, true, bot);
+                }
+                return;
+            }
+        } else if (state.eggSearchCooldown == 0) {
+            state.eggSearchCooldown = 30;
+            // Deliberately imperfect search: each bot samples a local direction
+            // and advances in stages rather than receiving a global egg coordinate.
+            if (state.eggGuess == null) state.eggGuess = bot.getBlockPos().add(
+                (bot.getRandom().nextInt(49) - 24), 0, (bot.getRandom().nextInt(49) - 24));
+            else if (bot.squaredDistanceTo(Vec3d.ofCenter(state.eggGuess)) < 36.0) {
+                state.eggGuess = state.eggGuess.add(bot.getRandom().nextInt(25) - 12, 0,
+                    bot.getRandom().nextInt(25) - 12);
+            }
+            moveToward(bot, Vec3d.ofCenter(state.eggGuess), 0.22);
+        }
+
+        // Far from the egg, fight nearby players/bots instead of all converging on it.
+        LivingEntity target = nearestEnemy(bot, 18.0);
+        if (target != null) {
+            face(bot, target.getEyePos());
+            double d = bot.squaredDistanceTo(target);
+            if (d <= 16.0) {
+                equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD,
+                    Items.STONE_SWORD, Items.WOODEN_SWORD);
+                bot.attack(target);
+                bot.swingHand(Hand.MAIN_HAND);
+            } else moveToward(bot, target.getPos(), 0.30);
+        } else bot.setSneaking(false);
+    }
+
+    private static void tryTorchEgg(ServerPlayerEntity bot, ServerWorld world, BlockPos egg, State state) {
+        if (state.undergroundAttempted || bot.squaredDistanceTo(Vec3d.ofCenter(egg)) > 25.0) return;
+        state.undergroundAttempted = true;
+        BlockPos below = egg.down();
+        if (world.getBlockState(below).isSolidBlock(world, below)) {
+            int slot = findItem(bot, Items.TORCH);
+            if (slot >= 0 && world.getBlockState(below).isReplaceable()) {
+                equip(bot, Items.TORCH);
+                world.setBlockState(below, Blocks.TORCH.getDefaultState(), 3);
+            } else {
+                // Dig a short approach below the egg so the bot can attempt the
+                // torch method without assuming it knows a perfect route.
+                BlockPos dig = egg.down(2);
+                if (!world.getBlockState(dig).isAir()) world.breakBlock(dig, true, bot);
+                bot.setSneaking(true);
+                bot.setVelocity(0.0, -0.12, 0.0);
+            }
+        }
+    }
+
+    private static BlockPos findEgg(ServerWorld world, BlockPos center, int radius) {
+        for (BlockPos pos : BlockPos.iterateOutwards(center, radius, 16, radius)) {
+            if (world.getBlockState(pos).isOf(Blocks.DRAGON_EGG)) return pos.toImmutable();
+        }
+        return null;
+    }
+
+    private static LivingEntity nearestEnemy(ServerPlayerEntity bot, double radius) {
+        return bot.getEntityWorld().getEntitiesByClass(LivingEntity.class,
+            new Box(bot.getBlockPos()).expand(radius),
+            entity -> entity != bot && entity.isAlive() && !bot.isTeammate(entity)
+                && (entity instanceof ServerPlayerEntity || entity instanceof EndermanEntity))
+            .stream().min((a, b) -> Double.compare(bot.squaredDistanceTo(a), bot.squaredDistanceTo(b)))
+            .orElse(null);
+    }
+
+    private static boolean eatIfAvailable(ServerPlayerEntity bot) {
+        int slot = -1;
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (stack.isOf(Items.ENCHANTED_GOLDEN_APPLE) || stack.isOf(Items.GOLDEN_APPLE)
+                || stack.isOf(Items.COOKED_BEEF) || stack.isOf(Items.COOKED_PORKCHOP)
+                || stack.isOf(Items.COOKED_CHICKEN) || stack.isOf(Items.GOLDEN_CARROT)) { slot = i; break; }
+        }
+        if (slot < 0) return false;
+        equipSlot(bot, slot);
+        if (!bot.isUsingItem()) bot.setCurrentHand(Hand.MAIN_HAND);
+        return true;
+    }
+
+    private static int findBuildingBlock(ServerPlayerEntity bot, ServerWorld world, BlockPos pos) {
+        for (int i = 0; i < 36; i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem item)) continue;
+            BlockState state = item.getBlock().getDefaultState();
+            if (!state.isFullCube(world, pos) || item.getBlock() == Blocks.TNT
+                || item.getBlock() == Blocks.MAGMA_BLOCK || item.getBlock() == Blocks.CACTUS) continue;
+            return i;
+        }
+        return -1;
+    }
+
+    private static int findItem(ServerPlayerEntity bot, Item item) {
+        for (int i = 0; i < 36; i++) if (bot.getInventory().getStack(i).isOf(item)) return i;
+        return -1;
+    }
+
+    private static void equip(ServerPlayerEntity bot, Item... items) {
+        for (Item item : items) {
+            int slot = findItem(bot, item);
+            if (slot >= 0) { equipSlot(bot, slot); return; }
+        }
+    }
+
+    private static void equipSlot(ServerPlayerEntity bot, int slot) {
+        if (slot >= 9) {
+            bot.getInventory().swapSlotWithHotbar(slot);
+            slot = bot.getInventory().getSelectedSlot();
+        }
+        bot.getInventory().setSelectedSlot(slot);
+    }
+
+    private static void moveToward(ServerPlayerEntity bot, Vec3d target, double speed) {
+        Vec3d delta = new Vec3d(target.x - bot.getX(), 0.0, target.z - bot.getZ());
+        if (delta.lengthSquared() < 0.01) return;
+        Vec3d direction = delta.normalize();
+        bot.setSprinting(true);
+        bot.setVelocity(direction.x * speed, bot.getVelocity().y, direction.z * speed);
+        face(bot, new Vec3d(target.x, bot.getEyeY(), target.z));
+    }
+
+    private static void face(ServerPlayerEntity bot, Vec3d target) {
+        Vec3d from = bot.getEyePos();
+        double dx = target.x - from.x, dy = target.y - from.y, dz = target.z - from.z;
+        float yaw = (float) (Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
+        float pitch = (float) (-Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)) * 180.0 / Math.PI);
+        bot.setYaw(MathHelper.wrapDegrees(yaw));
+        bot.setHeadYaw(bot.getYaw());
+        bot.setPitch(MathHelper.clamp(pitch, -90.0f, 90.0f));
+    }
+
+    private static double horizontalDistance(double x1, double z1, double x2, double z2) {
+        double dx = x1 - x2, dz = z1 - z2;
+        return Math.sqrt(dx * dx + dz * dz);
+    }
+}
