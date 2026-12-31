@@ -293,6 +293,7 @@ public final class NemoMolePvpController {
     private static void scheduleWaterRetry(ServerPlayerEntity bot, State s, BlockPos pos, Retry retry, long tick) {
         if (!isLeverOrButton(bot.getEntityWorld().getBlockState(pos)) || !near(bot, pos)
             || !visible(bot, pos)) return;
+        if (pos.equals(s.retryPos) && retry == s.retry) return;
         s.retryPos = pos;
         s.retry = retry;
         s.retryTick = retry == Retry.WEB ? tick + 10L : tick + 3 + RANDOM.nextInt(3); // head-web healing waits ten ticks; other actions 3–5 ticks
@@ -303,7 +304,7 @@ public final class NemoMolePvpController {
             bot.getInventory().setSelectedSlot(waterSlot);
             s.retryChangedSlot = true;
         }
-        bot.getEntityWorld().setBlockState(pos, Blocks.WATER.getDefaultState(), 3);
+        if (retry != Retry.WEB) bot.getEntityWorld().setBlockState(pos, Blocks.WATER.getDefaultState(), 3);
     }
 
     private static boolean placeWeb(ServerPlayerEntity bot, BlockPos pos) {
