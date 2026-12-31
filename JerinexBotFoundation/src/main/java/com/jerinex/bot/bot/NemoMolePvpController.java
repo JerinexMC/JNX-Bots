@@ -19,6 +19,8 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
 
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Map;
 import java.util.Random;
 import java.util.UUID;
@@ -35,6 +37,11 @@ public final class NemoMolePvpController {
         UUID target;
         long nextWeb, nextPlate, retryTick, nextDig, escapedSince = -1L;
         long nextTrapScan;
+        long nextSelfLeverScan;
+        BlockPos pendingOwnLeverWater;
+        long ownLeverWaterTick = -1L;
+        boolean ownLeverWaterPlaced;
+        final Set<BlockPos> ownLevers = new HashSet<>();
         BlockPos pendingFloorWeb;
         BlockPos pendingHeadWeb;
         BlockPos retryPos;
@@ -66,7 +73,7 @@ public final class NemoMolePvpController {
         if (!target.getUuid().equals(s.target)) {
             restoreOffhand(bot, s);
             s.target = target.getUuid();
-            s.nextWeb = s.nextPlate = s.nextDig = s.nextTrapScan = tick;
+            s.nextWeb = s.nextPlate = s.nextDig = s.nextTrapScan = s.nextSelfLeverScan = tick;
             s.retryPos = null;
             s.retry = null;
             s.digStep = 0;
@@ -127,6 +134,53 @@ public final class NemoMolePvpController {
             s.retryChangedSlot = false;
             s.retryWaterPlaced = false;
             s.selectedSlotBeforeRetry = -1;
+        }
+
+        // Self-lever routine: inspect the bot's feet and head once per second.
+        // Only place a lever if its actual default attachment state has valid support.
+        if (s.pendingOwnLeverWater != null && tick >= s.ownLeverWaterTick) {
+            BlockPos leverPos = s.pendingOwnLeverWater;
+            BlockState current = world.getBlockState(leverPos);
+            if (!s.ownLeverWaterPlaced && isLeverOrButton(current)
+                && s.ownLevers.contains(leverPos)) {
+                world.setBlockState(leverPos, Blocks.WATER.getDefaultState(), 3);
+                s.ownLeverWaterPlaced = true;
+                s.ownLeverWaterTick = tick + 1L;
+                return true;
+            }
+            if (s.ownLeverWaterPlaced) {
+                if (current.isOf(Blocks.WATER)) world.setBlockState(leverPos, Blocks.AIR.getDefaultState(), 3);
+                s.ownLevers.remove(leverPos);
+                s.pendingOwnLeverWater = null;
+                s.ownLeverWaterPlaced = false;
+                BlockPos safeWeb = findSafeSideWebPosition(bot);
+                if (safeWeb != null) placeWeb(bot, safeWeb);
+            } else {
+                s.pendingOwnLeverWater = null;
+            }
+        }
+
+        // If one of our own levers has become part of the bot's feet/head space,
+        // schedule a delayed water removal instead of allowing it to obstruct AI.
+        if (s.pendingOwnLeverWater == null) {
+            BlockPos bodyFeet = bot.getBlockPos();
+            BlockPos bodyHead = bodyFeet.up();
+            BlockPos ownInterference = s.ownLevers.contains(bodyFeet)
+                && isLeverOrButton(world.getBlockState(bodyFeet)) ? bodyFeet
+                : s.ownLevers.contains(bodyHead) && isLeverOrButton(world.getBlockState(bodyHead)) ? bodyHead : null;
+            if (ownInterference != null) {
+                s.pendingOwnLeverWater = ownInterference.toImmutable();
+                s.ownLeverWaterTick = tick + 4L + RANDOM.nextInt(5); // 4–8 ticks
+                s.ownLeverWaterPlaced = false;
+            }
+        }
+
+        if (tick >= s.nextSelfLeverScan) {
+            s.nextSelfLeverScan = tick + 20L;
+            BlockPos bodyFeet = bot.getBlockPos();
+            BlockPos bodyHead = bodyFeet.up();
+            if (world.getBlockState(bodyFeet).isAir()) placeSelfLever(bot, s, bodyFeet);
+            if (world.getBlockState(bodyHead).isAir()) placeSelfLever(bot, s, bodyHead);
         }
 
         headWebbed = isHeadWebbed(target);
@@ -305,6 +359,49 @@ public final class NemoMolePvpController {
             s.retryChangedSlot = true;
         }
         if (retry != Retry.WEB) bot.getEntityWorld().setBlockState(pos, Blocks.WATER.getDefaultState(), 3);
+    }
+
+    private static boolean placeSelfLever(ServerPlayerEntity bot, State s, BlockPos pos) {
+        var world = bot.getEntityWorld();
+        if (!world.getBlockState(pos).isAir()) return false;
+        int slot = findItem(bot, Items.LEVER);
+        if (slot < 0) return false;
+        BlockState lever = Blocks.LEVER.getDefaultState();
+        // canPlaceAt rejects unsupported wall/floor/ceiling attachments; never force a floating lever.
+        if (!lever.canPlaceAt(world, pos)) return false;
+        if (!world.setBlockState(pos, lever, 3)) return false;
+        bot.getInventory().getStack(slot).decrement(1);
+        bot.getInventory().markDirty();
+        s.ownLevers.add(pos.toImmutable());
+        BotPlacedBlockTracker.record(world, pos);
+        world.playSound(null, pos, SoundEvents.BLOCK_LEVER_CLICK, SoundCategory.BLOCKS, 0.7f, 0.8f);
+        return true;
+    }
+
+    private static BlockPos findSafeSideWebPosition(ServerPlayerEntity bot) {
+        var world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        net.minecraft.util.math.Box body = bot.getBoundingBox();
+        Direction[] directions = {Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST};
+        for (Direction direction : directions) {
+            BlockPos candidate = feet.offset(direction);
+            if (!world.getBlockState(candidate).isAir()) continue;
+            net.minecraft.util.math.Box cell = new net.minecraft.util.math.Box(candidate);
+            if (cell.intersects(body)) continue;
+            BlockState web = Blocks.COBWEB.getDefaultState();
+            if (web.canPlaceAt(world, candidate) && hasWebSupport(world, candidate)) return candidate;
+        }
+        return null;
+    }
+
+    private static boolean hasWebSupport(net.minecraft.world.World world, BlockPos pos) {
+        for (Direction direction : Direction.values()) {
+            BlockPos neighbor = pos.offset(direction);
+            BlockState state = world.getBlockState(neighbor);
+            if (state.isSolidBlock(world, neighbor) && !state.isOf(Blocks.COBWEB)
+                && !state.isOf(Blocks.WATER)) return true;
+        }
+        return false;
     }
 
     private static boolean placeWeb(ServerPlayerEntity bot, BlockPos pos) {
