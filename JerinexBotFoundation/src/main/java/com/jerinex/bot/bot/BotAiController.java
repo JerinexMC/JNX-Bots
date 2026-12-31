@@ -788,7 +788,7 @@ public final class BotAiController {
                 // Removed the extra random aim-disable roll; it stacked with ordinary misses.
             }
             aimAt(bot, target, state, distance);
-            boolean visible = bot.canSee(target) || trappedTarget;
+            boolean visible = hasClearAttackLine(bot, target) || trappedTarget;
             boolean facing = trappedTarget || isFacingTarget(bot, target, 16.0f);
             if (trappedTarget) {
                 state.critChainActive = true;
@@ -2309,6 +2309,20 @@ public final class BotAiController {
             change = change.normalize().multiply(acceleration);
         }
         Vec3d next = current.add(change);
+        // Recheck the actual short movement segment before applying it. A cobweb
+        // in either the feet or head space cancels this movement decision; the
+        // next AI tick can choose a different direction after the world is re-read.
+        if (isCobwebInMovementPath(bot, next)) {
+            next = Vec3d.ZERO;
+            state.movementMode = 0;
+            state.movementTicks = 0;
+            state.jukeStep = 0;
+            state.neutralStrafeTicks = 0;
+            state.repositionSequence = false;
+            state.positioningForSideHit = false;
+            state.positioningForBackstab = false;
+            bot.setSprinting(false);
+        }
         // Do not clamp the resulting velocity: that would erase real knockback.
         // The AI target is capped above, while vanilla physics is allowed to carry KB momentum.
         bot.forwardSpeed = 0.0f;
@@ -3708,6 +3722,20 @@ public final class BotAiController {
         bot.setYaw(approachAngle(bot.getYaw(), yaw, turnRate));
         bot.setHeadYaw(approachAngle(bot.getHeadYaw(), yaw, turnRate + 2.0f));
         bot.setPitch(approachAngle(bot.getPitch(), pitch, 11.0f));
+    }
+
+    /** Reject a short movement segment if it would enter a cobweb at feet or head height. */
+    private static boolean isCobwebInMovementPath(ServerPlayerEntity bot, Vec3d movement) {
+        if (bot == null || movement == null || movement.horizontalLengthSquared() < 0.0004) return false;
+        Vec3d start = bot.getPos();
+        // Sample the next ~1.2 blocks in small increments so diagonal strafes
+        // cannot clip a web that a destination-only check would miss.
+        for (double step = 0.35; step <= 1.25; step += 0.30) {
+            BlockPos feet = BlockPos.ofFloored(start.x + movement.x * step, start.y, start.z + movement.z * step);
+            if (bot.getEntityWorld().getBlockState(feet).isOf(Blocks.COBWEB)
+                || bot.getEntityWorld().getBlockState(feet.up()).isOf(Blocks.COBWEB)) return true;
+        }
+        return false;
     }
 
     /** Prevent melee damage from being applied through any collidable block. */
