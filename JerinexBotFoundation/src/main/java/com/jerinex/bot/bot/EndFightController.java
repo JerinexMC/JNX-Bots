@@ -36,6 +36,11 @@ import java.util.UUID;
 public final class EndFightController {
     private enum Stage { CRYSTALS, DRAGON, EGG_PVP }
     private static final Map<UUID, State> STATES = new HashMap<>();
+    private enum Role { PILLAR, BOW, PVP }
+    private static final Map<UUID, Role> ROLES = new HashMap<>();
+    private static final Map<UUID, Integer> PILLAR_INDEX = new HashMap<>();
+    private static final java.util.Set<UUID> ROLE_MEMBERS = new java.util.HashSet<>();
+    private static final java.util.Random RANDOM = new java.util.Random();
     private static final int SEARCH_RADIUS = 512;
 
     private static final class State {
@@ -59,6 +64,12 @@ public final class EndFightController {
         boolean undergroundRoute;
         int undergroundTicks;
         long lastStageTick;
+        int attackCooldown;
+        int bowStartDelay = RANDOM.nextInt(41);
+        int bowChargeGoal = 20 + RANDOM.nextInt(11);
+        int bowReleaseCooldown = RANDOM.nextInt(16);
+        int roleIndex;
+        boolean perchDragonAttacker;
     }
 
     private EndFightController() {}
@@ -71,7 +82,10 @@ public final class EndFightController {
             return false;
         }
 
+        assignRoles(world);
         State state = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
+        state.roleIndex = PILLAR_INDEX.getOrDefault(bot.getUuid(), 0);
+        if (state.attackCooldown > 0) state.attackCooldown--;
         List<? extends EnderDragonEntity> dragons = world.getAliveEnderDragons();
         EnderDragonEntity dragon = dragons.isEmpty() ? null : dragons.get(0);
         if (dragon != null) state.dragonSeen = true;
@@ -82,7 +96,10 @@ public final class EndFightController {
                 EndCrystalEntity::isAlive);
             if (state.stage == Stage.CRYSTALS) {
                 if (!crystals.isEmpty()) {
-                    tickCrystals(bot, world, state, crystals, tick);
+                    Role role = ROLES.getOrDefault(bot.getUuid(), Role.PVP);
+                    if (role == Role.PILLAR) tickCrystals(bot, world, state, crystals, tick);
+                    else if (role == Role.BOW) tickCrystalBow(bot, state, crystals, tick);
+                    else tickPlayerPvp(bot, state, 18.0);
                     return true;
                 }
                 state.stage = Stage.DRAGON;
@@ -118,7 +135,86 @@ public final class EndFightController {
     }
 
     public static void reset(ServerPlayerEntity bot) {
-        if (bot != null) STATES.remove(bot.getUuid());
+        if (bot != null) {
+            STATES.remove(bot.getUuid());
+            ROLES.remove(bot.getUuid());
+            PILLAR_INDEX.remove(bot.getUuid());
+            ROLE_MEMBERS.remove(bot.getUuid());
+        }
+    }
+
+    private static void assignRoles(ServerWorld world) {
+        List<ServerPlayerEntity> members = BotManager.all().stream()
+            .filter(candidate -> candidate != null && candidate.isAlive()
+                && candidate.getEntityWorld() == world)
+            .sorted(java.util.Comparator.comparing(candidate -> candidate.getUuid().toString()))
+            .toList();
+        java.util.Set<UUID> current = members.stream().map(ServerPlayerEntity::getUuid)
+            .collect(java.util.stream.Collectors.toSet());
+        if (current.equals(ROLE_MEMBERS)) return;
+        ROLES.clear();
+        PILLAR_INDEX.clear();
+        ROLE_MEMBERS.clear();
+        ROLE_MEMBERS.addAll(current);
+        int pillarCount = Math.min(9, members.size());
+        int bowCount = members.size() <= pillarCount ? 0
+            : Math.min(members.size() - pillarCount, 2 + RANDOM.nextInt(4));
+        for (int i = 0; i < members.size(); i++) {
+            UUID id = members.get(i).getUuid();
+            if (i < pillarCount) {
+                ROLES.put(id, Role.PILLAR);
+                PILLAR_INDEX.put(id, i);
+            } else if (i < pillarCount + bowCount) {
+                ROLES.put(id, Role.BOW);
+            } else {
+                ROLES.put(id, Role.PVP);
+            }
+        }
+    }
+
+    private static void tickPlayerPvp(ServerPlayerEntity bot, State state, double radius) {
+        LivingEntity target = nearestEnemy(bot, radius);
+        if (target == null) {
+            bot.stopUsingItem();
+            return;
+        }
+        face(bot, target.getEyePos());
+        if (bot.squaredDistanceTo(target) <= 16.0) {
+            if (state.attackCooldown == 0) {
+                equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD,
+                    Items.STONE_SWORD, Items.WOODEN_SWORD);
+                if (state.attackCooldown == 0) {
+                    bot.attack(target);
+                    bot.swingHand(Hand.MAIN_HAND);
+                    state.attackCooldown = 8 + RANDOM.nextInt(5);
+                }
+                state.attackCooldown = 8 + RANDOM.nextInt(5);
+            }
+        } else moveToward(bot, entityPos(target), 0.30);
+    }
+
+    private static void tickCrystalBow(ServerPlayerEntity bot, State state,
+                                       List<EndCrystalEntity> crystals, long tick) {
+        if (state.bowReleaseCooldown > 0) state.bowReleaseCooldown--;
+        if (state.bowStartDelay > 0) {
+            state.bowStartDelay--;
+            return;
+        }
+        EndCrystalEntity crystal = crystals.stream()
+            .min(java.util.Comparator.comparingDouble(bot::squaredDistanceTo)).orElse(null);
+        if (crystal == null) return;
+        equip(bot, Items.BOW);
+        face(bot, crystal.getEyePos());
+        if (!bot.getMainHandStack().isOf(Items.BOW) || state.bowReleaseCooldown > 0) return;
+        if (!bot.isUsingItem()) {
+            bot.setCurrentHand(Hand.MAIN_HAND);
+            state.bowCharge = 0;
+        } else if (++state.bowCharge >= state.bowChargeGoal) {
+            bot.stopUsingItem();
+            state.bowCharge = 0;
+            state.bowReleaseCooldown = 12 + RANDOM.nextInt(13);
+            state.bowChargeGoal = 20 + RANDOM.nextInt(11);
+        }
     }
 
     private static void tickCrystals(ServerPlayerEntity bot, ServerWorld world, State state,
@@ -186,7 +282,9 @@ public final class EndFightController {
                 if (crystal.getUuid().equals(state.crystal)) return crystal;
             }
         }
-        return crystals.get(0);
+        List<EndCrystalEntity> ordered = crystals.stream()
+            .sorted(java.util.Comparator.comparing(crystal -> crystal.getUuid().toString())).toList();
+        return ordered.get(Math.floorMod(state.roleIndex, ordered.size()));
     }
 
     private static BlockPos findPillarBase(ServerWorld world, BlockPos crystal) {
@@ -264,6 +362,8 @@ public final class EndFightController {
     private static void tickDragon(ServerPlayerEntity bot, MinecraftServer server, State state,
                                    EnderDragonEntity dragon, long tick) {
         if (state.foodCooldown > 0) state.foodCooldown--;
+        Role role = ROLES.getOrDefault(bot.getUuid(), Role.PVP);
+        boolean perching = isPerching(dragon);
         LivingEntity recentAttacker = BotAiController.getRecentAttacker(bot, LivingEntity.class, 80L);
         if (recentAttacker != null && (recentAttacker instanceof ServerPlayerEntity
             || recentAttacker instanceof EndermanEntity) && !bot.isTeammate(recentAttacker)
@@ -271,10 +371,13 @@ public final class EndFightController {
             bot.stopUsingItem();
             face(bot, recentAttacker.getEyePos());
             if (bot.squaredDistanceTo(recentAttacker) <= 16.0) {
-                equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD,
-                    Items.STONE_SWORD, Items.WOODEN_SWORD);
-                bot.attack(recentAttacker);
-                bot.swingHand(Hand.MAIN_HAND);
+                if (state.attackCooldown == 0) {
+                    equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD,
+                        Items.STONE_SWORD, Items.WOODEN_SWORD);
+                    bot.attack(recentAttacker);
+                    bot.swingHand(Hand.MAIN_HAND);
+                    state.attackCooldown = 8 + RANDOM.nextInt(5);
+                }
             } else moveToward(bot, entityPos(recentAttacker), 0.28);
             return;
         }
@@ -283,25 +386,41 @@ public final class EndFightController {
             return;
         }
 
-        boolean perching = isPerching(dragon);
-        if (perching && CartPvpController.tick(bot, dragon, tick)) return;
-        MaceController.tickDragonPerch(bot, dragon, tick, server, perching);
         if (perching) {
+            state.perchDragonAttacker = (bot.getUuid().hashCode() & 1) == 0;
+            if (!state.perchDragonAttacker) {
+                tickPlayerPvp(bot, state, 18.0);
+                return;
+            }
+            if (CartPvpController.tick(bot, dragon, tick)) return;
+            MaceController.tickDragonPerch(bot, dragon, tick, server, true);
             bot.stopUsingItem();
             if (bot.squaredDistanceTo(dragon) <= 25.0) {
                 equip(bot, Items.DIAMOND_SWORD, Items.NETHERITE_SWORD, Items.IRON_SWORD,
                     Items.STONE_SWORD, Items.WOODEN_SWORD, Items.GOLDEN_SWORD);
                 face(bot, entityPos(dragon).add(0, dragon.getHeight() * 0.55, 0));
                 if (bot.squaredDistanceTo(dragon) <= 16.0) {
-                    bot.attack(dragon);
-                    bot.swingHand(Hand.MAIN_HAND);
+                    if (state.attackCooldown == 0) {
+                        bot.attack(dragon);
+                        bot.swingHand(Hand.MAIN_HAND);
+                        state.attackCooldown = 8 + RANDOM.nextInt(5);
+                    }
                 } else moveToward(bot, entityPos(dragon), 0.32);
             } else moveToward(bot, entityPos(dragon), 0.30);
             return;
         }
 
-        // While airborne, keep using the bow even at close range. The dragon
-        // is a melee target only during its sitting/perching phases above.
+        // Only the small randomly selected bow squad shoots the airborne dragon.
+        // Everyone else keeps fighting nearby opponents instead of synchronizing.
+        if (role != Role.BOW) {
+            tickPlayerPvp(bot, state, 18.0);
+            return;
+        }
+        if (state.bowStartDelay > 0) {
+            state.bowStartDelay--;
+            return;
+        }
+        // While airborne, keep using the bow even at close range.
         equip(bot, Items.BOW);
         Vec3d aim = entityPos(dragon).add(0,
             dragon.getHeight() * 0.62 + Math.min(2.0, bot.squaredDistanceTo(dragon) * 0.0025), 0);
@@ -313,9 +432,11 @@ public final class EndFightController {
         if (!bot.isUsingItem()) {
             bot.setCurrentHand(Hand.MAIN_HAND);
             state.bowCharge = 0;
-        } else if (++state.bowCharge >= 20) {
+        } else if (++state.bowCharge >= state.bowChargeGoal) {
             bot.stopUsingItem();
             state.bowCharge = 0;
+            state.bowStartDelay = 4 + RANDOM.nextInt(21);
+            state.bowChargeGoal = 20 + RANDOM.nextInt(11);
         }
     }
 
@@ -345,8 +466,11 @@ public final class EndFightController {
                     face(bot, threat.getEyePos());
                     if (bot.squaredDistanceTo(threat) <= 16.0) {
                         equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD);
-                        bot.attack(threat);
-                        bot.swingHand(Hand.MAIN_HAND);
+                        if (state.attackCooldown == 0) {
+                            bot.attack(threat);
+                            bot.swingHand(Hand.MAIN_HAND);
+                            state.attackCooldown = 8 + RANDOM.nextInt(5);
+                        }
                     } else moveToward(bot, entityPos(threat), 0.30);
                     return;
                 }
