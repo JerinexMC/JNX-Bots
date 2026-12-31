@@ -156,7 +156,7 @@ public final class EndFightController {
         PILLAR_INDEX.clear();
         ROLE_MEMBERS.clear();
         ROLE_MEMBERS.addAll(current);
-        int pillarCount = Math.min(9, members.size());
+        int pillarCount = Math.min(3, members.size());
         int bowCount = members.size() <= pillarCount ? 0
             : Math.min(members.size() - pillarCount, 2 + RANDOM.nextInt(4));
         for (int i = 0; i < members.size(); i++) {
