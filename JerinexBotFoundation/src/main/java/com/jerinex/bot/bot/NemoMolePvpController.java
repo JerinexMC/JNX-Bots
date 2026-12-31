@@ -71,7 +71,7 @@ public final class NemoMolePvpController {
     if (s.pendingOwnLeverWater != null && tick >= s.ownLeverWaterTick) {
         BlockPos leverPos = s.pendingOwnLeverWater;
         BlockState current = world.getBlockState(leverPos);
-        if (!s.ownLeverWaterPlaced && isLeverOrButton(current)
+        if (!s.ownLeverWaterPlaced && current.isOf(Blocks.LEVER)
             && s.ownLevers.contains(leverPos)) {
             world.setBlockState(leverPos, Blocks.WATER.getDefaultState(), 3);
             s.ownLeverWaterPlaced = true;
@@ -96,8 +96,8 @@ public final class NemoMolePvpController {
         BlockPos bodyFeet = bot.getBlockPos();
         BlockPos bodyHead = bodyFeet.up();
         BlockPos ownInterference = s.ownLevers.contains(bodyFeet)
-            && isLeverOrButton(world.getBlockState(bodyFeet)) ? bodyFeet
-            : s.ownLevers.contains(bodyHead) && isLeverOrButton(world.getBlockState(bodyHead)) ? bodyHead : null;
+            && world.getBlockState(bodyFeet).isOf(Blocks.LEVER) ? bodyFeet
+            : s.ownLevers.contains(bodyHead) && world.getBlockState(bodyHead).isOf(Blocks.LEVER) ? bodyHead : null;
         if (ownInterference != null) {
             s.pendingOwnLeverWater = ownInterference.toImmutable();
             s.ownLeverWaterTick = tick + 4L + RANDOM.nextInt(5); // 4–8 ticks
