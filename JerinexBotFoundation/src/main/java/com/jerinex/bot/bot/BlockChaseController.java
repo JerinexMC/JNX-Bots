@@ -49,6 +49,7 @@ public final class BlockChaseController {
         double dz = target.getZ() - bot.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
         boolean healthEligible = bot.isAlive() && target.isAlive()
+            && target.getY() > bot.getY() + 0.5
             // Two-heart advantage: Minecraft health is measured in HP (2 HP per heart).
             && bot.getHealth() >= target.getHealth() + 4.0f
             && !bot.isUsingItem() && !bot.isTouchingWater() && !bot.isInLava()
@@ -57,6 +58,12 @@ public final class BlockChaseController {
         ChaseState state = STATES.get(bot.getUuid());
         if (!healthEligible || (state == null && distance < 4.0)
             || (state != null && distance <= 3.9)) {
+            reset(bot);
+            return;
+        }
+
+        // Never tower into a blocked one-block head cell; let mining chase clear it first.
+        if (!bot.getEntityWorld().getBlockState(bot.getBlockPos().up()).isAir()) {
             reset(bot);
             return;
         }

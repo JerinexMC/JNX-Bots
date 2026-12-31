@@ -86,6 +86,7 @@ public final class CobwebController {
         boolean helmetBroken;
         long lastWebBubbleTick = -1000;
         boolean webBubbleActive;
+        boolean webBubbleFinalFeetPending;
         boolean webBubbleWaterPending;
         int webBubbleFoodUsesRemaining;
         boolean webBubbleFoodActive;
@@ -704,6 +705,7 @@ public final class CobwebController {
             if (bot.isUsingItem() && isFood(bot.getActiveItem())) bot.clearActiveItem();
             restoreWebBubbleFoodSlot(bot, brain);
             brain.webBubbleActive = false;
+            brain.webBubbleFinalFeetPending = false;
             brain.webBubbleFoodActive = false;
             brain.webBubbleFoodUsesRemaining = 0;
         }
@@ -857,6 +859,14 @@ public final class CobwebController {
         }
 
         if (brain.webBubbleActive) {
+            // Knockback may move the bot after the first pair was placed. Re-check
+            // its actual feet/head cells once and add the final feet web if needed.
+            if (brain.webBubbleFinalFeetPending) {
+                BlockPos currentFeet = bot.getBlockPos();
+                placeBubbleWebIfAir(bot, currentFeet);
+                placeBubbleWebIfAir(bot, currentFeet.up());
+                brain.webBubbleFinalFeetPending = false;
+            }
             if (bot.isUsingItem() && isFood(bot.getActiveItem())) {
                 brain.webBubbleFoodActive = true;
                 moveBackwardAndJump(bot);
@@ -907,10 +917,23 @@ public final class CobwebController {
         world.playSound(null, feet, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
         world.playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
         brain.webBubbleActive = true;
+        brain.webBubbleFinalFeetPending = true;
         brain.lowHealthWebKnockbackBubblePending = false;
         brain.webBubbleFoodUsesRemaining = 1 + RANDOM.nextInt(2);
         brain.webBubbleFoodActive = false;
         brain.lastWebBubbleTick = tick;
+        return true;
+    }
+
+    private static boolean placeBubbleWebIfAir(ServerPlayerEntity bot, BlockPos pos) {
+        World world = bot.getEntityWorld();
+        if (!world.getBlockState(pos).isAir() || !Blocks.COBWEB.getDefaultState().canPlaceAt(world, pos)) return false;
+        int slot = findItem(bot, Items.COBWEB, 1);
+        if (slot < 0 || !world.setBlockState(pos, Blocks.COBWEB.getDefaultState(), 3)) return false;
+        bot.getInventory().getStack(slot).decrement(1);
+        bot.getInventory().markDirty();
+        BotPlacedBlockTracker.record(world, pos);
+        world.playSound(null, pos, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
         return true;
     }
 

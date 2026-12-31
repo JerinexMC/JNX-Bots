@@ -34,6 +34,9 @@ public final class NemoMolePvpController {
     private static final class State {
         UUID target;
         long nextWeb, nextPlate, retryTick, nextDig, escapedSince = -1L;
+        long nextTrapScan;
+        BlockPos pendingFloorWeb;
+        BlockPos pendingHeadWeb;
         BlockPos retryPos;
         Retry retry;
         int digStep;
@@ -62,11 +65,13 @@ public final class NemoMolePvpController {
         if (!target.getUuid().equals(s.target)) {
             restoreOffhand(bot, s);
             s.target = target.getUuid();
-            s.nextWeb = s.nextPlate = s.nextDig = tick;
+            s.nextWeb = s.nextPlate = s.nextDig = s.nextTrapScan = tick;
             s.retryPos = null;
             s.retry = null;
             s.digStep = 0;
             s.escapedSince = -1L;
+            s.pendingFloorWeb = null;
+            s.pendingHeadWeb = null;
         }
 
         var world = bot.getEntityWorld();
@@ -138,10 +143,45 @@ public final class NemoMolePvpController {
             s.nextPlate = tick + 3;
         }
 
-        // Mine the opponent's floor only when both entities are on the same Y.
-        if (headWebbed && bot.getBlockPos().getY() == feet.getY()
-            && tick % 5L == 0L && near(bot, feet.down()) && visible(bot, feet.down())) {
-            world.breakBlock(feet.down(), true, bot);
+        // Mole trap scan: every five seconds, inspect the opponent's floor and head space.
+        // Once mined, fill the opening immediately; if it is replaced, retry without waiting for the next scan.
+        if (s.pendingFloorWeb != null) {
+            if (world.getBlockState(s.pendingFloorWeb).isAir()) {
+                placeWeb(bot, s.pendingFloorWeb);
+                s.pendingFloorWeb = null;
+            } else if (isProtectedMoleBlock(world.getBlockState(s.pendingFloorWeb))) s.pendingFloorWeb = null;
+            else if (tick % 2L == 0L) world.breakBlock(s.pendingFloorWeb, true, bot);
+        }
+        if (s.pendingHeadWeb != null) {
+            if (world.getBlockState(s.pendingHeadWeb).isAir()) {
+                placeWeb(bot, s.pendingHeadWeb);
+                s.pendingHeadWeb = null;
+            } else if (isProtectedMoleBlock(world.getBlockState(s.pendingHeadWeb))) s.pendingHeadWeb = null;
+            else if (tick % 2L == 0L) world.breakBlock(s.pendingHeadWeb, true, bot);
+        }
+        if (tick >= s.nextTrapScan) {
+            s.nextTrapScan = tick + 100L;
+            BlockPos floor = feet.down(), overhead = feet.up();
+            BlockState floorState = world.getBlockState(floor);
+            if (!floorState.isAir() && !floorState.isOf(Blocks.COBWEB)
+                && !isProtectedMoleBlock(floorState) && near(bot, floor) && visible(bot, floor)) {
+                s.pendingFloorWeb = floor.toImmutable();
+                world.breakBlock(floor, true, bot);
+                if (world.getBlockState(floor).isAir() && placeWeb(bot, floor)) s.pendingFloorWeb = null;
+            }
+            BlockState overheadState = world.getBlockState(overhead);
+            if (!overheadState.isOf(Blocks.COBWEB) && !isProtectedMoleBlock(overheadState)
+                && near(bot, overhead) && visible(bot, overhead)) {
+                if (overheadState.isAir()) placeWeb(bot, overhead);
+                else {
+                    s.pendingHeadWeb = overhead.toImmutable();
+                    world.breakBlock(overhead, true, bot);
+                    if (world.getBlockState(overhead).isAir()) {
+                        bot.attack(target);
+                        if (placeWeb(bot, overhead)) s.pendingHeadWeb = null;
+                    }
+                }
+            }
         }
 
         // One finite pillar sequence: optional initial underfoot break when
@@ -238,7 +278,7 @@ public final class NemoMolePvpController {
             || !visible(bot, pos)) return;
         s.retryPos = pos;
         s.retry = retry;
-        s.retryTick = tick + 3 + RANDOM.nextInt(3); // 3–5 ticks
+        s.retryTick = retry == Retry.WEB ? tick + 5 + RANDOM.nextInt(6) : tick + 3 + RANDOM.nextInt(3); // head web 5–10; other actions 3–5 ticks
         int waterSlot = findHotbarItem(bot, Items.WATER_BUCKET);
         if (waterSlot >= 0) {
             s.selectedSlotBeforeRetry = bot.getInventory().getSelectedSlot();
@@ -298,13 +338,47 @@ public final class NemoMolePvpController {
         return -1;
     }
 
+    private static boolean isProtectedMoleBlock(BlockState state) {
+        String id = Registries.BLOCK.getId(state.getBlock()).getPath();
+        return state.isOf(Blocks.BEDROCK) || state.isOf(Blocks.OBSIDIAN)
+            || state.isOf(Blocks.CRYING_OBSIDIAN) || id.endsWith("_wool")
+            || id.equals("nether_wart_block");
+    }
+
+    /** Called after the main combat loop confirms a successful hit. */
+    public static void onSuccessfulHit(ServerPlayerEntity bot, LivingEntity target) {
+        if (bot == null || target == null || !MoleModeController.isActive(bot)) return;
+        var world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        if (world.getBlockState(feet.up()).isOf(Blocks.COBWEB)
+            || world.getBlockState(BlockPos.ofFloored(bot.getEyePos())).isOf(Blocks.COBWEB)) {
+            float yaw = net.minecraft.util.math.MathHelper.wrapDegrees(bot.getYaw() + 180.0f);
+            bot.setYaw(yaw); bot.setHeadYaw(yaw); return;
+        }
+        var box = target.getBoundingBox();
+        BlockPos best = null; double bestDistance = Double.MAX_VALUE;
+        for (int x = net.minecraft.util.math.MathHelper.floor(box.minX) - 1; x <= net.minecraft.util.math.MathHelper.floor(box.maxX) + 1; x++)
+            for (int y = net.minecraft.util.math.MathHelper.floor(box.minY); y <= net.minecraft.util.math.MathHelper.floor(box.maxY); y++)
+                for (int z = net.minecraft.util.math.MathHelper.floor(box.minZ) - 1; z <= net.minecraft.util.math.MathHelper.floor(box.maxZ) + 1; z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    if (!isLeverOrButton(world.getBlockState(pos))) continue;
+                    double d = target.getEyePos().squaredDistanceTo(Vec3d.ofCenter(pos));
+                    if (d < bestDistance) { bestDistance = d; best = pos; }
+                }
+        if (best != null) {
+            Vec3d from = bot.getEyePos(), to = Vec3d.ofCenter(best);
+            float yaw = (float)(Math.atan2(to.z - from.z, to.x - from.x) * 180.0 / Math.PI) - 90.0f;
+            bot.setYaw(yaw); bot.setHeadYaw(yaw);
+        }
+    }
+
     private static int findMoleBlock(ServerPlayerEntity bot) {
         for (int i = 0; i < bot.getInventory().size(); i++) {
             ItemStack stack = bot.getInventory().getStack(i);
             if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem item)) continue;
             String id = Registries.BLOCK.getId(item.getBlock()).getPath();
             if (id.endsWith("_wool") || id.equals("obsidian") || id.equals("crying_obsidian")
-                || id.equals("nether_wart_block") || id.equals("warped_wart_block")) return i;
+                || id.equals("nether_wart_block")) return i;
         }
         return -1;
     }

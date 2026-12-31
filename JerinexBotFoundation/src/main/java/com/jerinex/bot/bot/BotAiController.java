@@ -795,7 +795,14 @@ public final class BotAiController {
             boolean emergencyWebFood = trappedTarget && isCobwebbed(target)
                 && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 6.0f
                 && target.getHealth() > 6.0f && hasFoodInInventory(bot);
-            if ((!trappedTarget || emergencyWebFood) && !MaceController.isComboActive(bot)
+            if (MoleModeController.isActive(bot) && state.autoEating) {
+                if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                    && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath())) bot.clearActiveItem();
+                state.autoEating = false;
+                state.autoEatUsesRemaining = 0;
+                restoreAutoEatSelection(bot, state);
+            }
+            if (!MoleModeController.isActive(bot) && (!trappedTarget || emergencyWebFood) && !MaceController.isComboActive(bot)
                 && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
@@ -1561,6 +1568,7 @@ public final class BotAiController {
 
         if (targetHealth < state.targetHealth - 0.01f) {
             CobwebController.recordSuccessfulHit(bot, target);
+            NemoMolePvpController.onSuccessfulHit(bot, target);
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
@@ -3621,12 +3629,10 @@ public final class BotAiController {
         if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult blockHit)) return false;
         BlockState blocking = bot.getEntityWorld().getBlockState(blockHit.getBlockPos());
         String blockId = Registries.BLOCK.getId(blocking.getBlock()).getPath();
-        // A cobweb occupying the trapped opponent's own hitbox must not make that
-        // opponent permanently unattackable. Keep lever/button hitboxes as blockers.
-        if (blocking.isOf(Blocks.COBWEB) && isPressurePlateWebbed(target)) {
+        if (blocking.isOf(Blocks.COBWEB) && !MoleModeController.isActive(bot)
+            && isPressurePlateWebbed(target)) {
             BlockPos feet = target.getBlockPos();
-            if (blockHit.getBlockPos().equals(feet)
-                || blockHit.getBlockPos().equals(feet.up())
+            if (blockHit.getBlockPos().equals(feet) || blockHit.getBlockPos().equals(feet.up())
                 || blockHit.getBlockPos().equals(BlockPos.ofFloored(target.getEyePos()))) return false;
         }
         return blocking.isOf(Blocks.COBWEB) || blockId.endsWith("lever")
