@@ -889,7 +889,14 @@ public final class BotAiController {
                 && cooldown >= 0.90f && state.shieldStunDelay <= 0
                 && (!state.shieldCounterJumped || state.shieldCounterReady);
             boolean urgentFacing = urgentShieldFollowup && isFacingTarget(bot, target, 35.0f);
+            boolean targetCurrentlyShielding = target.isBlocking()
+                || (target.isUsingItem() && !target.getActiveItem().isEmpty()
+                    && target.getActiveItem().isOf(Items.SHIELD));
+            // Never let ordinary sword auto-attack waste hits on an active shield.
+            // Shield hits are permitted only when the axe-break / counter state explicitly authorizes them.
+            boolean shieldBreakAttackAuthorized = state.axeBreakReady || state.shieldCounterReady;
             boolean mayAttack = (normalAttackAllowed || urgentShieldFollowup)
+                && (!targetCurrentlyShielding || shieldBreakAttackAuthorized)
                 && !priorityAction && distance <= (urgentShieldFollowup ? 3.0 : attackRange)
                 && visible && (urgentFacing || facing) && !state.botShielding && !bot.isUsingItem()
                 && !isCobwebBlockingAttack(bot, target, distance)
@@ -1108,12 +1115,31 @@ public final class BotAiController {
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
             || isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
             || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath());
-        boolean targetInCobweb = target.getEntityWorld().getBlockState(target.getBlockPos()).isOf(Blocks.COBWEB);
+        // Use the full feet/body/eye test: a web at head height must trigger the same
+        // immediate shield-break response as a web at the target's feet.
+        boolean targetInCobweb = isCobwebbed(target);
         boolean justFinishedEating = state.targetWasEating && !enemyEating;
         state.targetWasEating = enemyEating;
 
         if (enemyShielding) {
             state.enemyShieldHoldTicks++;
+            // A shielded opponent trapped in cobweb is a guaranteed axe-break opportunity.
+            // Hard, NN and Medium skip the usual wait/flank randomness and break immediately.
+            if (targetInCobweb && axeAvailable && distance <= 4.0
+                && (difficulty.equals("hard") || difficulty.equals("nn") || difficulty.equals("medium"))
+                && state.targetShieldDisabledTicks <= 0 && !state.axeBreakReady) {
+                if (state.botShielding || bot.isUsingItem()) bot.clearActiveItem();
+                state.botShielding = false;
+                state.botShieldLockTicks = 0;
+                state.axeBreakReady = true;
+                state.axeBreakReadyTicks = 20;
+                state.axeBreakDelay = -1;
+                state.shieldBreakWaitTicks = -1;
+                state.shieldBreakPlan = -1;
+                state.backstabPositioned = false;
+                state.positioningForBackstab = false;
+                equipBestAxe(bot);
+            }
         } else {
             boolean hadHeldShield = state.enemyShieldHoldTicks >= 3;
             if (state.shieldBreakWaitTicks >= 0 && distance <= 3.0) {
@@ -1135,9 +1161,13 @@ public final class BotAiController {
         // If the flank route stalls, the timeout falls back to the same break.
         boolean canBreak = enemyShielding && axeAvailable && distance <= 3.2
             && state.backstabPositioned;
-        if (enemyShielding && axeAvailable && distance <= 4.0 && state.enemyShieldHoldTicks >= 20
+        if (enemyShielding && axeAvailable && distance <= 4.0
+            && state.enemyShieldHoldTicks >= (difficulty.equals("hard") ? 5 : 12)
             && !state.positioningForBackstab && !state.backstabPositioned && !state.axeBreakReady) {
-            if (RANDOM.nextFloat() < 0.18f) {
+            // Hard bots commit to axe breaks much more often instead of repeatedly
+            // swinging a sword into the shield. Occasional flanks remain possible.
+            float flankChance = difficulty.equals("hard") ? 0.08f : 0.18f;
+            if (RANDOM.nextFloat() < flankChance) {
                 state.positioningForBackstab = true;
                 state.positioningForSideHit = false;
                 state.positioningTicks = 0;
