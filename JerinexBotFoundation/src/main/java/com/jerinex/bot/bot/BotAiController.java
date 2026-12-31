@@ -1125,7 +1125,7 @@ public final class BotAiController {
             state.enemyShieldHoldTicks++;
             // A shielded opponent trapped in cobweb is a guaranteed axe-break opportunity.
             // Hard, NN and Medium skip the usual wait/flank randomness and break immediately.
-            if (targetInCobweb && axeAvailable && distance <= 4.0
+            if (targetInCobweb && hasItem(bot, "_axe") && distance <= 4.0
                 && (difficulty.equals("hard") || difficulty.equals("nn") || difficulty.equals("medium"))
                 && state.targetShieldDisabledTicks <= 0 && !state.axeBreakReady) {
                 if (state.botShielding || bot.isUsingItem()) bot.clearActiveItem();
