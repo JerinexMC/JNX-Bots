@@ -70,7 +70,7 @@ public final class EndFightController {
         }
 
         State state = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
-        List<EnderDragonEntity> dragons = world.getAliveEnderDragons();
+        List<? extends EnderDragonEntity> dragons = world.getAliveEnderDragons();
         EnderDragonEntity dragon = dragons.isEmpty() ? null : dragons.get(0);
         if (dragon != null) state.dragonSeen = true;
 
