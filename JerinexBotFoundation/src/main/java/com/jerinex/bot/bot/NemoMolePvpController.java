@@ -18,6 +18,7 @@ import net.minecraft.sound.SoundEvents;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
 import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.RaycastContext;
@@ -66,6 +67,16 @@ public final class NemoMolePvpController {
         if (bot == null || !bot.isAlive() || !MoleModeController.isActive(bot)) return;
         State s = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
         var world = bot.getEntityWorld();
+        // Move clear of lever collision shapes instead of letting the bot remain
+        // pressed against or inside a lever's small hitbox.
+        Vec3d leverEscape = getLeverEscapeVector(bot);
+        if (leverEscape != null) {
+            Vec3d velocity = bot.getVelocity();
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setSprinting(false);
+            bot.setVelocity(leverEscape.x * 0.20, velocity.y, leverEscape.z * 0.20);
+        }
     // Self-lever routine: inspect the bot's feet and head once per second.
     // Try legal floor, wall, and ceiling attachments; only place a supported state.
     if (s.pendingOwnLeverWater != null && tick >= s.ownLeverWaterTick) {
@@ -114,6 +125,31 @@ public final class NemoMolePvpController {
         if (world.getBlockState(bodyHead).isAir()) placeSelfLever(bot, s, bodyHead);
     }
 
+    }
+
+    private static Vec3d getLeverEscapeVector(ServerPlayerEntity bot) {
+        var world = bot.getEntityWorld();
+        Box body = bot.getBoundingBox().expand(0.30, 0.20, 0.30);
+        Vec3d away = Vec3d.ZERO;
+        BlockPos center = bot.getBlockPos();
+        for (int x = -1; x <= 1; x++) {
+            for (int y = -1; y <= 2; y++) {
+                for (int z = -1; z <= 1; z++) {
+                    BlockPos pos = center.add(x, y, z);
+                    BlockState state = world.getBlockState(pos);
+                    if (!state.isOf(Blocks.LEVER)) continue;
+                    var shape = state.getCollisionShape(world, pos);
+                    if (shape.isEmpty() || !shape.getBoundingBox().offset(pos).intersects(body)) continue;
+                    Vec3d delta = bot.getPos().subtract(Vec3d.ofCenter(pos));
+                    delta = new Vec3d(delta.x, 0.0, delta.z);
+                    if (delta.lengthSquared() < 1.0E-5) {
+                        delta = new Vec3d(-x, 0.0, -z);
+                    }
+                    if (delta.lengthSquared() > 1.0E-5) away = away.add(delta.normalize());
+                }
+            }
+        }
+        return away.lengthSquared() < 1.0E-5 ? null : away.normalize();
     }
 
     /** Runs only in detected Mole Mode and at three blocks or closer. */
