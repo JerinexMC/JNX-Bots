@@ -109,6 +109,8 @@ public final class CobwebController {
         int lowHealthFoodPreviousSlot = -1;
         int lowHealthFoodSourceSlot = -1;
         boolean lowHealthFoodWasSwapped;
+        UUID webBubbleGambleTarget;
+        boolean webBubbleOpponentAteDuringGamble;
     }
 
     private record Pending(BlockPos pos, int hotbarSlot, int previousSlot, long placeAtTick) {}
@@ -462,10 +464,10 @@ public final class CobwebController {
     }
 
     /** Run the emergency helmet-break web bubble before ordinary escape or mining. */
-    public static boolean tickWebBubble(ServerPlayerEntity bot, String difficulty, long tick) {
+    public static boolean tickWebBubble(ServerPlayerEntity bot, LivingEntity target, String difficulty, long tick) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
-        return handleWebBubble(bot, difficulty, tick, brain, false);
+        return handleWebBubble(bot, target, difficulty, tick, brain, false);
     }
 
     /** Emergency bubble used when a disabled/unavailable shield cannot cover an incoming mace slam. */
@@ -487,7 +489,7 @@ public final class CobwebController {
             brain.waterQuickAttemptDone = false;
             return true;
         }
-        return handleWebBubble(bot, difficulty, tick, brain, true);
+        return handleWebBubble(bot, null, difficulty, tick, brain, true);
     }
 
     /** Run emergency water escape independently of cobweb placement and kit checks. */
@@ -495,7 +497,7 @@ public final class CobwebController {
                                              boolean needsToEat, boolean mediumDurabilityAdvantage) {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
-        if (handleWebBubble(bot, difficulty, tick, brain, false)) return true;
+        if (handleWebBubble(bot, null, difficulty, tick, brain, false)) return true;
         // Let the normal food controller finish a needed meal before starting water escape.
         if (!brain.lowHealthEscapeReady && !brain.webBubbleWaterPending
             && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) return false;
@@ -840,7 +842,7 @@ public final class CobwebController {
         }
     }
 
-    private static boolean handleWebBubble(ServerPlayerEntity bot, String difficulty, long tick, Brain brain, boolean maceThreat) {
+    private static boolean handleWebBubble(ServerPlayerEntity bot, LivingEntity target, String difficulty, long tick, Brain brain, boolean maceThreat) {
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
         boolean moleMode = MoleModeController.isActive(bot);
         if (brain.webBubbleInterferencePos != null && tick < brain.webBubbleInterferenceTick) return true;
@@ -869,9 +871,31 @@ public final class CobwebController {
             brain.lowHealthWebKnockbackBubblePending = false;
         }
         if (!moleMode && !maceThreat && !lowHealthKnockbackBubble && (!profile.webBubble || !profile.wateringAway)) return false;
-        // Mole mode must not create a defensive bubble at healthy HP. Keep the
-        // emergency mace and recent low-health knockback paths independent.
-        if (moleMode && !maceThreat && !lowHealthKnockbackBubble && bot.getHealth() > 10.0f) return false;
+        // Mole bubbles are strictly an emergency response at four hearts or less.
+        // When both fighters are critical, the bot gambles and keeps fighting rather
+        // than bubbling. Head-web pressure or the opponent eating ends that gamble.
+        if (moleMode && !maceThreat && !lowHealthKnockbackBubble) {
+            if (bot.getHealth() > 8.0f) {
+                brain.webBubbleGambleTarget = null;
+                brain.webBubbleOpponentAteDuringGamble = false;
+                return false;
+            }
+            boolean headWebbed = findCobwebTouchingHead(bot) != null;
+            boolean opponentCritical = target != null && target.isAlive() && target.getHealth() <= 8.0f;
+            if (!opponentCritical || headWebbed) {
+                brain.webBubbleGambleTarget = null;
+                brain.webBubbleOpponentAteDuringGamble = false;
+            } else {
+                if (!target.getUuid().equals(brain.webBubbleGambleTarget)) {
+                    brain.webBubbleGambleTarget = target.getUuid();
+                    brain.webBubbleOpponentAteDuringGamble = false;
+                }
+                if (target.isUsingItem() && isFood(target.getActiveItem())) {
+                    brain.webBubbleOpponentAteDuringGamble = true;
+                }
+                if (!brain.webBubbleOpponentAteDuringGamble) return false;
+            }
+        }
         ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
         boolean hasHelmet = !helmet.isEmpty();
         if (hasHelmet) {
