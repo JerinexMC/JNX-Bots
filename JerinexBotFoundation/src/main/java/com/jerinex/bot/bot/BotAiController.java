@@ -588,6 +588,11 @@ public final class BotAiController {
                 finishWindchargeHeal(bot, state);
                 state.windChargeAttackPending = false;
             }
+            // Continue an already-started healing launch before allowing a fresh
+            // offensive mace sequence to claim the tick. This prevents healing phases
+            // from being starved by repeated mace opportunities.
+            if (state.windHealPhase > 0 && !MaceController.isComboActive(bot)
+                && !trappedTarget && tickWindchargeHeal(bot, target, state)) continue;
             // Always tick the mace controller: gating this call on already holding a
             // mace meant bots with a mace in their inventory could never start a combo.
             if (MaceController.tick(bot, target, serverTick, server)) continue;
@@ -3781,7 +3786,16 @@ public final class BotAiController {
         HitResult hit = bot.getEntityWorld().raycast(new net.minecraft.world.RaycastContext(
             from, to, net.minecraft.world.RaycastContext.ShapeType.COLLIDER,
             net.minecraft.world.RaycastContext.FluidHandling.NONE, bot));
-        return hit.getType() == HitResult.Type.MISS;
+        if (hit.getType() == HitResult.Type.MISS) return true;
+        if (hit instanceof BlockHitResult blockHit
+            && bot.getEntityWorld().getBlockState(blockHit.getBlockPos()).isOf(Blocks.COBWEB)) {
+            BlockPos feet = target.getBlockPos();
+            BlockPos eye = BlockPos.ofFloored(target.getEyePos());
+            return blockHit.getBlockPos().equals(feet)
+                || blockHit.getBlockPos().equals(feet.up())
+                || blockHit.getBlockPos().equals(eye);
+        }
+        return false;
     }
 
     private static boolean isCobwebBlockingAttack(ServerPlayerEntity bot, LivingEntity target, double distance) {
@@ -3790,8 +3804,9 @@ public final class BotAiController {
         if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult blockHit)) return false;
         BlockState blocking = bot.getEntityWorld().getBlockState(blockHit.getBlockPos());
         String blockId = Registries.BLOCK.getId(blocking.getBlock()).getPath();
-        if (blocking.isOf(Blocks.COBWEB) && !MoleModeController.isActive(bot)
-            && isPressurePlateWebbed(target)) {
+        // A cobweb intersecting the opponent's own body is not cover. Let axe
+        // shield-break hits and melee punish attacks reach the trapped opponent.
+        if (blocking.isOf(Blocks.COBWEB)) {
             BlockPos feet = target.getBlockPos();
             if (blockHit.getBlockPos().equals(feet) || blockHit.getBlockPos().equals(feet.up())
                 || blockHit.getBlockPos().equals(BlockPos.ofFloored(target.getEyePos()))) return false;
