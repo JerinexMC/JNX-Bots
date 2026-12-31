@@ -3728,10 +3728,11 @@ public final class BotAiController {
     private static boolean isCobwebInMovementPath(ServerPlayerEntity bot, Vec3d movement) {
         if (bot == null || movement == null || movement.horizontalLengthSquared() < 0.0004) return false;
         Vec3d start = bot.getPos();
+        Vec3d direction = new Vec3d(movement.x, 0.0, movement.z).normalize();
         // Sample the next ~1.2 blocks in small increments so diagonal strafes
         // cannot clip a web that a destination-only check would miss.
         for (double step = 0.35; step <= 1.25; step += 0.30) {
-            BlockPos feet = BlockPos.ofFloored(start.x + movement.x * step, start.y, start.z + movement.z * step);
+            BlockPos feet = BlockPos.ofFloored(start.x + direction.x * step, start.y, start.z + direction.z * step);
             if (bot.getEntityWorld().getBlockState(feet).isOf(Blocks.COBWEB)
                 || bot.getEntityWorld().getBlockState(feet.up()).isOf(Blocks.COBWEB)) return true;
         }
