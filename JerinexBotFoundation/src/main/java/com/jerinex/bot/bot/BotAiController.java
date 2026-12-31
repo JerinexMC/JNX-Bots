@@ -1098,9 +1098,10 @@ public final class BotAiController {
             }
 
             if (state.openingDelay > 0) state.openingDelay--;
-            if (serverTick % 3 == 0 && !AdvancedChaseController.isMiningChaseActive(bot, target)) {
-                BlockChaseController.tick(bot, target);
-            }
+            // BlockChase owns the full tick while tower-hopping; otherwise the
+            // ordinary combat movement later in this method overwrites its velocity.
+            if (!AdvancedChaseController.isMiningChaseActive(bot, target)
+                && BlockChaseController.tick(bot, target)) continue;
             if (MoleModeController.isActive(bot)) bot.setSneaking(true);
         }
     }
