@@ -1118,6 +1118,7 @@ public final class BotAiController {
         // Use the full feet/body/eye test: a web at head height must trigger the same
         // immediate shield-break response as a web at the target's feet.
         boolean targetInCobweb = isCobwebbed(target);
+        String difficulty = combatDifficulty(bot);
         boolean justFinishedEating = state.targetWasEating && !enemyEating;
         state.targetWasEating = enemyEating;
 
@@ -1154,7 +1155,6 @@ public final class BotAiController {
             state.axeBreakReady = false;
         }
 
-        String difficulty = combatDifficulty(bot);
         boolean enemyHasShield = enemyShielding && state.targetShieldDisabledTicks <= 0;
         boolean axeAvailable = hasItem(bot, "_axe");
         // Backstab is occasional; most shield holds get a direct axe break.
