@@ -11,6 +11,7 @@ import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.hit.HitResult;
 import net.minecraft.world.RaycastContext;
 import net.minecraft.world.World;
+import net.minecraft.world.Heightmap;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -173,7 +174,7 @@ public final class JumpController {
                     if (!world.getBlockState(feet).isAir() || !world.getBlockState(feet.up()).isAir()) continue;
                     if (!world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
                     if (floor.getCollisionShape(world, feet.down()).isEmpty()) continue;
-                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() >= world.getTopY() - 1) continue;
+                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() >= world.getTopY(Heightmap.Type.WORLD_SURFACE, feet.getX(), feet.getZ()) - 2) continue;
                     if (requireCover) {
                         Vec3d from = observer.getEyePos();
                         Vec3d to = Vec3d.ofCenter(feet).add(0.0, 0.8, 0.0);
