@@ -61,14 +61,69 @@ public final class NemoMolePvpController {
         int selectedSlotBeforeAim = -1;
     }
 
+    /** Runs every server tick, independent of combat target/range, for Mole self-lever upkeep. */
+    public static void tickSelfLever(ServerPlayerEntity bot, long tick) {
+        if (bot == null || !bot.isAlive() || !MoleModeController.isActive(bot)) return;
+        State s = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
+        var world = bot.getEntityWorld();
+    // Self-lever routine: inspect the bot's feet and head once per second.
+    // Only place a lever if its actual default attachment state has valid support.
+    if (s.pendingOwnLeverWater != null && tick >= s.ownLeverWaterTick) {
+        BlockPos leverPos = s.pendingOwnLeverWater;
+        BlockState current = world.getBlockState(leverPos);
+        if (!s.ownLeverWaterPlaced && isLeverOrButton(current)
+            && s.ownLevers.contains(leverPos)) {
+            world.setBlockState(leverPos, Blocks.WATER.getDefaultState(), 3);
+            s.ownLeverWaterPlaced = true;
+            s.ownLeverWaterTick = tick + 1L;
+            return true;
+        }
+        if (s.ownLeverWaterPlaced) {
+            if (current.isOf(Blocks.WATER)) world.setBlockState(leverPos, Blocks.AIR.getDefaultState(), 3);
+            s.ownLevers.remove(leverPos);
+            s.pendingOwnLeverWater = null;
+            s.ownLeverWaterPlaced = false;
+            BlockPos safeWeb = findSafeSideWebPosition(bot);
+            if (safeWeb != null) placeWeb(bot, safeWeb);
+        } else {
+            s.pendingOwnLeverWater = null;
+        }
+    }
+
+    // If one of our own levers has become part of the bot's feet/head space,
+    // schedule a delayed water removal instead of allowing it to obstruct AI.
+    if (s.pendingOwnLeverWater == null) {
+        BlockPos bodyFeet = bot.getBlockPos();
+        BlockPos bodyHead = bodyFeet.up();
+        BlockPos ownInterference = s.ownLevers.contains(bodyFeet)
+            && isLeverOrButton(world.getBlockState(bodyFeet)) ? bodyFeet
+            : s.ownLevers.contains(bodyHead) && isLeverOrButton(world.getBlockState(bodyHead)) ? bodyHead : null;
+        if (ownInterference != null) {
+            s.pendingOwnLeverWater = ownInterference.toImmutable();
+            s.ownLeverWaterTick = tick + 4L + RANDOM.nextInt(5); // 4–8 ticks
+            s.ownLeverWaterPlaced = false;
+        }
+    }
+
+    if (tick >= s.nextSelfLeverScan) {
+        s.nextSelfLeverScan = tick + 20L;
+        BlockPos bodyFeet = bot.getBlockPos();
+        BlockPos bodyHead = bodyFeet.up();
+        if (world.getBlockState(bodyFeet).isAir()) placeSelfLever(bot, s, bodyFeet);
+        if (world.getBlockState(bodyHead).isAir()) placeSelfLever(bot, s, bodyHead);
+    }
+
+    }
+
     /** Runs only in detected Mole Mode and at three blocks or closer. */
     public static boolean tick(ServerPlayerEntity bot, LivingEntity target, long tick) {
         if (bot == null || target == null || !target.isAlive()
             || !MoleModeController.isActive(bot) || bot.squaredDistanceTo(target) > 9.0
             || bot.squaredDistanceTo(target) < 4.0) {
             if (bot != null) {
-                State old = STATES.remove(bot.getUuid());
+                State old = STATES.get(bot.getUuid());
                 if (old != null) restoreOffhand(bot, old);
+                if (!bot.isAlive()) STATES.remove(bot.getUuid());
             }
             return false;
         }
@@ -138,53 +193,6 @@ public final class NemoMolePvpController {
             s.retryChangedSlot = false;
             s.retryWaterPlaced = false;
             s.selectedSlotBeforeRetry = -1;
-        }
-
-        // Self-lever routine: inspect the bot's feet and head once per second.
-        // Only place a lever if its actual default attachment state has valid support.
-        if (s.pendingOwnLeverWater != null && tick >= s.ownLeverWaterTick) {
-            BlockPos leverPos = s.pendingOwnLeverWater;
-            BlockState current = world.getBlockState(leverPos);
-            if (!s.ownLeverWaterPlaced && isLeverOrButton(current)
-                && s.ownLevers.contains(leverPos)) {
-                world.setBlockState(leverPos, Blocks.WATER.getDefaultState(), 3);
-                s.ownLeverWaterPlaced = true;
-                s.ownLeverWaterTick = tick + 1L;
-                return true;
-            }
-            if (s.ownLeverWaterPlaced) {
-                if (current.isOf(Blocks.WATER)) world.setBlockState(leverPos, Blocks.AIR.getDefaultState(), 3);
-                s.ownLevers.remove(leverPos);
-                s.pendingOwnLeverWater = null;
-                s.ownLeverWaterPlaced = false;
-                BlockPos safeWeb = findSafeSideWebPosition(bot);
-                if (safeWeb != null) placeWeb(bot, safeWeb);
-            } else {
-                s.pendingOwnLeverWater = null;
-            }
-        }
-
-        // If one of our own levers has become part of the bot's feet/head space,
-        // schedule a delayed water removal instead of allowing it to obstruct AI.
-        if (s.pendingOwnLeverWater == null) {
-            BlockPos bodyFeet = bot.getBlockPos();
-            BlockPos bodyHead = bodyFeet.up();
-            BlockPos ownInterference = s.ownLevers.contains(bodyFeet)
-                && isLeverOrButton(world.getBlockState(bodyFeet)) ? bodyFeet
-                : s.ownLevers.contains(bodyHead) && isLeverOrButton(world.getBlockState(bodyHead)) ? bodyHead : null;
-            if (ownInterference != null) {
-                s.pendingOwnLeverWater = ownInterference.toImmutable();
-                s.ownLeverWaterTick = tick + 4L + RANDOM.nextInt(5); // 4–8 ticks
-                s.ownLeverWaterPlaced = false;
-            }
-        }
-
-        if (tick >= s.nextSelfLeverScan) {
-            s.nextSelfLeverScan = tick + 20L;
-            BlockPos bodyFeet = bot.getBlockPos();
-            BlockPos bodyHead = bodyFeet.up();
-            if (world.getBlockState(bodyFeet).isAir()) placeSelfLever(bot, s, bodyFeet);
-            if (world.getBlockState(bodyHead).isAir()) placeSelfLever(bot, s, bodyHead);
         }
 
         headWebbed = isHeadWebbed(target);
