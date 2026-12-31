@@ -6,6 +6,8 @@ import net.minecraft.block.Blocks;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.projectile.WindChargeEntity;
 import net.minecraft.item.ItemStack;
+import net.minecraft.item.BlockItem;
+import net.minecraft.entity.player.PlayerInventory;
 import net.minecraft.item.Items;
 import net.minecraft.registry.Registries;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -27,7 +29,10 @@ public final class AdvancedChaseController {
 
     private static final class MiningState {
         BlockPos miningPos;
+        BlockPos lastBridgePos;
         long nextRouteCheck;
+        long lastBridgeTick;
+        UUID target;
     }
 
     private static final class ChargeState {
@@ -112,29 +117,22 @@ public final class AdvancedChaseController {
             return false;
         }
 
-        if (state == null) {
+        if (state == null || !target.getUuid().equals(state.target)) {
             state = new MiningState();
+            state.target = target.getUuid();
             MINING.put(bot.getUuid(), state);
         }
         if (tick < state.nextRouteCheck && state.miningPos != null) return true;
-        state.nextRouteCheck = tick + 5;
+        state.nextRouteCheck = tick + 3;
 
-        BlockPos botPos = bot.getBlockPos();
-        BlockPos targetPos = target.getBlockPos();
-        BlockPos next = null;
-        // If the opponent is below, first try the block directly under the bot.
-        // If that cell is open, use the first real obstruction on the 3D route.
-        if (targetPos.getY() < botPos.getY()) {
-            BlockPos below = botPos.down();
-            BlockState belowState = bot.getEntityWorld().getBlockState(below);
-            if (!belowState.isAir() && !belowState.getCollisionShape(bot.getEntityWorld(), below).isEmpty()
-                && isDiggable(bot.getEntityWorld(), below)) next = below;
-        }
-        if (next == null) next = findBodyObstruction(bot, target);
-        if (next == null) next = findFirstObstruction(bot, target);
+        BlockPos next = findNextRouteBlock(bot, target);
         if (next == null) {
-            // Do not leave a stale MINING entry: isMiningChaseActive() would
-            // otherwise report an active route forever and suppress normal AI.
+            // If the route is vertically uphill and the immediate stair cell is
+            // clear, build one supported step and jump onto it before mining on.
+            if (target.getY() > bot.getY() + 1.4 && tryBuildUpStep(bot, target, state, tick)) {
+                stopMining(bot, state);
+                return true;
+            }
             stopMining(bot, state);
             MINING.remove(bot.getUuid());
             return false;
@@ -197,48 +195,137 @@ public final class AdvancedChaseController {
             && !state.isOf(Blocks.END_PORTAL_FRAME);
     }
 
-    /** Finds blocks intersecting the bot's feet/body route, not only the eye-to-eye ray. */
-    private static BlockPos findBodyObstruction(ServerPlayerEntity bot, LivingEntity target) {
+    /**
+     * Mine-chase route order:
+     * 1) align Y first (floor directly below when target is lower; head/ceiling
+     *    clearance when target is higher),
+     * 2) then tunnel horizontally along one cardinal axis at a time,
+     *    clearing only the feet and head cells directly in front.
+     * This avoids the old eye-to-eye diagonal ray that selected awkward corner
+     * blocks and left nearer body-height obstructions untouched.
+     */
+    private static BlockPos findNextRouteBlock(ServerPlayerEntity bot, LivingEntity target) {
         World world = bot.getEntityWorld();
-        Vec3d from = new Vec3d(bot.getX(), bot.getY() + 0.15, bot.getZ());
-        Vec3d to = new Vec3d(target.getX(), target.getY() + 0.15, target.getZ());
-        Vec3d delta = to.subtract(from);
-        double length = delta.length();
-        if (length < 0.75) return null;
-        Vec3d direction = delta.normalize();
-        for (double d = 0.45; d < length - 0.35; d += 0.18) {
-            BlockPos pos = BlockPos.ofFloored(from.add(direction.multiply(d)));
-            BlockState state = world.getBlockState(pos);
-            if (!state.getCollisionShape(world, pos).isEmpty() && isDiggable(world, pos)) return pos;
+        BlockPos feet = bot.getBlockPos();
+        BlockPos targetPos = target.getBlockPos();
+        int yDelta = targetPos.getY() - feet.getY();
+
+        if (yDelta <= -2) {
+            BlockPos floor = feet.down();
+            if (isDiggable(world, floor)) return floor;
+            BlockPos stair = horizontalStep(feet, target).down();
+            if (isDiggable(world, stair)) return stair;
+            BlockPos stairHead = stair.up();
+            if (isDiggable(world, stairHead)) return stairHead;
+            return null;
         }
-        BlockPos head = bot.getBlockPos().up();
-        BlockState headState = world.getBlockState(head);
-        if (!headState.getCollisionShape(world, head).isEmpty() && isDiggable(world, head)) return head;
+
+        if (yDelta >= 2) {
+            BlockPos ceiling = feet.up(2);
+            if (isDiggable(world, ceiling)) return ceiling;
+            BlockPos upperFront = horizontalStep(feet, target).up();
+            if (isDiggable(world, upperFront)) return upperFront;
+            BlockPos upperHead = upperFront.up();
+            if (isDiggable(world, upperHead)) return upperHead;
+            return null;
+        }
+
+        // Stay on the bot's current Y level and inspect the two cells that
+        // actually intersect its body: feet first, then head.
+        BlockPos step = horizontalStep(feet, target);
+        BlockPos feetBlock = step;
+        if (isDiggable(world, feetBlock)) return feetBlock;
+        BlockPos headBlock = step.up();
+        if (isDiggable(world, headBlock)) return headBlock;
+
+        // Continue along the chosen cardinal axis until that coordinate is
+        // reached; never sample a diagonal line through corner blocks.
+        int dx = Integer.compare(targetPos.getX(), feet.getX());
+        int dz = Integer.compare(targetPos.getZ(), feet.getZ());
+        boolean useX = Math.abs(targetPos.getX() - feet.getX())
+            >= Math.abs(targetPos.getZ() - feet.getZ());
+        int sx = useX ? dx : 0;
+        int sz = useX ? 0 : dz;
+        int remaining = useX ? Math.abs(targetPos.getX() - feet.getX())
+            : Math.abs(targetPos.getZ() - feet.getZ());
+        BlockPos cursor = feet;
+        for (int i = 1; i <= Math.min(remaining, 24); i++) {
+            cursor = cursor.add(sx, 0, sz);
+            BlockPos atFeet = cursor;
+            if (isDiggable(world, atFeet)) return atFeet;
+            BlockPos atHead = cursor.up();
+            if (isDiggable(world, atHead)) return atHead;
+        }
+        // Once the dominant axis is aligned, take the remaining axis.
+        int other = useX ? Math.abs(targetPos.getZ() - cursor.getZ())
+            : Math.abs(targetPos.getX() - cursor.getX());
+        int ox = useX ? 0 : dx;
+        int oz = useX ? dz : 0;
+        for (int i = 1; i <= Math.min(other, 24); i++) {
+            cursor = cursor.add(ox, 0, oz);
+            if (isDiggable(world, cursor)) return cursor;
+            if (isDiggable(world, cursor.up())) return cursor.up();
+        }
         return null;
     }
 
-    private static BlockPos findFirstObstruction(ServerPlayerEntity bot, LivingEntity target) {
-        Vec3d from = bot.getEyePos();
-        Vec3d to = target.getEyePos();
-        Vec3d delta = to.subtract(from);
-        double length = delta.length();
-        if (length < 0.75) return null;
-        Vec3d direction = delta.normalize();
-        BlockPos botPos = bot.getBlockPos();
+    private static BlockPos horizontalStep(BlockPos feet, LivingEntity target) {
+        int dx = target.getBlockPos().getX() - feet.getX();
+        int dz = target.getBlockPos().getZ() - feet.getZ();
+        if (Math.abs(dx) >= Math.abs(dz) && dx != 0) return feet.add(Integer.signum(dx), 0, 0);
+        if (dz != 0) return feet.add(0, 0, Integer.signum(dz));
+        return feet;
+    }
+
+    /** Place one supported stair block at a time when the opponent is above. */
+    private static boolean tryBuildUpStep(ServerPlayerEntity bot, LivingEntity target,
+                                          MiningState state, long tick) {
+        if (!bot.isOnGround() || tick - state.lastBridgeTick < 8) return false;
         World world = bot.getEntityWorld();
-        // Sample the full 3D route so the bot mines the actual wall/ceiling/floor
-        // between the two entities instead of repeatedly attacking an empty cell.
-        for (double distance = 0.65; distance < length - 0.35; distance += 0.20) {
-            BlockPos candidate = BlockPos.ofFloored(from.add(direction.multiply(distance)));
-            if (candidate.equals(botPos)) continue;
-            BlockState state = world.getBlockState(candidate);
-            if (state.getCollisionShape(world, candidate).isEmpty()) continue;
-            // Skip protected/undiggable blocks instead of abandoning the route
-            // at the first obstruction; a later block on the sampled path may
-            // still be a valid opening.
-            if (isDiggable(world, candidate)) return candidate;
+        BlockPos feet = bot.getBlockPos();
+        BlockPos step = horizontalStep(feet, target);
+        if (step.equals(feet)) return false;
+        BlockPos place = step;
+        if (!world.getBlockState(place).isReplaceable()
+            || world.getBlockState(place).getCollisionShape(world, place).isEmpty() == false) return false;
+        BlockPos support = place.down();
+        if (world.getBlockState(support).getCollisionShape(world, support).isEmpty()) return false;
+
+        PlayerInventory inventory = bot.getInventory();
+        int slot = -1;
+        for (int i = 0; i < Math.min(36, inventory.size()); i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem item)) continue;
+            BlockState candidate = item.getBlock().getDefaultState();
+            if (!candidate.isFullCube(world, place) || item.getBlock() == Blocks.TNT
+                || item.getBlock() == Blocks.MAGMA_BLOCK || item.getBlock() == Blocks.CACTUS
+                || item.getBlock() == Blocks.SLIME_BLOCK || item.getBlock() == Blocks.HONEY_BLOCK) continue;
+            slot = i;
+            break;
         }
-        return null;
+        if (slot < 0) return false;
+        int selected = inventory.getSelectedSlot();
+        if (slot >= 9) {
+            inventory.swapSlotWithHotbar(slot);
+            slot = selected;
+        }
+        inventory.setSelectedSlot(slot);
+        ItemStack stack = inventory.getStack(slot);
+        BlockState block = ((BlockItem) stack.getItem()).getBlock().getDefaultState();
+        if (!world.setBlockState(place, block, 3)) return false;
+        BotPlacedBlockTracker.record(world, place);
+        stack.decrement(1);
+        inventory.markDirty();
+        bot.playerScreenHandler.sendContentUpdates();
+        state.lastBridgePos = place.toImmutable();
+        state.lastBridgeTick = tick;
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        if (toward.lengthSquared() > 1.0E-5) {
+            toward = toward.normalize();
+            bot.setVelocity(toward.x * 0.22, Math.max(bot.getVelocity().y, 0.42), toward.z * 0.22);
+        }
+        bot.jump();
+        return true;
     }
 
     private static boolean selectBestTool(ServerPlayerEntity bot, BlockState block) {
