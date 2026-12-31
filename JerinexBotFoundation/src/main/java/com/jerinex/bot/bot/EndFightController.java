@@ -179,6 +179,12 @@ public final class EndFightController {
             return;
         }
         face(bot, target.getEyePos());
+        // Reuse the real combat action controllers while End Fight owns the tick;
+        // this prevents End PvP from degrading to sword-only fixed-interval swings.
+        if (TrappedTargetBowController.tick(bot, target)) return;
+        if (PearlPvpController.tick(bot, target, BotAiController.currentTick())) return;
+        if (MaceController.tick(bot, target, BotAiController.currentTick(), ((ServerWorld) bot.getEntityWorld()).getServer())) return;
+        if (CartPvpController.tick(bot, target, BotAiController.currentTick())) return;
         if (bot.squaredDistanceTo(target) <= 16.0) {
             if (state.attackCooldown == 0) {
                 equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD,
@@ -187,7 +193,7 @@ public final class EndFightController {
                 bot.swingHand(Hand.MAIN_HAND);
                 state.attackCooldown = 8 + RANDOM.nextInt(5);
             }
-        } else moveToward(bot, entityPos(target), 0.30);
+        } else moveToward(bot, entityPos(target), 0.36);
     }
 
     private static void tickCrystalBow(ServerPlayerEntity bot, State state,

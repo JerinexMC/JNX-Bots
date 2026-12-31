@@ -189,8 +189,15 @@ public final class BotManager {
                 SKIN_ATTEMPTED.remove(key);
                 BotAiController.removeState(registered.getName().getString());
             } else if (!registered.isAlive()) {
-                // Keep the identity registered while HeroBot handles its death/respawn cycle.
-                // The AI state is discarded so the revived player can be initialized cleanly.
+                // Remove only this fake player's membership. Preserve the scoreboard
+                // team itself and every real player's membership in player-created teams.
+                try {
+                    var scoreboard = server.getScoreboard();
+                    if (scoreboard.getScoreHolderTeam(registered.getName().getString()) != null) {
+                        server.getCommandManager().getDispatcher().execute(
+                            "team leave " + registered.getName().getString(), server.getCommandSource());
+                    }
+                } catch (Exception ignored) { }
                 BotAiController.removeState(registered.getName().getString());
             }
         }

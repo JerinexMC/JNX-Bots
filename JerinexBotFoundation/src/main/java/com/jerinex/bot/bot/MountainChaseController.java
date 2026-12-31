@@ -112,8 +112,8 @@ public final class MountainChaseController {
 
         if (!state.windChargeAttempted) {
             int chargeSlot = findItemSlot(bot, Items.WIND_CHARGE);
-            state.windChargeAttempted = true;
             if (chargeSlot >= 0 && bot.isOnGround()) {
+                state.windChargeAttempted = true;
                 state.previousPitch = bot.getPitch();
                 state.ownsPitch = true;
                 state.selectedSlot = bot.getInventory().getSelectedSlot();
@@ -124,13 +124,25 @@ public final class MountainChaseController {
                     chargeSlot = state.selectedSlot;
                 }
                 bot.getInventory().setSelectedSlot(chargeSlot);
-                bot.setPitch(90.0f);
+                // A slightly forward-downward launch gives the explosion room to
+                // propel the bot upward instead of detonating directly beneath it.
+                bot.setPitch(78.0f);
                 bot.setHeadYaw(bot.getYaw());
                 bot.jump();
-                bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
+                var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
                     bot.getMainHandStack(), Hand.MAIN_HAND);
-                state.waitTicks = 12;
-                return true;
+                if (result.isAccepted()) {
+                    state.waitTicks = 2; // tick() is called every five server ticks.
+                    return true;
+                }
+                state.windChargeAttempted = false;
+                state.waitTicks = 0;
+                bot.setPitch(state.previousPitch);
+                state.ownsPitch = false;
+                restoreInventory(bot, state);
+                state.selectedSlot = -1;
+                state.sourceSlot = -1;
+                state.swapped = false;
             }
         }
 

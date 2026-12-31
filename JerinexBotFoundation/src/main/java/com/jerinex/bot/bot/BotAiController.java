@@ -1098,9 +1098,10 @@ public final class BotAiController {
             }
 
             if (state.openingDelay > 0) state.openingDelay--;
-            if (serverTick % 3 == 0 && !AdvancedChaseController.isMiningChaseActive(bot, target)) {
-                BlockChaseController.tick(bot, target);
-            }
+            // Tick BlockChase every server tick while it is active so normal
+            // combat movement cannot interrupt its jump/place rhythm.
+            if (!AdvancedChaseController.isMiningChaseActive(bot, target)
+                && BlockChaseController.tick(bot, target)) continue;
             if (MoleModeController.isActive(bot)) bot.setSneaking(true);
         }
     }
@@ -1173,6 +1174,25 @@ public final class BotAiController {
             if (candidateState != null && target.getUuid().equals(candidateState.target)) count++;
         }
         return count;
+    }
+
+    /** Stable left/right assignment for every bot currently committed to this target. */
+    private static int flankSignFor(ServerPlayerEntity bot, LivingEntity target) {
+        java.util.List<ServerPlayerEntity> focused = BotManager.all().stream()
+            .filter(candidate -> candidate != null && candidate.isAlive())
+            .filter(candidate -> {
+                State candidateState = STATES.get(key(candidate.getName().getString()));
+                return candidateState != null && target.getUuid().equals(candidateState.target);
+            })
+            .sorted(java.util.Comparator.comparing(candidate -> candidate.getUuid().toString()))
+            .toList();
+        if (focused.size() < 2) return 0;
+        int index = -1;
+        for (int i = 0; i < focused.size(); i++) {
+            if (focused.get(i).getUuid().equals(bot.getUuid())) { index = i; break; }
+        }
+        if (index < 0) return 0;
+        return index % 2 == 0 ? -1 : 1;
     }
 
     private static void updateShielding(ServerPlayerEntity bot, LivingEntity target, State state, double distance, BotConfig config) {
@@ -2249,7 +2269,7 @@ public final class BotAiController {
             }
             bot.setSprinting(shieldMoveMultiplier >= 1.0);
         } else if (approaching || closeCommit) {
-            horizontal = toward.multiply(bot.isOnGround() ? (closeCommit ? 0.30 : 0.28) : 0.25);
+            horizontal = toward.multiply(bot.isOnGround() ? (closeCommit ? 0.34 : 0.31) : 0.28);
             bot.setSprinting(shieldMoveMultiplier >= 1.0);
         } else {
             bot.setSprinting(false);
@@ -2294,20 +2314,31 @@ public final class BotAiController {
         if (suppressStrafe && distance >= 3.0) {
             horizontal = toward.multiply(horizontal.dotProduct(toward));
         }
+        // When multiple bots focus one opponent, give them deterministic opposite
+        // lanes instead of stacking in the same collision box.
+        int flankSign = flankSignFor(bot, target);
+        if (flankSign != 0 && distance >= 3.2 && distance <= 12.0) {
+            horizontal = horizontal.add(side.multiply(flankSign * 0.15));
+        }
 
         // Accelerate toward the desired movement instead of replacing velocity every tick.
         // Preserve incoming knockback and add a visible ramp-up/ramp-down.
-        horizontal = horizontal.multiply(shieldMoveMultiplier);
-        // Ice already preserves horizontal momentum through vanilla friction.
-        // Do not reduce the bot's speed cap or acceleration on slippery blocks:
-        // doing so makes it noticeably slower than a player while bunny hopping.
-        double maxHorizontal = (backpedaling ? 0.28 : 0.31) * shieldMoveMultiplier;
+        double speedEffectMultiplier = 1.0;
+        if (bot.hasStatusEffect(StatusEffects.SPEED)) {
+            speedEffectMultiplier += 0.20 * (bot.getStatusEffect(StatusEffects.SPEED).getAmplifier() + 1);
+        }
+        horizontal = horizontal.multiply(shieldMoveMultiplier * speedEffectMultiplier);
+        // Direct velocity steering bypasses part of vanilla movement-speed scaling,
+        // so explicitly carry the active Speed effect into both the desired vector
+        // and its cap. Keep shield slowdown independent.
+        double maxHorizontal = (backpedaling ? 0.32 : 0.36)
+            * shieldMoveMultiplier * speedEffectMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
         Vec3d change = horizontal.subtract(current);
-        double acceleration = bot.isOnGround() ? 0.085 : 0.050;
+        double acceleration = bot.isOnGround() ? 0.11 : 0.065;
         if (change.lengthSquared() > acceleration * acceleration) {
             change = change.normalize().multiply(acceleration);
         }

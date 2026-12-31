@@ -294,7 +294,7 @@ public final class AdvancedChaseController {
         }
         if (toward.lengthSquared() < 1.0E-5) return;
         toward = toward.normalize();
-        double speed = verticalGap >= 2 ? 0.13 : 0.19;
+        double speed = verticalGap >= 2 ? 0.18 : 0.24;
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(bot.isOnGround() && verticalGap < 2);
@@ -422,7 +422,7 @@ public final class AdvancedChaseController {
         try {
             world.getServer().getCommandManager().getDispatcher().execute(
                 "player " + bot.getName().getString() + " " + action,
-                world.getServer().getCommandSource());
+                world.getServer().getCommandSource().withSilent());
         } catch (CommandSyntaxException ignored) {
             // Carpet is optional; ordinary AI remains available without the command.
         }
