@@ -183,7 +183,7 @@ public final class EndFightController {
         // this prevents End PvP from degrading to sword-only fixed-interval swings.
         if (TrappedTargetBowController.tick(bot, target)) return;
         if (PearlPvpController.tick(bot, target, BotAiController.currentTick())) return;
-        if (MaceController.tick(bot, target, BotAiController.currentTick(), bot.getServer())) return;
+        if (MaceController.tick(bot, target, BotAiController.currentTick(), ((ServerWorld) bot.getEntityWorld()).getServer())) return;
         if (CartPvpController.tick(bot, target, BotAiController.currentTick())) return;
         if (bot.squaredDistanceTo(target) <= 16.0) {
             if (state.attackCooldown == 0) {
