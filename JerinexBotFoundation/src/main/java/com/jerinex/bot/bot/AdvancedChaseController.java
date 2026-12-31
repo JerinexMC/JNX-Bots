@@ -422,7 +422,7 @@ public final class AdvancedChaseController {
         try {
             world.getServer().getCommandManager().getDispatcher().execute(
                 "player " + bot.getName().getString() + " " + action,
-                world.getServer().getCommandSource());
+                world.getServer().getCommandSource().withSilent());
         } catch (CommandSyntaxException ignored) {
             // Carpet is optional; ordinary AI remains available without the command.
         }
