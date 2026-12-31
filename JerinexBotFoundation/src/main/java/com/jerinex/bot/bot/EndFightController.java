@@ -239,7 +239,7 @@ public final class EndFightController {
 
     private static boolean buildCrystalCover(ServerPlayerEntity bot, ServerWorld world, State state) {
         BlockPos feet = bot.getBlockPos();
-        Vec3d toward = Vec3d.ofCenter(state.crystalPos).subtract(bot.getPos());
+        Vec3d toward = Vec3d.ofCenter(state.crystalPos).subtract(entityPos(bot));
         int towardX = Math.abs(toward.x) >= Math.abs(toward.z) ? (toward.x >= 0 ? 1 : -1) : 0;
         int towardZ = towardX == 0 ? (toward.z >= 0 ? 1 : -1) : 0;
         // Put the first blast shield on the side, not directly in the bow's line.
@@ -275,7 +275,7 @@ public final class EndFightController {
                     Items.STONE_SWORD, Items.WOODEN_SWORD);
                 bot.attack(recentAttacker);
                 bot.swingHand(Hand.MAIN_HAND);
-            } else moveToward(bot, recentAttacker.getPos(), 0.28);
+            } else moveToward(bot, entityPos(recentAttacker), 0.28);
             return;
         }
         if (bot.getHealth() <= 10.0f && state.foodCooldown == 0 && eatIfAvailable(bot)) {
@@ -291,23 +291,23 @@ public final class EndFightController {
             if (bot.squaredDistanceTo(dragon) <= 25.0) {
                 equip(bot, Items.DIAMOND_SWORD, Items.NETHERITE_SWORD, Items.IRON_SWORD,
                     Items.STONE_SWORD, Items.WOODEN_SWORD, Items.GOLDEN_SWORD);
-                face(bot, dragon.getPos().add(0, dragon.getHeight() * 0.55, 0));
+                face(bot, entityPos(dragon).add(0, dragon.getHeight() * 0.55, 0));
                 if (bot.squaredDistanceTo(dragon) <= 16.0) {
                     bot.attack(dragon);
                     bot.swingHand(Hand.MAIN_HAND);
-                } else moveToward(bot, dragon.getPos(), 0.32);
-            } else moveToward(bot, dragon.getPos(), 0.30);
+                } else moveToward(bot, entityPos(dragon), 0.32);
+            } else moveToward(bot, entityPos(dragon), 0.30);
             return;
         }
 
         // While airborne, keep using the bow even at close range. The dragon
         // is a melee target only during its sitting/perching phases above.
         equip(bot, Items.BOW);
-        Vec3d aim = dragon.getPos().add(0,
+        Vec3d aim = entityPos(dragon).add(0,
             dragon.getHeight() * 0.62 + Math.min(2.0, bot.squaredDistanceTo(dragon) * 0.0025), 0);
         face(bot, aim);
         if (!bot.getMainHandStack().isOf(Items.BOW)) {
-            moveToward(bot, dragon.getPos(), 0.22);
+            moveToward(bot, entityPos(dragon), 0.22);
             return;
         }
         if (!bot.isUsingItem()) {
@@ -347,7 +347,7 @@ public final class EndFightController {
                         equip(bot, Items.NETHERITE_SWORD, Items.DIAMOND_SWORD, Items.IRON_SWORD);
                         bot.attack(threat);
                         bot.swingHand(Hand.MAIN_HAND);
-                    } else moveToward(bot, threat.getPos(), 0.30);
+                    } else moveToward(bot, entityPos(threat), 0.30);
                     return;
                 }
                 if (tryTorchEgg(bot, world, egg, state)) return;
@@ -381,7 +381,7 @@ public final class EndFightController {
                     Items.STONE_SWORD, Items.WOODEN_SWORD);
                 bot.attack(target);
                 bot.swingHand(Hand.MAIN_HAND);
-            } else moveToward(bot, target.getPos(), 0.30);
+            } else moveToward(bot, entityPos(target), 0.30);
         } else bot.setSneaking(false);
     }
 
@@ -506,6 +506,10 @@ public final class EndFightController {
         bot.setSprinting(true);
         bot.setVelocity(direction.x * speed, bot.getVelocity().y, direction.z * speed);
         face(bot, new Vec3d(target.x, bot.getEyeY(), target.z));
+    }
+
+    private static Vec3d entityPos(Entity entity) {
+        return new Vec3d(entity.getX(), entity.getY(), entity.getZ());
     }
 
     private static void face(ServerPlayerEntity bot, Vec3d target) {
