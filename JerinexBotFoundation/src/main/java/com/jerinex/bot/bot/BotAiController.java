@@ -1098,8 +1098,8 @@ public final class BotAiController {
             }
 
             if (state.openingDelay > 0) state.openingDelay--;
-            // BlockChase owns the full tick while tower-hopping; otherwise the
-            // ordinary combat movement later in this method overwrites its velocity.
+            // Tick BlockChase every server tick while it is active so normal
+            // combat movement cannot interrupt its jump/place rhythm.
             if (!AdvancedChaseController.isMiningChaseActive(bot, target)
                 && BlockChaseController.tick(bot, target)) continue;
             if (MoleModeController.isActive(bot)) bot.setSneaking(true);
