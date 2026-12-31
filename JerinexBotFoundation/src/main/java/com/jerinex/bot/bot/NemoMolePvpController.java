@@ -374,7 +374,7 @@ public final class NemoMolePvpController {
         // Try every legal attachment: floor, each wall, and ceiling. Only a
         // state whose support check succeeds may be placed, so no floating levers.
         for (BlockFace face : BlockFace.values()) {
-            for (Direction direction : Direction.Type.HORIZONTAL) {
+            for (Direction direction : new Direction[]{Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
                 BlockState candidate = Blocks.LEVER.getDefaultState()
                     .with(WallMountedBlock.FACE, face)
                     .with(HorizontalFacingBlock.FACING, direction);
