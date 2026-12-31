@@ -182,13 +182,7 @@ public final class EndFightController {
                 if (crystal.getUuid().equals(state.crystal)) return crystal;
             }
         }
-        return crystals.stream().min((a, b) -> Double.compare(
-            a.squaredDistanceTo(state.crystalPos == null ? a : state.crystalPos.getX() + 0.5,
-                state.crystalPos == null ? a.getY() : state.crystalPos.getY() + 0.5,
-                state.crystalPos == null ? a.getZ() : state.crystalPos.getZ() + 0.5),
-            b.squaredDistanceTo(state.crystalPos == null ? b : state.crystalPos.getX() + 0.5,
-                state.crystalPos == null ? b.getY() : state.crystalPos.getY() + 0.5,
-                state.crystalPos == null ? b.getZ() : state.crystalPos.getZ() + 0.5))).orElse(null);
+        return crystals.get(0);
     }
 
     private static BlockPos findPillarBase(ServerWorld world, BlockPos crystal) {
@@ -267,9 +261,10 @@ public final class EndFightController {
             return;
         }
 
-        if (isPerching(dragon)) {
+        boolean perching = isPerching(dragon);
+        MaceController.tickDragonPerch(bot, dragon, tick, server, perching);
+        if (perching) {
             bot.stopUsingItem();
-            MaceController.tickDragonPerch(bot, dragon, tick, server);
             if (bot.squaredDistanceTo(dragon) <= 25.0) {
                 equip(bot, Items.DIAMOND_SWORD, Items.NETHERITE_SWORD, Items.IRON_SWORD,
                     Items.STONE_SWORD, Items.WOODEN_SWORD, Items.GOLDEN_SWORD);
