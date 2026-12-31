@@ -461,6 +461,8 @@ public final class BotAiController {
 
     public static void tick(MinecraftServer server) {
         serverTick++;
+        // Complete asynchronous /nexbot jump setup (target rebind + invisibility) once bots register.
+        JumpController.tick(server);
         if (!BotConfig.get().combatEnabled) {
             for (ServerPlayerEntity bot : BotManager.all()) {
                 if (bot == null) continue;
