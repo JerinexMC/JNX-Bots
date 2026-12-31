@@ -116,6 +116,11 @@ public final class MaceController {
             return true;
         }
         if (state.phase == 1) {
+            if (tick > state.actionTick + 50L) {
+                DRAGON_MACE.remove(bot.getUuid());
+                equipBestSword(bot, server);
+                return false;
+            }
             if (tick >= state.actionTick) {
                 equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
                     Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
