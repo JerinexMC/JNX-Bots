@@ -69,11 +69,15 @@ public final class CartPvpController {
 
         double distance = Math.sqrt(bot.squaredDistanceTo(preferredTarget));
         boolean targetWebbed = isCobwebbed(preferredTarget);
-        // A complete cart kit should be used proactively as soon as the opponent is within four blocks.
-        boolean closeCartOpportunity = distance <= 4.0;
-        boolean lowHealthNear = preferredTarget.getHealth() <= 10.0f && distance <= 8.0;
+        Vec3d targetVelocity = preferredTarget.getVelocity();
+        double targetHorizontalSpeed = Math.sqrt(targetVelocity.x * targetVelocity.x
+            + targetVelocity.z * targetVelocity.z);
+        // Do not start a setup just because the opponent briefly entered melee range.
+        // Prefer a confirmed web trap; otherwise require a grounded, slow, low-health target.
+        boolean stableTarget = preferredTarget.isOnGround() && targetHorizontalSpeed <= 0.12;
+        boolean lowHealthNear = preferredTarget.getHealth() <= 10.0f && distance <= 6.0 && stableTarget;
         boolean webbedOpportunity = targetWebbed && distance <= 10.0;
-        if (!closeCartOpportunity && !lowHealthNear && !webbedOpportunity) return false;
+        if ((!webbedOpportunity && !lowHealthNear) || !bot.isOnGround() || bot.isUsingItem()) return false;
 
         int railSlot = findSlot(bot, Items.RAIL, false);
         int cartSlot = findSlot(bot, Items.TNT_MINECART, false);
@@ -100,6 +104,10 @@ public final class CartPvpController {
         next.previousYaw = bot.getYaw();
         next.previousPitch = bot.getPitch();
         ACTIVE.put(id, next);
+        // Cool down from the start of the attempt, not only after cart placement.
+        // This prevents repeated rail setups when an opponent knocks the bot away.
+        COOLDOWNS.put(id, System.currentTimeMillis()
+            + Math.max(5, BotConfig.get().cartCooldownSeconds) * 1000L);
 
         // Keep a totem in the offhand for the entire cart sequence when available.
         equipCartTotem(bot, next);
@@ -143,7 +151,6 @@ public final class CartPvpController {
             }
             sequence.phase = 2;
             sequence.startedTick = tick;
-            COOLDOWNS.put(bot.getUuid(), System.currentTimeMillis() + BotConfig.get().cartCooldownSeconds * 1000L);
             return true;
         }
 
@@ -157,6 +164,13 @@ public final class CartPvpController {
                 return true;
             }
             sequence.cartId = cart.getUuid();
+            // If the bot was interrupted or displaced during placement, abandon this
+            // attempt instead of trying to force a bad bow shot from a new position.
+            if (bot.hurtTime > 0 || bot.getEyePos().distanceTo(
+                new Vec3d(cart.getX(), cart.getY() + 0.35, cart.getZ())) > 6.0) {
+                finish(bot, sequence);
+                return false;
+            }
             int bowSlot = findSlot(bot, Items.BOW, false);
             if (bowSlot < 0 || !equip(bot, bowSlot, sequence)) {
                 finish(bot, sequence);

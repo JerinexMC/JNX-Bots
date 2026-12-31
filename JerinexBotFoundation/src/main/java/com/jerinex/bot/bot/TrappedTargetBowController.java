@@ -95,11 +95,15 @@ public final class TrappedTargetBowController {
             state.chargeTicks = 0;
             return true;
         }
-        if (++state.chargeTicks >= 2) {
-            // Vanilla release creates the projectile and applies real arrow damage.
+        // BowItem's minimum draw power is reached on the third complete game tick.
+        // Releasing after two ticks silently produces no arrow in Java 1.21.11.
+        if (++state.chargeTicks >= 3) {
+            // Vanilla release creates the projectile and applies real tipped-arrow effects.
             bot.stopUsingItem();
             state.chargeTicks = 0;
-            state.cooldown = 0;
+            // One release/restart tick avoids repeatedly trying to release on the
+            // same tick and gives the server a clean use-item transition.
+            state.cooldown = 1;
         }
         return true;
     }
