@@ -164,6 +164,11 @@ public final class MaceController {
         return true;
     }
 
+    public static void resetDragonPerch(ServerPlayerEntity bot, MinecraftServer server) {
+        if (bot == null) return;
+        if (DRAGON_MACE.remove(bot.getUuid()) != null) equipBestSword(bot, server);
+    }
+
     public static boolean tick(ServerPlayerEntity bot, LivingEntity currentTarget, long tick, MinecraftServer server) {
         if (bot == null || !bot.isAlive()) return false;
         UUID id = bot.getUuid();
