@@ -588,15 +588,14 @@ public final class BotAiController {
                 finishWindchargeHeal(bot, state);
                 state.windChargeAttackPending = false;
             }
-            // Continue an already-started healing launch before allowing a fresh
-            // offensive mace sequence to claim the tick. This prevents healing phases
-            // from being starved by repeated mace opportunities.
-            if (state.windHealPhase > 0 && !MaceController.isComboActive(bot)
-                && !trappedTarget && tickWindchargeHeal(bot, target, state)) continue;
+            // Give survival healing first refusal. Otherwise a shield/cobweb mace
+            // opportunity can repeatedly take ownership before the wind-charge heal
+            // ever gets a chance to start or finish.
+            if (!trappedTarget && !MaceController.isComboActive(bot)
+                && tickWindchargeHeal(bot, target, state)) continue;
             // Always tick the mace controller: gating this call on already holding a
             // mace meant bots with a mace in their inventory could never start a combo.
             if (MaceController.tick(bot, target, serverTick, server)) continue;
-            if (!trappedTarget && tickWindchargeHeal(bot, target, state)) continue;
             updateCombatSignals(bot, target, state);
             boolean targetEatingGoldenApple = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && (Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("golden_apple")
