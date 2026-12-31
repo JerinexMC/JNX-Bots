@@ -67,7 +67,7 @@ public final class NemoMolePvpController {
         State s = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
         var world = bot.getEntityWorld();
     // Self-lever routine: inspect the bot's feet and head once per second.
-    // Only place a lever if its actual default attachment state has valid support.
+    // Try legal floor, wall, and ceiling attachments; only place a supported state.
     if (s.pendingOwnLeverWater != null && tick >= s.ownLeverWaterTick) {
         BlockPos leverPos = s.pendingOwnLeverWater;
         BlockState current = world.getBlockState(leverPos);
@@ -76,7 +76,7 @@ public final class NemoMolePvpController {
             world.setBlockState(leverPos, Blocks.WATER.getDefaultState(), 3);
             s.ownLeverWaterPlaced = true;
             s.ownLeverWaterTick = tick + 1L;
-            return true;
+            return;
         }
         if (s.ownLeverWaterPlaced) {
             if (current.isOf(Blocks.WATER)) world.setBlockState(leverPos, Blocks.AIR.getDefaultState(), 3);
