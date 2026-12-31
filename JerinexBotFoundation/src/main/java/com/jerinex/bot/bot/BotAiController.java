@@ -199,6 +199,7 @@ public final class BotAiController {
         int backstabHits;
         int backstabStopAfterHits;
         boolean armorDisadvantageMode;
+        int armorDisengageHitThreshold = 2 + RANDOM.nextInt(3);
         int armorEatHitThreshold = 1 + RANDOM.nextInt(3);
         int armorEatHitBaseline;
         long nextArmorEatTick;
@@ -1563,10 +1564,21 @@ public final class BotAiController {
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
-            if (state.successfulHitsInCombo == 2 && hasArmorPieceAtOrBelowDurability(bot, 0.20)
-                && target.getHealth() > bot.getHealth() && !isCobwebbed(target)
-                && hasWindChargeInInventory(bot)) {
-                state.windChargeAttackPending = true;
+            // Armor-disadvantage disengaging is a brief combat rhythm, not a permanent
+            // retreat: after 2-4 landed hits, create a half-second diagonal reset only
+            // while the opponent has both the health and armor advantage.
+            if (state.armorDisadvantageMode && target.getHealth() > bot.getHealth()
+                && state.successfulHitsInCombo >= state.armorDisengageHitThreshold
+                && !isCobwebbed(target)) {
+                state.movementMode = RANDOM.nextBoolean() ? 5 : 6;
+                state.movementTicks = 10;
+                state.disengageUntil = serverTick + 10;
+                state.armorDisengageHitThreshold = 2 + RANDOM.nextInt(3);
+                state.successfulHitsInCombo = 0;
+                if (hasWindChargeInInventory(bot)) {
+                    state.windChargeAttackPending = true;
+                    state.nextWindchargeAttackTick = Math.min(state.nextWindchargeAttackTick, serverTick);
+                }
             }
             if (combatDifficulty(bot).equals("medium")) {
                 state.mediumSuccessfulHits++;
@@ -1647,7 +1659,7 @@ public final class BotAiController {
         // A broken/missing opponent helmet ends the armor-advantage retreat condition.
         // Clear a stale backpedal immediately instead of leaving the bot in a permanent run-away state.
         boolean armorRetreatStillValid = isMissingArmor(bot) && !isMissingArmor(target)
-            && hasIntactHelmet(target);
+            && hasIntactHelmet(target) && target.getHealth() > bot.getHealth();
         if (state.armorDisadvantageMode && !armorRetreatStillValid) {
             if (state.movementMode == 1) state.movementMode = 0;
             state.movementTicks = 0;
@@ -1924,22 +1936,6 @@ public final class BotAiController {
             bot.sidewaysSpeed = 0.0f;
             bot.setVelocity(closePressure.x * shieldMoveMultiplier, bot.getVelocity().y,
                 closePressure.z * shieldMoveMultiplier);
-            bot.setSprinting(shieldMoveMultiplier >= 1.0 && bot.isOnGround());
-            return;
-        }
-        if (state.armorDisadvantageMode) {
-            state.positioningForBackstab = false;
-            state.positioningForSideHit = false;
-            state.backstabPositioned = false;
-            state.repositionSequence = false;
-            state.movementMode = 1;
-            state.movementTicks = 0;
-            Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
-            if (away.lengthSquared() > 0.0001) away = away.normalize();
-            Vec3d retreat = distance < 4.5 ? away.multiply(0.24) : Vec3d.ZERO;
-            bot.forwardSpeed = 0.0f;
-            bot.sidewaysSpeed = 0.0f;
-            bot.setVelocity(retreat.x * shieldMoveMultiplier, bot.getVelocity().y, retreat.z * shieldMoveMultiplier);
             bot.setSprinting(shieldMoveMultiplier >= 1.0 && bot.isOnGround());
             return;
         }
