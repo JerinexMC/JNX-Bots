@@ -130,6 +130,7 @@ public final class AdvancedChaseController {
             if (!belowState.isAir() && !belowState.getCollisionShape(bot.getEntityWorld(), below).isEmpty()
                 && isDiggable(bot.getEntityWorld(), below)) next = below;
         }
+        if (next == null) next = findBodyObstruction(bot, target);
         if (next == null) next = findFirstObstruction(bot, target);
         if (next == null) {
             // Do not leave a stale MINING entry: isMiningChaseActive() would
@@ -194,6 +195,26 @@ public final class AdvancedChaseController {
             && !state.isOf(Blocks.NETHER_WART_BLOCK) && !state.isOf(Blocks.WARPED_WART_BLOCK)
             && !id.endsWith("_wool") && !state.isOf(Blocks.BEDROCK)
             && !state.isOf(Blocks.END_PORTAL_FRAME);
+    }
+
+    /** Finds blocks intersecting the bot's feet/body route, not only the eye-to-eye ray. */
+    private static BlockPos findBodyObstruction(ServerPlayerEntity bot, LivingEntity target) {
+        World world = bot.getEntityWorld();
+        Vec3d from = new Vec3d(bot.getX(), bot.getY() + 0.15, bot.getZ());
+        Vec3d to = new Vec3d(target.getX(), target.getY() + 0.15, target.getZ());
+        Vec3d delta = to.subtract(from);
+        double length = delta.length();
+        if (length < 0.75) return null;
+        Vec3d direction = delta.normalize();
+        for (double d = 0.45; d < length - 0.35; d += 0.18) {
+            BlockPos pos = BlockPos.ofFloored(from.add(direction.multiply(d)));
+            BlockState state = world.getBlockState(pos);
+            if (!state.getCollisionShape(world, pos).isEmpty() && isDiggable(world, pos)) return pos;
+        }
+        BlockPos head = bot.getBlockPos().up();
+        BlockState headState = world.getBlockState(head);
+        if (!headState.getCollisionShape(world, head).isEmpty() && isDiggable(world, head)) return head;
+        return null;
     }
 
     private static BlockPos findFirstObstruction(ServerPlayerEntity bot, LivingEntity target) {
