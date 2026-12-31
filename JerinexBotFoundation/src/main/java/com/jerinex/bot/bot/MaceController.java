@@ -2,6 +2,7 @@ package com.jerinex.bot.bot;
 
 import com.jerinex.bot.config.BotConfig;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.boss.dragon.EnderDragonEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
@@ -24,6 +25,13 @@ public final class MaceController {
     private static final Map<UUID, Combo> COMBOS = new HashMap<>();
     private static final Map<UUID, TargetChoice> TARGET_CHOICES = new HashMap<>();
     private static final Map<UUID, Long> NEXT_RANDOM_OPPORTUNITY = new HashMap<>();
+    private static final Map<UUID, DragonMaceState> DRAGON_MACE = new HashMap<>();
+
+    private static final class DragonMaceState {
+        int phase;
+        long actionTick;
+        UUID dragon;
+    }
 
     private record TargetChoice(UUID targetId, long checkedTick) {}
 
@@ -64,6 +72,90 @@ public final class MaceController {
     private static boolean isMaceCoolingDown(ServerPlayerEntity bot) {
         return isOnCooldown(bot.getUuid())
             || bot.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack());
+    }
+
+    /**
+     * Dragon-only wind-charge mace setup. It may start only while the dragon is
+     * sitting/perching; an already-started launch is allowed to finish safely.
+     */
+    public static boolean tickDragonPerch(ServerPlayerEntity bot, EnderDragonEntity dragon,
+                                          long tick, MinecraftServer server, boolean perching) {
+        if (bot == null || dragon == null || !bot.isAlive()) return false;
+        DragonMaceState state = DRAGON_MACE.get(bot.getUuid());
+        if (state == null) {
+            if (!perching || bot.isUsingItem() || isMaceCoolingDown(bot)
+                || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)
+                || bot.squaredDistanceTo(dragon) > 64.0 || !bot.isOnGround()) return false;
+            state = new DragonMaceState();
+            state.phase = 0;
+            state.actionTick = tick + 1;
+            state.dragon = dragon.getUuid();
+            DRAGON_MACE.put(bot.getUuid(), state);
+            faceDown(bot);
+            equip(bot, Items.WIND_CHARGE, server);
+            return true;
+        }
+
+        Entity found = bot.getEntityWorld().getEntity(state.dragon);
+        if (!(found instanceof EnderDragonEntity target) || !target.isAlive()) {
+            DRAGON_MACE.remove(bot.getUuid());
+            equipBestSword(bot, server);
+            return false;
+        }
+        if (state.phase == 0) {
+            if (tick < state.actionTick) return true;
+            if (!bot.isOnGround() || !bot.getMainHandStack().isOf(Items.WIND_CHARGE)) {
+                DRAGON_MACE.remove(bot.getUuid());
+                return false;
+            }
+            faceDown(bot);
+            bot.jump();
+            bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
+            state.phase = 1;
+            state.actionTick = tick + 1;
+            return true;
+        }
+        if (state.phase == 1) {
+            if (tick >= state.actionTick) {
+                equip(bot, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
+                    Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE, server);
+                state.phase = 2;
+            }
+            if (!bot.isOnGround() && bot.getVelocity().y < 0.0
+                && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0) {
+                face(bot, target);
+                heroAttack(bot, target, server);
+                state.phase = 2;
+                state.actionTick = tick + 1;
+            }
+            return true;
+        }
+        if (state.phase == 2) {
+            if (tick < state.actionTick) return true;
+            if (bot.isOnGround() || bot.getVelocity().y >= 0.0 || bot.squaredDistanceTo(target) > 9.0
+                || isMaceCoolingDown(bot)) {
+                DRAGON_MACE.remove(bot.getUuid());
+                equipBestSword(bot, server);
+                return false;
+            }
+            equip(bot, Items.MACE, server);
+            state.phase = 3;
+            state.actionTick = tick + 1;
+            return true;
+        }
+        if (state.phase == 3 && tick >= state.actionTick) {
+            if (!bot.isOnGround() && bot.getVelocity().y < 0.0
+                && bot.squaredDistanceTo(target) <= 9.0 && bot.getMainHandStack().isOf(Items.MACE)
+                && !isMaceCoolingDown(bot)) {
+                face(bot, target);
+                heroAttack(bot, target, server);
+                recordAttack(bot);
+            }
+            DRAGON_MACE.remove(bot.getUuid());
+            equipBestSword(bot, server);
+            return false;
+        }
+        return true;
     }
 
     public static boolean tick(ServerPlayerEntity bot, LivingEntity currentTarget, long tick, MinecraftServer server) {
