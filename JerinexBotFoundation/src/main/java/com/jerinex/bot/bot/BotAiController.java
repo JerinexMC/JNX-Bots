@@ -1459,7 +1459,7 @@ public final class BotAiController {
         }
         if (state.firstEncounterAxeActive) {
             equipBestAxe(bot);
-        } else if (state.axeBreakReady || (enemyShielding && state.unshieldPunishReady)) {
+        } else if (state.axeBreakReady || state.unshieldPunishReady) {
             equipBestAxe(bot);
         } else {
             equipBestSword(bot);
