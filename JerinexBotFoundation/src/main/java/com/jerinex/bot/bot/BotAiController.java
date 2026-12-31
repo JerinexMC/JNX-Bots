@@ -639,6 +639,7 @@ public final class BotAiController {
             } else {
                 bot.setSneaking(false);
             }
+            if (MoleModeController.isActive(bot)) bot.setSneaking(true);
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             boolean targetEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
@@ -1097,6 +1098,7 @@ public final class BotAiController {
             if (serverTick % 3 == 0 && !AdvancedChaseController.isMiningChaseActive(bot, target)) {
                 BlockChaseController.tick(bot, target);
             }
+            if (MoleModeController.isActive(bot)) bot.setSneaking(true);
         }
     }
 
