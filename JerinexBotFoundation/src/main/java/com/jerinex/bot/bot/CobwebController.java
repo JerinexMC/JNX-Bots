@@ -869,6 +869,9 @@ public final class CobwebController {
             brain.lowHealthWebKnockbackBubblePending = false;
         }
         if (!moleMode && !maceThreat && !lowHealthKnockbackBubble && (!profile.webBubble || !profile.wateringAway)) return false;
+        // Mole mode must not create a defensive bubble at healthy HP. Keep the
+        // emergency mace and recent low-health knockback paths independent.
+        if (moleMode && !maceThreat && !lowHealthKnockbackBubble && bot.getHealth() > 10.0f) return false;
         ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
         boolean hasHelmet = !helmet.isEmpty();
         if (hasHelmet) {
@@ -904,6 +907,9 @@ public final class CobwebController {
                     moveBackwardAndJump(bot);
                     return true;
                 }
+                // A successful bubble always gets its post-bubble meal. Retry
+                // a rejected interaction instead of silently skipping the food.
+                if (findFoodSlot(bot) >= 0) return true;
                 brain.webBubbleFoodUsesRemaining = 0;
             }
             brain.webBubbleActive = false;
@@ -951,7 +957,7 @@ public final class CobwebController {
         brain.webBubbleActive = true;
         brain.webBubbleFinalFeetPending = true;
         brain.lowHealthWebKnockbackBubblePending = false;
-        brain.webBubbleFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+        brain.webBubbleFoodUsesRemaining = 1;
         brain.webBubbleFoodActive = false;
         brain.lastWebBubbleTick = tick;
         return true;
