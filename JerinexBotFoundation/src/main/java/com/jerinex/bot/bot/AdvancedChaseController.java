@@ -294,7 +294,7 @@ public final class AdvancedChaseController {
         }
         if (toward.lengthSquared() < 1.0E-5) return;
         toward = toward.normalize();
-        double speed = verticalGap >= 2 ? 0.13 : 0.19;
+        double speed = verticalGap >= 2 ? 0.18 : 0.24;
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(bot.isOnGround() && verticalGap < 2);
