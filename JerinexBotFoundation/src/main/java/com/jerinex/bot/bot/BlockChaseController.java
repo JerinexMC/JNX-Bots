@@ -49,6 +49,7 @@ public final class BlockChaseController {
         double dz = target.getZ() - bot.getZ();
         double distance = Math.sqrt(dx * dx + dz * dz);
         boolean healthEligible = bot.isAlive() && target.isAlive()
+            && target.getY() > bot.getY() + 0.5
             // Two-heart advantage: Minecraft health is measured in HP (2 HP per heart).
             && bot.getHealth() >= target.getHealth() + 4.0f
             && !bot.isUsingItem() && !bot.isTouchingWater() && !bot.isInLava()
