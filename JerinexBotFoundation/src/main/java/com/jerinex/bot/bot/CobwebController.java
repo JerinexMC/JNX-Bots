@@ -93,6 +93,7 @@ public final class CobwebController {
         boolean webBubbleInterferenceWaterPlaced;
         int webBubbleFoodUsesRemaining;
         boolean webBubbleFoodActive;
+        boolean webBubbleFailedFoodFallback;
         int webBubblePreviousSlot = -1;
         int webBubbleSourceSlot = -1;
         boolean webBubbleWasSwapped;
@@ -843,6 +844,7 @@ public final class CobwebController {
     }
 
     private static boolean handleWebBubble(ServerPlayerEntity bot, LivingEntity target, String difficulty, long tick, Brain brain, boolean maceThreat) {
+        if (brain.webBubbleFailedFoodFallback) return tickFailedBubbleFoodFallback(bot, brain);
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
         boolean moleMode = MoleModeController.isActive(bot);
         if (brain.webBubbleInterferencePos != null && tick < brain.webBubbleInterferenceTick) return true;
@@ -966,13 +968,20 @@ public final class CobwebController {
                 return true;
             }
         }
-        if (!isSafePlacement(world, feet)) return false;
-        if (!world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3)) return false;
+        if (!isSafePlacement(world, feet)) {
+            brain.webBubbleFailedFoodFallback = true;
+            return tickFailedBubbleFoodFallback(bot, brain);
+        }
+        if (!world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3)) {
+            brain.webBubbleFailedFoodFallback = true;
+            return tickFailedBubbleFoodFallback(bot, brain);
+        }
         BotPlacedBlockTracker.record(world, feet);
         if (!world.getBlockState(head).isAir() || !Blocks.COBWEB.getDefaultState().canPlaceAt(world, head)
             || !world.setBlockState(head, Blocks.COBWEB.getDefaultState(), 3)) {
             world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
-            return false;
+            brain.webBubbleFailedFoodFallback = true;
+            return tickFailedBubbleFoodFallback(bot, brain);
         }
         BotPlacedBlockTracker.record(world, head);
         consumeItems(bot, Items.COBWEB, 2);
@@ -996,6 +1005,31 @@ public final class CobwebController {
         bot.getInventory().markDirty();
         BotPlacedBlockTracker.record(world, pos);
         world.playSound(null, pos, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        return true;
+    }
+
+    /** If a bubble placement fails, stop retrying it and spend the time eating instead. */
+    private static boolean tickFailedBubbleFoodFallback(ServerPlayerEntity bot, Brain brain) {
+        if (bot.isUsingItem() && isFood(bot.getActiveItem())) {
+            brain.webBubbleFoodActive = true;
+            return true;
+        }
+        if (brain.webBubbleFoodActive) {
+            brain.webBubbleFoodActive = false;
+            restoreWebBubbleFoodSlot(bot, brain);
+            brain.webBubbleFailedFoodFallback = false;
+            return false;
+        }
+        if (findFoodSlot(bot) < 0) {
+            brain.webBubbleFailedFoodFallback = false;
+            return false;
+        }
+        if (startWebBubbleFood(bot, brain)) {
+            brain.webBubbleFoodActive = true;
+            return true;
+        }
+        // Keep the fallback latched while food is available; never return to
+        // repeatedly attempting the bubble after a rejected food interaction.
         return true;
     }
 
