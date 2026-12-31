@@ -65,6 +65,8 @@ public final class NemoMolePvpController {
     /** Runs every server tick, independent of combat target/range, for Mole self-lever upkeep. */
     public static void tickSelfLever(ServerPlayerEntity bot, long tick) {
         if (bot == null || !bot.isAlive() || !MoleModeController.isActive(bot)) return;
+        // Mole bots stay crouched for the entire time Mole mode is active.
+        bot.setSneaking(true);
         State s = STATES.computeIfAbsent(bot.getUuid(), ignored -> new State());
         var world = bot.getEntityWorld();
         // Move clear of lever collision shapes instead of letting the bot remain
@@ -86,7 +88,7 @@ public final class NemoMolePvpController {
             && s.ownLevers.contains(leverPos)) {
             world.setBlockState(leverPos, Blocks.WATER.getDefaultState(), 3);
             s.ownLeverWaterPlaced = true;
-            s.ownLeverWaterTick = tick + 1L;
+            s.ownLeverWaterTick = tick + 3L;
             return;
         }
         if (s.ownLeverWaterPlaced) {
@@ -206,7 +208,7 @@ public final class NemoMolePvpController {
                     // then clear the water on the following tick and web the opened cell.
                     world.setBlockState(s.retryPos, Blocks.WATER.getDefaultState(), 3);
                     s.retryWaterPlaced = true;
-                    s.retryTick = tick + 1L;
+                    s.retryTick = tick + 3L;
                     return true;
                 }
                 if (s.retry == Retry.WEB && atRetry.isOf(Blocks.WATER)) {
