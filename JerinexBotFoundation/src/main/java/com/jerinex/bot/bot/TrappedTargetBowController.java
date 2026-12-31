@@ -129,11 +129,18 @@ public final class TrappedTargetBowController {
         return -1;
     }
 
+    /** Only use a bow against a webbed target when a real harming tipped arrow exists.
+     * Normal and spectral arrows must never trigger this controller's trapped-target bow loop.
+     */
     private static int findArrow(ServerPlayerEntity bot) {
         for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
             ItemStack stack = bot.getInventory().getStack(i);
-            if (stack.isOf(Items.ARROW) || stack.isOf(Items.TIPPED_ARROW)
-                || stack.isOf(Items.SPECTRAL_ARROW)) return i;
+            if (!stack.isOf(Items.TIPPED_ARROW)) continue;
+            var contents = stack.get(DataComponentTypes.POTION_CONTENTS);
+            if (contents == null) continue;
+            for (var effect : contents.getEffects()) {
+                if (effect.getEffectType().equals(StatusEffects.INSTANT_DAMAGE)) return i;
+            }
         }
         return -1;
     }
