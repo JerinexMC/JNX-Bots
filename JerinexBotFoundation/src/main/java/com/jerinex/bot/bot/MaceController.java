@@ -31,6 +31,7 @@ public final class MaceController {
         int phase;
         long actionTick;
         UUID dragon;
+        boolean axeEquipped;
     }
 
     private record TargetChoice(UUID targetId, long checkedTick) {}
@@ -121,10 +122,10 @@ public final class MaceController {
                 equipBestSword(bot, server);
                 return false;
             }
-            if (tick >= state.actionTick) {
+            if (!state.axeEquipped && tick >= state.actionTick) {
                 equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
                     Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
-                state.phase = 2;
+                state.axeEquipped = true;
             }
             if (!bot.isOnGround() && bot.getVelocity().y < 0.0
                 && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0) {
