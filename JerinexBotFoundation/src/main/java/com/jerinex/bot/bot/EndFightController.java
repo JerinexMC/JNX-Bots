@@ -95,6 +95,8 @@ public final class EndFightController {
                     state.stage = Stage.EGG_PVP;
                     state.lastStageTick = tick;
                     bot.stopUsingItem();
+                    CartPvpController.reset(bot);
+                    MaceController.resetDragonPerch(bot, server);
                     state.eggGuess = bot.getBlockPos();
                 } else if (dragon != null) {
                     tickDragon(bot, server, state, dragon, tick);
