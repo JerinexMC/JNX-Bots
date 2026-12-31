@@ -3629,6 +3629,12 @@ public final class BotAiController {
         if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult blockHit)) return false;
         BlockState blocking = bot.getEntityWorld().getBlockState(blockHit.getBlockPos());
         String blockId = Registries.BLOCK.getId(blocking.getBlock()).getPath();
+        if (blocking.isOf(Blocks.COBWEB) && !MoleModeController.isActive(bot)
+            && isPressurePlateWebbed(target)) {
+            BlockPos feet = target.getBlockPos();
+            if (blockHit.getBlockPos().equals(feet) || blockHit.getBlockPos().equals(feet.up())
+                || blockHit.getBlockPos().equals(BlockPos.ofFloored(target.getEyePos()))) return false;
+        }
         return blocking.isOf(Blocks.COBWEB) || blockId.endsWith("lever")
             || blockId.endsWith("_button");
     }
