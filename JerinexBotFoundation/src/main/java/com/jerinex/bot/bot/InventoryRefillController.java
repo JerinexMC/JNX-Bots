@@ -50,6 +50,10 @@ public final class InventoryRefillController {
         ensureCategory(inventory, Category.RAIL);
         ensurePotionVariants(inventory);
         ensureCategory(inventory, Category.FOOD);
+        // Direct stack merges and moves must be marked dirty and synchronized,
+        // otherwise the client hotbar can appear stale until another inventory action.
+        inventory.markDirty();
+        bot.playerScreenHandler.sendContentUpdates();
     }
 
     private static void ensureCategory(PlayerInventory inventory, Category category) {
