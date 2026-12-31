@@ -66,6 +66,36 @@ public final class BotTeamCommands {
                         source.sendFeedback(() -> Text.literal("Added " + count + " nearby player/bot(s) to " + team + "."), false);
                         return joined;
                     }))))
+            .then(literal("kit-give")
+                .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, b) -> { com.jerinex.bot.bot.BotKitManager.names().forEach(b::suggest); return b.buildFuture(); })
+                    .then(argument("team", StringArgumentType.word())
+                        .suggests((ctx, b) -> { ctx.getSource().getServer().getScoreboard().getTeamNames().forEach(b::suggest); return b.buildFuture(); })
+                        .executes(ctx -> {
+                            String kitName = safe(StringArgumentType.getString(ctx, "kit"));
+                            String teamName = safe(StringArgumentType.getString(ctx, "team"));
+                            if (!com.jerinex.bot.bot.BotKitManager.exists(kitName)) {
+                                ctx.getSource().sendError(Text.literal("Unknown kit '" + kitName + "'."));
+                                return 0;
+                            }
+                            var scoreboard = ctx.getSource().getServer().getScoreboard();
+                            if (scoreboard.getTeam(teamName) == null) {
+                                ctx.getSource().sendError(Text.literal("Team '" + teamName + "' does not exist."));
+                                return 0;
+                            }
+                            int applied = 0;
+                            for (ServerPlayerEntity bot : BotManager.all()) {
+                                if (bot != null && bot.isAlive()
+                                    && scoreboard.getScoreHolderTeam(bot.getName().getString()) == scoreboard.getTeam(teamName)
+                                    && com.jerinex.bot.bot.BotKitManager.give(kitName, bot, ctx.getSource().getServer())) {
+                                    applied++;
+                                }
+                            }
+                            int count = applied;
+                            ctx.getSource().sendFeedback(() -> Text.literal("Gave kit '" + kitName
+                                + "' to " + count + " bot(s) in team '" + teamName + "'."), false);
+                            return count;
+                        }))))
             .then(literal("follow").then(argument("team", StringArgumentType.word())
                 .suggests((ctx, b) -> { ctx.getSource().getServer().getScoreboard().getTeamNames().forEach(b::suggest); return b.buildFuture(); })
                 .then(argument("player", StringArgumentType.word())
