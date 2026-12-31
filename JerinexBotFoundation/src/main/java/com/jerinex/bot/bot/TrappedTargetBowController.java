@@ -53,12 +53,12 @@ public final class TrappedTargetBowController {
         double dx = target.getX() - bot.getX();
         double dz = target.getZ() - bot.getZ();
         double horizontal = Math.sqrt(dx * dx + dz * dz);
-        if (horizontal > 2.0) {
+        if (horizontal > 3.0) {
             if (bot.isUsingItem() && bot.getActiveItem().isOf(Items.BOW)) bot.clearActiveItem();
             state.chargeTicks = 0;
             state.cooldown = 0;
             Vec3d toward = new Vec3d(dx, 0.0, dz).normalize()
-                .multiply(Math.min(0.24, (horizontal - 2.0) * 0.12));
+                .multiply(Math.min(0.30, (horizontal - 3.0) * 0.14));
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
             bot.setSprinting(false);
@@ -95,11 +95,11 @@ public final class TrappedTargetBowController {
             state.chargeTicks = 0;
             return true;
         }
-        if (++state.chargeTicks >= 7) {
+        if (++state.chargeTicks >= 2) {
             // Vanilla release creates the projectile and applies real arrow damage.
             bot.stopUsingItem();
             state.chargeTicks = 0;
-            state.cooldown = 2;
+            state.cooldown = 0;
         }
         return true;
     }
