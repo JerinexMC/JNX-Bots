@@ -25,6 +25,7 @@ public final class JumpController {
     private static final Map<String, Ambush> BAIT_OWNERS = new HashMap<>();
     private static final Map<String, UUID> INVIS_PENDING = new HashMap<>();
     private static final Map<String, UUID> TARGET_PENDING = new HashMap<>();
+    private static final Map<String, Integer> TEAM_PENDING = new HashMap<>();
 
     private static final class Ambush {
         final ServerPlayerEntity target;
@@ -96,20 +97,23 @@ public final class JumpController {
     }
 
     private static void assignJumpTeam(ServerCommandSource source, String botName, int index) {
+        TEAM_PENDING.put(botName.toLowerCase(Locale.ROOT), Math.floorMod(index, 5));
+        applyJumpTeam(source.getServer(), botName, Math.floorMod(index, 5));
+    }
+
+    private static void applyJumpTeam(MinecraftServer server, String botName, int index) {
+        if (BotManager.get(botName) == null) return;
         String teamName = "Jump" + (Math.floorMod(index, 5) + 1);
         try {
-            var dispatcher = source.getServer().getCommandManager().getDispatcher();
-            var serverSource = source.getServer().getCommandSource();
-            if (source.getServer().getScoreboard().getTeam(teamName) == null) {
+            var dispatcher = server.getCommandManager().getDispatcher();
+            var serverSource = server.getCommandSource();
+            if (server.getScoreboard().getTeam(teamName) == null) {
                 dispatcher.execute("team add " + teamName, serverSource);
             }
             dispatcher.execute("team join " + teamName + " " + botName, serverSource);
+            TEAM_PENDING.remove(botName.toLowerCase(Locale.ROOT));
         } catch (Exception ignored) {
-            // A pre-existing team is fine; only the membership operation matters.
-            try {
-                source.getServer().getCommandManager().getDispatcher().execute(
-                    "team join " + teamName + " " + botName, source.getServer().getCommandSource());
-            } catch (Exception ignoredAgain) { }
+            // Retry after asynchronous fake-player registration or command conflicts.
         }
     }
 
@@ -142,6 +146,10 @@ public final class JumpController {
 
     /** Applies invisibility after asynchronous HeroBot registration completes. */
     public static void tick(MinecraftServer server) {
+        // Jump teams are assigned after HeroBot finishes registering the fake player.
+        for (var entry : new HashMap<>(TEAM_PENDING).entrySet()) {
+            applyJumpTeam(server, entry.getKey(), entry.getValue());
+        }
         // HeroBot registration can complete after playerspawn returns. Re-apply
         // the jump target once the fake player is actually online and registered.
         var targetIterator = TARGET_PENDING.entrySet().iterator();
