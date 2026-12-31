@@ -999,7 +999,7 @@ public final class BotAiController {
             boolean mayAttack = (normalAttackAllowed || urgentShieldFollowup)
                 && (!targetCurrentlyShielding || shieldBreakAttackAuthorized)
                 && !priorityAction && distance <= (urgentShieldFollowup ? 3.0 : attackRange)
-                && visible && (urgentFacing || facing) && !state.botShielding && !bot.isUsingItem()
+                && visible && hasClearAttackLine(bot, target) && (urgentFacing || facing) && !state.botShielding && !bot.isUsingItem()
                 && !isCobwebBlockingAttack(bot, target, distance)
                 && (urgentShieldFollowup || state.baitTicks <= 0 || distance <= 1.65);
 
@@ -3700,6 +3700,17 @@ public final class BotAiController {
         bot.setYaw(approachAngle(bot.getYaw(), yaw, turnRate));
         bot.setHeadYaw(approachAngle(bot.getHeadYaw(), yaw, turnRate + 2.0f));
         bot.setPitch(approachAngle(bot.getPitch(), pitch, 11.0f));
+    }
+
+    /** Prevent melee damage from being applied through any collidable block. */
+    private static boolean hasClearAttackLine(ServerPlayerEntity bot, LivingEntity target) {
+        if (bot == null || target == null || !target.isAlive()) return false;
+        Vec3d from = bot.getEyePos();
+        Vec3d to = target.getEyePos();
+        HitResult hit = bot.getEntityWorld().raycast(new net.minecraft.world.RaycastContext(
+            from, to, net.minecraft.world.RaycastContext.ShapeType.COLLIDER,
+            net.minecraft.world.RaycastContext.FluidHandling.NONE, bot));
+        return hit.getType() == HitResult.Type.MISS;
     }
 
     private static boolean isCobwebBlockingAttack(ServerPlayerEntity bot, LivingEntity target, double distance) {
