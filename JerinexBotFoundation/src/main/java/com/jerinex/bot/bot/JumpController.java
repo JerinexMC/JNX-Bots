@@ -6,6 +6,9 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
 import net.minecraft.util.hit.HitResult;
@@ -26,6 +29,17 @@ public final class JumpController {
     private static final Map<String, UUID> INVIS_PENDING = new HashMap<>();
     private static final Map<String, UUID> TARGET_PENDING = new HashMap<>();
     private static final Map<String, Integer> TEAM_PENDING = new HashMap<>();
+    private static final Map<String, UUID> ELYTRA_PENDING = new HashMap<>();
+    private static final Map<String, ElytraFlight> ELYTRA_FLIGHTS = new HashMap<>();
+
+    private static final class ElytraFlight {
+        final UUID target;
+        final ItemStack[] original;
+        int ticks;
+        int nextRocketTick = 5;
+        boolean secondJumpDone;
+        ElytraFlight(UUID target, ItemStack[] original) { this.target = target; this.original = original; }
+    }
 
     private static final class Ambush {
         final ServerPlayerEntity target;
@@ -48,6 +62,7 @@ public final class JumpController {
                             String kit, String difficulty, ServerCommandSource source) {
         if (target == null || names == null || names.isEmpty()) return 0;
         String mode = style == null ? "rush" : style.toLowerCase(Locale.ROOT);
+        if (mode.equals("elytra")) return startElytraEvent(target, names, kit, difficulty, source);
         if (!List.of("invis", "spread", "fakeout", "rush", "surround", "pincer",
             "decoy", "waves", "mixed").contains(mode)) return 0;
 
@@ -173,7 +188,147 @@ public final class JumpController {
             bot.addStatusEffect(new StatusEffectInstance(StatusEffects.INVISIBILITY, 9600, 0, false, false, true));
             iterator.remove();
         }
+        // Initialize Elytra events only after HeroBot registration and deferred kit delivery.
+        for (var entry : new HashMap<>(ELYTRA_PENDING).entrySet()) {
+            ServerPlayerEntity bot = BotManager.get(entry.getKey());
+            if (bot == null) continue;
+            var targetEntity = bot.getEntityWorld().getEntity(entry.getValue());
+            if (!(targetEntity instanceof ServerPlayerEntity target) || !target.isAlive()) {
+                ELYTRA_PENDING.remove(entry.getKey());
+                continue;
+            }
+            ItemStack[] original = new ItemStack[bot.getInventory().size()];
+            for (int slot = 0; slot < original.length; slot++) original[slot] = bot.getInventory().getStack(slot).copy();
+            // Slot 38 is the chest equipment slot; slot 0 is the temporary rocket hotbar slot.
+            bot.getInventory().setStack(38, new ItemStack(Items.ELYTRA));
+            bot.getInventory().setStack(0, new ItemStack(Items.FIREWORK_ROCKET, 64));
+            bot.getInventory().setSelectedSlot(0);
+            bot.getInventory().markDirty();
+            bot.playerScreenHandler.sendContentUpdates();
+            ELYTRA_FLIGHTS.put(entry.getKey(), new ElytraFlight(target.getUuid(), original));
+            ELYTRA_PENDING.remove(entry.getKey());
+        }
+        tickElytraFlights();
         BAIT_OWNERS.entrySet().removeIf(entry -> !entry.getValue().target.isAlive());
+    }
+
+    private static int startElytraEvent(ServerPlayerEntity target, List<String> names, String kit,
+                                        String difficulty, ServerCommandSource source) {
+        ServerWorld world = (ServerWorld) target.getEntityWorld();
+        Vec3d forward = target.getRotationVec(1.0f);
+        Vec3d flat = new Vec3d(forward.x, 0.0, forward.z);
+        if (flat.lengthSquared() < 1.0E-5) flat = new Vec3d(0.0, 0.0, 1.0);
+        flat = flat.normalize();
+        int spawned = 0;
+        for (String name : names) {
+            Vec3d desired = new Vec3d(target.getX(), target.getY(), target.getZ()).subtract(flat.multiply(100.0));
+            BlockPos safe = safeFeet(world, desired, target.getBlockPos().getY(), target, false);
+            if (safe == null) continue;
+            try {
+                BotManager.spawnAt(name, source, difficulty,
+                    new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
+                String chosenKit = kit.equalsIgnoreCase("random") ? BotKitManager.randomKit() : kit;
+                BotManager.giveKitWhenRegistered(name, chosenKit, source.getServer());
+                BotAiController.setTarget(name, target);
+                TARGET_PENDING.put(name.toLowerCase(Locale.ROOT), target.getUuid());
+                ELYTRA_PENDING.put(name.toLowerCase(Locale.ROOT), target.getUuid());
+                spawned++;
+            } catch (Exception ignored) { }
+        }
+        return spawned;
+    }
+
+    private static void tickElytraFlights() {
+        for (var entry : new HashMap<>(ELYTRA_FLIGHTS).entrySet()) {
+            ServerPlayerEntity bot = BotManager.get(entry.getKey());
+            ElytraFlight flight = entry.getValue();
+            if (bot == null || !bot.isAlive()) {
+                ELYTRA_FLIGHTS.remove(entry.getKey());
+                continue;
+            }
+            var targetEntity = bot.getEntityWorld().getEntity(flight.target);
+            if (!(targetEntity instanceof ServerPlayerEntity target) || !target.isAlive()) {
+                restoreElytraInventory(bot, flight);
+                ELYTRA_FLIGHTS.remove(entry.getKey());
+                continue;
+            }
+            flight.ticks++;
+            double distance = Math.sqrt(bot.squaredDistanceTo(target));
+            if (distance <= 20.0) {
+                restoreElytraInventory(bot, flight);
+                ELYTRA_FLIGHTS.remove(entry.getKey());
+                BotAiController.setTarget(bot.getName().getString(), target);
+                continue;
+            }
+
+            if (flight.ticks == 1 && bot.isOnGround()) bot.jump();
+            if (flight.ticks == 4 && !flight.secondJumpDone) {
+                // The event-only second jump is exactly three server ticks after the first.
+                bot.jump();
+                bot.startFallFlying();
+                flight.secondJumpDone = true;
+                bot.setPitch(-8.0f);
+            }
+            if (!flight.secondJumpDone) continue;
+
+            Vec3d toTarget = new Vec3d(target.getX() - bot.getX(),
+                target.getY() + 1.0 - bot.getY(), target.getZ() - bot.getZ());
+            if (toTarget.lengthSquared() < 1.0E-5) continue;
+            Vec3d desired = toTarget.normalize();
+            Vec3d safe = chooseFlightDirection(bot, desired);
+            if (safe == null) {
+                // Climb gently when every horizontal lane is obstructed.
+                bot.setVelocity(bot.getVelocity().x * 0.45, 0.24, bot.getVelocity().z * 0.45);
+                bot.setPitch(-18.0f);
+            } else {
+                bot.setYaw((float)(Math.toDegrees(Math.atan2(-safe.x, safe.z))));
+                bot.setHeadYaw(bot.getYaw());
+                bot.setPitch((float)-Math.toDegrees(Math.atan2(safe.y,
+                    Math.sqrt(safe.x * safe.x + safe.z * safe.z))));
+                bot.setVelocity(safe.x * 1.05, Math.max(-0.18, Math.min(0.22, safe.y * 0.45)),
+                    safe.z * 1.05);
+            }
+            if (flight.ticks >= flight.nextRocketTick) {
+                bot.getInventory().setSelectedSlot(0);
+                bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
+                    bot.getMainHandStack(), Hand.MAIN_HAND);
+                flight.nextRocketTick = flight.ticks + 40 + bot.getRandom().nextInt(101);
+            }
+        }
+    }
+
+    private static Vec3d chooseFlightDirection(ServerPlayerEntity bot, Vec3d desired) {
+        Vec3d side = new Vec3d(-desired.z, 0.0, desired.x);
+        Vec3d[] candidates = { desired, desired.add(side.multiply(0.65)).normalize(),
+            desired.subtract(side.multiply(0.65)).normalize(),
+            desired.add(0.0, 0.45, 0.0).normalize() };
+        for (Vec3d candidate : candidates) {
+            if (clearFlightLane(bot, candidate, 1.5) && clearFlightLane(bot, candidate, 3.0)) return candidate;
+        }
+        return null;
+    }
+
+    private static boolean clearFlightLane(ServerPlayerEntity bot, Vec3d direction, double distance) {
+        var world = bot.getEntityWorld();
+        double x = bot.getX() + direction.x * distance;
+        double y = bot.getY() + direction.y * distance;
+        double z = bot.getZ() + direction.z * distance;
+        BlockPos feet = BlockPos.ofFloored(x, y, z);
+        for (int dx = -1; dx <= 1; dx++) for (int dy = 0; dy <= 1; dy++) for (int dz = -1; dz <= 1; dz++) {
+            BlockPos pos = feet.add(dx, dy, dz);
+            if (!world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) return false;
+        }
+        return true;
+    }
+
+    private static void restoreElytraInventory(ServerPlayerEntity bot, ElytraFlight flight) {
+        var inventory = bot.getInventory();
+        for (int slot = 0; slot < Math.min(inventory.size(), flight.original.length); slot++) {
+            inventory.setStack(slot, flight.original[slot].copy());
+        }
+        inventory.markDirty();
+        bot.playerScreenHandler.sendContentUpdates();
+        bot.stopFallFlying();
     }
 
     private static Vec3d positionFor(ServerPlayerEntity target, String style, int index, int count) {
