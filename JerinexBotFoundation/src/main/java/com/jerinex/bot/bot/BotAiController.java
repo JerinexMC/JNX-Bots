@@ -485,6 +485,9 @@ public final class BotAiController {
         }
         for (ServerPlayerEntity bot : BotManager.all()) {
             if (bot == null || !bot.isAlive()) continue;
+            // JumpController owns position, rotation, gliding and rockets during
+            // the Elytra event. Running combat AI here overwrites its flight input.
+            if (JumpController.isElytraActive(bot)) continue;
 
             // Keep reusable combat supplies in the hotbar as stacks run low or empty.
             if (serverTick % 5 == 0) InventoryRefillController.tick(bot);
