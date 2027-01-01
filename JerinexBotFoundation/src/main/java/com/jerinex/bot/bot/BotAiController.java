@@ -257,6 +257,7 @@ public final class BotAiController {
         int observedTargetSwingInterval = 10;
         int observedTargetSwingSamples;
         double learnedTargetAttackDistance = 2.8;
+        int longReachHitStreak;
         int adaptiveShieldTicks;
         int targetAxeHoldTicks;
         boolean firstEncounterAxeActive;
@@ -383,6 +384,25 @@ public final class BotAiController {
             CobwebController.recordDamage(bot);
             if (consecutiveHits >= 2) TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after the second hit.
             State state = STATES.get(id);
+            if (state != null && (combatDifficulty(bot).equals("hard") || combatDifficulty(bot).equals("nn"))) {
+                double incomingHitDistance = attacker.distanceTo(bot);
+                if (incomingHitDistance >= 2.7 && incomingHitDistance <= 3.05) {
+                    state.longReachHitStreak++;
+                    if (state.longReachHitStreak >= 3) {
+                        // The opponent repeatedly connects at near-max vanilla reach.
+                        // Match that spacing and remove the bot's artificial reaction gates.
+                        state.learnedTargetAttackDistance = 3.0;
+                        state.observedTargetSwingInterval = 2;
+                        state.adaptiveShieldTicks = 0;
+                        state.reactionTicks = 0;
+                        state.openingDelay = 0;
+                        state.hitSelectPunishDelay = 0;
+                        state.attackDisabledTicks = 0;
+                    }
+                } else {
+                    state.longReachHitStreak = 0;
+                }
+            }
             if (state != null && (shieldBlocked || state.botShielding || bot.isUsingItem()) && hasAxeOrMace(attacker)) {
                 state.botShieldDisabledTicks = Math.max(state.botShieldDisabledTicks, 100);
                 state.botShieldCooldownTicks = Math.max(state.botShieldCooldownTicks, 100);
@@ -1007,8 +1027,10 @@ public final class BotAiController {
             // Never let ordinary sword auto-attack waste hits on an active shield.
             // Shield hits are permitted only when the axe-break / counter state explicitly authorizes them.
             boolean shieldBreakAttackAuthorized = state.axeBreakReady || state.shieldCounterReady || state.unshieldPunishReady;
+            String heldWeaponPath = Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath();
+            boolean shieldBreakWeaponReady = heldWeaponPath.endsWith("_axe") || heldWeaponPath.equals("mace");
             boolean mayAttack = (normalAttackAllowed || urgentShieldFollowup)
-                && (!targetCurrentlyShielding || shieldBreakAttackAuthorized)
+                && (!targetCurrentlyShielding || (shieldBreakAttackAuthorized && shieldBreakWeaponReady))
                 && !priorityAction && distance <= (urgentShieldFollowup ? 3.0 : attackRange)
                 && visible && hasClearAttackLine(bot, target) && (urgentFacing || facing) && !state.botShielding && !bot.isUsingItem()
                 && !isCobwebBlockingAttack(bot, target, distance)
