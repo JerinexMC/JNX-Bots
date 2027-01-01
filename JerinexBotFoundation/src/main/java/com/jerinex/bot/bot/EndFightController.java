@@ -70,6 +70,9 @@ public final class EndFightController {
         int bowReleaseCooldown = RANDOM.nextInt(16);
         int roleIndex;
         boolean perchDragonAttacker;
+        int bowMovementTicks;
+        int bowMovementMode;
+        int bowMovementSign = 1;
     }
 
     private EndFightController() {}
@@ -441,6 +444,7 @@ public final class EndFightController {
             return;
         }
         // While airborne, keep using the bow even at close range.
+        applyDragonBowMovement(bot, state);
         equip(bot, Items.BOW);
         Vec3d aim = entityPos(dragon).add(0,
             dragon.getHeight() * 0.62 + Math.min(2.0, bot.squaredDistanceTo(dragon) * 0.0025), 0);
@@ -458,6 +462,49 @@ public final class EndFightController {
             state.bowStartDelay = 4 + RANDOM.nextInt(21);
             state.bowChargeGoal = 20 + RANDOM.nextInt(11);
         }
+    }
+
+    /**
+     * Vary dragon-bow footwork while charging and releasing. Every requested
+     * direction passes the same wall/corner/void safety test as normal movement.
+     */
+    private static void applyDragonBowMovement(ServerPlayerEntity bot, State state) {
+        if (state.bowMovementTicks <= 0) {
+            state.bowMovementMode = RANDOM.nextInt(14);
+            state.bowMovementSign = RANDOM.nextBoolean() ? 1 : -1;
+            state.bowMovementTicks = 18 + RANDOM.nextInt(43);
+        }
+        state.bowMovementTicks--;
+        int mode = state.bowMovementMode;
+        bot.setSneaking(mode == 5 || mode == 11 || mode == 12);
+        if (mode == 0 || mode == 6) {
+            bot.setVelocity(bot.getVelocity().x * 0.65, bot.getVelocity().y, bot.getVelocity().z * 0.65);
+            if (mode == 6 && bot.isOnGround() && hasSafeStep(bot,
+                new Vec3d(Math.cos(Math.toRadians(bot.getYaw())), 0.0,
+                    Math.sin(Math.toRadians(bot.getYaw()))), 0.8)) bot.jump();
+            return;
+        }
+        double yaw = Math.toRadians(bot.getYaw());
+        Vec3d forward = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
+        Vec3d left = new Vec3d(-forward.z, 0.0, forward.x).multiply(state.bowMovementSign);
+        Vec3d desired = switch (mode) {
+            case 1, 2 -> left;
+            case 3, 5 -> forward;
+            case 4 -> forward.multiply(-1.0);
+            case 7, 11 -> forward.add(left).normalize();
+            case 8 -> forward.subtract(left).normalize();
+            case 9 -> forward.multiply(-1.0).add(left).normalize();
+            case 10, 12 -> forward.multiply(-1.0).subtract(left).normalize();
+            default -> left;
+        };
+        Vec3d safe = chooseSafeDirection(bot, desired);
+        if (safe == null) {
+            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+            return;
+        }
+        bot.setSprinting(true);
+        bot.setVelocity(safe.x * 0.20, bot.getVelocity().y, safe.z * 0.20);
+        if (mode == 6 && bot.isOnGround()) bot.jump();
     }
 
     private static boolean isPerching(EnderDragonEntity dragon) {
