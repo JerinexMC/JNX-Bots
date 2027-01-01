@@ -351,9 +351,7 @@ public final class AdvancedChaseController {
             ItemStack stack = inventory.getStack(i);
             if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem item)) continue;
             BlockState candidate = item.getBlock().getDefaultState();
-            if (!candidate.isFullCube(world, place) || item.getBlock() == Blocks.TNT
-                || item.getBlock() == Blocks.MAGMA_BLOCK || item.getBlock() == Blocks.CACTUS
-                || item.getBlock() == Blocks.SLIME_BLOCK || item.getBlock() == Blocks.HONEY_BLOCK) continue;
+            if (!isSafeSolidSupport(candidate, world, place)) continue;
             slot = i;
             break;
         }
@@ -442,6 +440,18 @@ public final class AdvancedChaseController {
         return null;
     }
 
+    /** Only use genuinely solid, full-cube, non-fluid blocks for climbing supports. */
+    private static boolean isSafeSolidSupport(BlockState state, World world, BlockPos pos) {
+        if (state == null || state.isAir() || state.isReplaceable()
+            || !state.getFluidState().isEmpty()
+            || !state.isFullCube(world, pos)
+            || state.getCollisionShape(world, pos).isEmpty()) return false;
+        return !state.isOf(Blocks.TNT) && !state.isOf(Blocks.MAGMA_BLOCK)
+            && !state.isOf(Blocks.CACTUS) && !state.isOf(Blocks.SLIME_BLOCK)
+            && !state.isOf(Blocks.HONEY_BLOCK) && !state.isOf(Blocks.FIRE)
+            && !state.isOf(Blocks.SOUL_FIRE);
+    }
+
     /** Place one support block beneath the bot after its upward jump begins falling. */
     private static void tryPlaceUnderSelf(ServerPlayerEntity bot) {
         World world = bot.getEntityWorld();
@@ -453,8 +463,10 @@ public final class AdvancedChaseController {
         for (int i = 0; i < Math.min(36, inventory.size()); i++) {
             ItemStack stack = inventory.getStack(i);
             if (stack.getItem() instanceof BlockItem item && !stack.isEmpty()
-                && item.getBlock() != Blocks.TNT && item.getBlock() != Blocks.MAGMA_BLOCK
-                && item.getBlock() != Blocks.CACTUS) { source = i; break; }
+                && isSafeSolidSupport(item.getBlock().getDefaultState(), world, place)) {
+                source = i;
+                break;
+            }
         }
         if (source < 0) return;
         int sourceSlot = source;
