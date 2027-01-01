@@ -50,6 +50,11 @@ public final class EndFightController {
         BlockPos pillarBase;
         BlockPos eggGuess;
         int towerCooldown;
+        int windChargeCooldown;
+        int windChargeAttempts;
+        int windChargeSlot = -1;
+        int windChargeSourceSlot = -1;
+        boolean windChargeSwapped;
         int coverCooldown;
         int bowCharge;
         int bowCooldown;
@@ -243,7 +248,6 @@ public final class EndFightController {
     private static void tickCrystals(ServerPlayerEntity bot, ServerWorld world, State state,
                                     List<EndCrystalEntity> crystals, long tick) {
         if (state.bowCooldown > 0) state.bowCooldown--;
-        if (state.towerCooldown > 0) state.towerCooldown--;
         if (state.coverCooldown > 0) state.coverCooldown--;
 
         EndCrystalEntity crystal = findCrystal(world, state, crystals);
@@ -265,8 +269,12 @@ public final class EndFightController {
         double horizontal = horizontalDistance(bot.getX(), bot.getZ(),
             state.pillarBase.getX() + 0.5, state.pillarBase.getZ() + 0.5);
         int targetY = state.crystalPos.getY() - 2;
-        if (horizontal > 2.2) {
-            moveToward(bot, Vec3d.ofCenter(state.pillarBase).add(1.5, 0, 1.5), 0.28);
+        if (horizontal > 1.15) {
+            Vec3d fromPillar = new Vec3d(bot.getX() - (state.pillarBase.getX() + 0.5), 0.0,
+                bot.getZ() - (state.pillarBase.getZ() + 0.5));
+            if (fromPillar.lengthSquared() < 1.0E-5) fromPillar = new Vec3d(1.0, 0.0, 0.0);
+            Vec3d staging = Vec3d.ofCenter(state.pillarBase).add(fromPillar.normalize().multiply(0.92));
+            moveToward(bot, staging, 0.28);
             return;
         }
 
@@ -327,6 +335,40 @@ public final class EndFightController {
             state.towerCooldown--;
             return;
         }
+        // Use a limited sequence of wall-directed wind charges before falling
+        // back to the reliable jump/place tower. Keep the original hotbar slot
+        // and source slot so the inventory can be restored after the climb.
+        if (state.windChargeAttempts < 3 && state.windChargeCooldown <= 0 && bot.isOnGround()) {
+            int chargeSlot = findWindChargeSlot(bot);
+            if (chargeSlot >= 0) {
+                if (state.windChargeSlot < 0) {
+                    state.windChargeSlot = bot.getInventory().getSelectedSlot();
+                    state.windChargeSourceSlot = chargeSlot;
+                    state.windChargeSwapped = chargeSlot >= 9;
+                    if (state.windChargeSwapped) bot.getInventory().swapSlotWithHotbar(chargeSlot);
+                }
+                bot.getInventory().setSelectedSlot(state.windChargeSlot);
+                Vec3d towardPillar = new Vec3d(state.pillarBase.getX() + 0.5 - bot.getX(),
+                    0.0, state.pillarBase.getZ() + 0.5 - bot.getZ());
+                if (towardPillar.lengthSquared() > 1.0E-5) {
+                    float yaw = (float)(Math.toDegrees(Math.atan2(-towardPillar.x, towardPillar.z)));
+                    bot.setYaw(yaw);
+                    bot.setHeadYaw(yaw);
+                }
+                bot.setPitch(77.0f);
+                bot.jump();
+                var result = bot.interactionManager.interactItem(bot, world,
+                    bot.getMainHandStack(), Hand.MAIN_HAND);
+                if (result.isAccepted()) {
+                    state.windChargeAttempts++;
+                    state.windChargeCooldown = 10;
+                    state.towerCooldown = 3;
+                    return;
+                }
+                state.windChargeCooldown = 5;
+            }
+        }
+        if (state.windChargeCooldown > 0) state.windChargeCooldown--;
         if (bot.isOnGround()) {
             // Start each tower step with a genuine jump; place the next block only
             // once the bot has risen into the next block-space.
@@ -659,6 +701,13 @@ public final class EndFightController {
         equipSlot(bot, slot);
         if (!bot.isUsingItem()) bot.setCurrentHand(Hand.MAIN_HAND);
         return true;
+    }
+
+    private static int findWindChargeSlot(ServerPlayerEntity bot) {
+        for (int slot = 0; slot < Math.min(36, bot.getInventory().size()); slot++) {
+            if (bot.getInventory().getStack(slot).isOf(Items.WIND_CHARGE)) return slot;
+        }
+        return -1;
     }
 
     private static int findBuildingBlock(ServerPlayerEntity bot, ServerWorld world, BlockPos pos) {
