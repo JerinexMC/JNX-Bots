@@ -157,7 +157,10 @@ public final class BotTeamCommands {
                 continue;
             }
             try {
-                BotManager.spawn(member, source, "default");
+                double angle = spawned * 2.399963229728653;
+                double radius = 2.5 + 0.8 * Math.sqrt(spawned);
+                var position = source.getPosition().add(Math.cos(angle) * radius, 0.0, Math.sin(angle) * radius);
+                BotManager.spawnAt(member, source, "default", position);
                 spawned++;
             } catch (Exception exception) {
                 skipped++;
