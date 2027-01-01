@@ -56,7 +56,7 @@ public final class MaceThreatController {
         Entity entity = bot.getEntityWorld().getEntity(opponentId);
         return entity instanceof PlayerEntity opponent && isEligibleOpponent(opponent)
             && hasMace(opponent) && !opponent.isOnGround()
-            && !MaceController.isOnCooldown(opponentId);
+            && !opponent.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack());
     }
 
     /** Returns true while an opponent's recent wind-charge launch is a credible mace threat. */
@@ -88,7 +88,7 @@ public final class MaceThreatController {
                 .filter(player -> BotManager.get(player.getName().getString()) == null)
                 .filter(player -> !bot.isTeammate(player))
                 .filter(player -> horizontalDistanceSquared(bot, player) <= 36.0)
-                .filter(player -> !MaceController.isOnCooldown(player.getUuid()))
+                .filter(player -> !player.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack()))
                 .filter(player -> isRecentWindChargeThreat(player) || isSurpriseMaceDropThreat(bot, player))
                 .min(java.util.Comparator.comparingDouble(player -> horizontalDistanceSquared(bot, player)))
                 .orElse(null);
@@ -119,7 +119,7 @@ public final class MaceThreatController {
         boolean threatExpired = surpriseThreat
             ? opponent.isOnGround()
             : System.currentTimeMillis() - launchedAt > WIND_CHARGE_MEMORY_MS;
-        if (opponent.isOnGround() || threatExpired || MaceController.isOnCooldown(opponentId)
+        if (opponent.isOnGround() || threatExpired || opponent.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack())
             || horizontalDistanceSquared(bot, opponent) > 36.0) {
             finishThreat(bot);
             return false;
