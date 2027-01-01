@@ -34,6 +34,9 @@ public final class AdvancedChaseController {
         long lastBridgeTick;
         long upwardJumpTick = -1L;
         UUID target;
+        BlockPos waterCrawlSource;
+        int waterBucketSlot = -1;
+        boolean waterCrawlActive;
     }
 
     private static final class ChargeState {
@@ -113,6 +116,7 @@ public final class AdvancedChaseController {
         // and do not refuse to mine merely because the bot itself is enclosed.
         boolean needsMining = !bot.canSee(target) && bot.squaredDistanceTo(target) <= 256.0;
         if (!needsMining) {
+            cleanupSelfWaterCrawl(bot, state);
             stopMining(bot, state);
             MINING.remove(bot.getUuid());
             return false;
@@ -127,10 +131,16 @@ public final class AdvancedChaseController {
         // immediately with a sword, even during the route-rescan cooldown.
         if (findCobwebOnBot(bot) != null) state.nextRouteCheck = tick;
         if (tick < state.nextRouteCheck && state.miningPos != null) {
-            moveAlongMiningRoute(bot, target);
+            moveAlongMiningRoute(bot, target, state);
             return true;
         }
         state.nextRouteCheck = tick + 3;
+
+        if (shouldSelfWaterCrawl(bot, target, state)) {
+            moveAlongMiningRoute(bot, target, state);
+            return true;
+        }
+        if (state.waterCrawlActive && !hasLowCeilingAhead(bot, target)) cleanupSelfWaterCrawl(bot, state);
 
         if (target.getY() > bot.getY() + 1.4) {
             if (state.upwardJumpTick < 0L && bot.isOnGround()
@@ -159,7 +169,7 @@ public final class AdvancedChaseController {
             // corridor toward the target and rescan; if a new obstruction enters
             // the feet/head lane, the next scan will start mining it.
             stopMining(bot, state);
-            moveAlongMiningRoute(bot, target);
+            moveAlongMiningRoute(bot, target, state);
             return true;
         }
 
@@ -177,7 +187,7 @@ public final class AdvancedChaseController {
         }
         // Mining and movement must happen together: once the selected block
         // breaks, the bot should already be pressing into the newly opened lane.
-        moveAlongMiningRoute(bot, target);
+        moveAlongMiningRoute(bot, target, state);
         return true;
     }
 
@@ -198,7 +208,9 @@ public final class AdvancedChaseController {
 
     public static void reset(ServerPlayerEntity bot) {
         if (bot == null) return;
-        stopMining(bot, MINING.remove(bot.getUuid()));
+        MiningState state = MINING.remove(bot.getUuid());
+        cleanupSelfWaterCrawl(bot, state);
+        stopMining(bot, state);
         CHARGES.remove(bot.getUuid());
     }
 
@@ -298,7 +310,7 @@ public final class AdvancedChaseController {
         return null;
     }
 
-    private static void moveAlongMiningRoute(ServerPlayerEntity bot, LivingEntity target) {
+    private static void moveAlongMiningRoute(ServerPlayerEntity bot, LivingEntity target, MiningState state) {
         if (bot == null || target == null || !bot.isAlive() || !target.isAlive()) return;
         int verticalGap = target.getBlockPos().getY() - bot.getBlockPos().getY();
         Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
@@ -317,10 +329,67 @@ public final class AdvancedChaseController {
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         boolean submerged = bot.isTouchingWater();
-        bot.setSwimming(submerged);
+        boolean swimming = submerged || (state != null && state.waterCrawlActive);
+        bot.setSwimming(swimming);
         bot.setSprinting(submerged || (bot.isOnGround() && verticalGap < 2));
-        bot.setVelocity(toward.x * (submerged ? speed * 1.35 : speed), bot.getVelocity().y,
-            toward.z * (submerged ? speed * 1.35 : speed));
+        bot.setVelocity(toward.x * (swimming ? speed * 1.35 : speed), bot.getVelocity().y,
+            toward.z * (swimming ? speed * 1.35 : speed));
+    }
+
+    /** Start a controlled crawl through a one-block-high section using the bot's own water bucket. */
+    private static boolean shouldSelfWaterCrawl(ServerPlayerEntity bot, LivingEntity target, MiningState state) {
+        if (state.waterCrawlActive) return hasLowCeilingAhead(bot, target);
+        if (!hasLowCeilingAhead(bot, target) || bot.isTouchingWater() || isCobwebbed(bot)) return false;
+        World world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        if (!world.getBlockState(feet).isAir()
+            || world.getBlockState(feet.down()).getCollisionShape(world, feet.down()).isEmpty()) return false;
+        int bucketSlot = findItem(bot, Items.WATER_BUCKET);
+        if (bucketSlot < 0) return false;
+        ItemStack bucket = bot.getInventory().getStack(bucketSlot);
+        if (bucket.isEmpty() || !bucket.isOf(Items.WATER_BUCKET)) return false;
+        if (!world.setBlockState(feet, Blocks.WATER.getDefaultState(), 3)) return false;
+        bot.getInventory().setStack(bucketSlot, new ItemStack(Items.BUCKET));
+        bot.getInventory().markDirty();
+        bot.playerScreenHandler.sendContentUpdates();
+        state.waterCrawlSource = feet.toImmutable();
+        state.waterBucketSlot = bucketSlot;
+        state.waterCrawlActive = true;
+        bot.setSwimming(true);
+        return true;
+    }
+
+    private static boolean hasLowCeilingAhead(ServerPlayerEntity bot, LivingEntity target) {
+        if (bot == null || target == null || !bot.isAlive() || !target.isAlive()) return false;
+        World world = bot.getEntityWorld();
+        BlockPos nextFeet = horizontalStep(bot.getBlockPos(), target);
+        if (nextFeet.equals(bot.getBlockPos())) return false;
+        BlockState feetState = world.getBlockState(nextFeet);
+        BlockState headState = world.getBlockState(nextFeet.up());
+        return feetState.isAir() && !headState.getCollisionShape(world, nextFeet.up()).isEmpty();
+    }
+
+    private static void cleanupSelfWaterCrawl(ServerPlayerEntity bot, MiningState state) {
+        if (state == null || !state.waterCrawlActive) return;
+        World world = bot.getEntityWorld();
+        BlockPos source = state.waterCrawlSource;
+        boolean stillOurSource = source != null && world.getBlockState(source).isOf(Blocks.WATER)
+            && world.getBlockState(source).getFluidState().isStill();
+        if (stillOurSource) {
+            world.setBlockState(source, Blocks.AIR.getDefaultState(), 3);
+            int slot = state.waterBucketSlot;
+            if (slot >= 0 && slot < bot.getInventory().size()) {
+                ItemStack current = bot.getInventory().getStack(slot);
+                if (current.isEmpty() || current.isOf(Items.BUCKET))
+                    bot.getInventory().setStack(slot, new ItemStack(Items.WATER_BUCKET));
+            }
+            bot.getInventory().markDirty();
+            bot.playerScreenHandler.sendContentUpdates();
+        }
+        state.waterCrawlSource = null;
+        state.waterBucketSlot = -1;
+        state.waterCrawlActive = false;
+        bot.setSwimming(bot.isTouchingWater());
     }
 
     private static BlockPos horizontalStep(BlockPos feet, LivingEntity target) {
