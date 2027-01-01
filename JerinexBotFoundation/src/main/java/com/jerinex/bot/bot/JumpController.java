@@ -265,7 +265,7 @@ public final class JumpController {
             if (flight.ticks == 4 && !flight.secondJumpDone) {
                 // The event-only second jump is exactly three server ticks after the first.
                 bot.jump();
-                bot.startFallFlying();
+                bot.startGliding();
                 flight.secondJumpDone = true;
                 bot.setPitch(-8.0f);
             }
@@ -328,7 +328,7 @@ public final class JumpController {
         }
         inventory.markDirty();
         bot.playerScreenHandler.sendContentUpdates();
-        bot.stopFallFlying();
+        bot.stopGliding();
     }
 
     private static Vec3d positionFor(ServerPlayerEntity target, String style, int index, int count) {
