@@ -483,8 +483,12 @@ public final class BotSpawnCommands {
         if (!kit.equalsIgnoreCase("random") && !BotKitManager.exists(kit)) { source.sendError(Text.literal("Unknown kit: " + kit)); return 0; }
         if (!validMode(mode)) { source.sendError(Text.literal("Mode must be default, easy, medium, hard, nn, or random.")); return 0; }
         int spawned = com.jerinex.bot.bot.JumpController.start(player, pickNames(count, mode, new HashSet<>()), style, kit, difficultyFor(mode), source);
+        int staged = com.jerinex.bot.bot.JumpController.stagedReserveCount(player);
         if (spawned == 0) {
             source.sendError(Text.literal("Jump failed: no bots spawned. Check that bot names are available and a safe spawn position exists."));
+        } else if (staged > 0) {
+            source.sendFeedback(() -> Text.literal("Jump started: " + spawned + " active bait bot(s), " + staged
+                + " staged reserve(s). Reserves deploy when the bait is hit or killed. Style: " + style + "."), false);
         } else {
             source.sendFeedback(() -> Text.literal("Jump started: " + spawned + "/" + count + " bots using " + style + "."), false);
         }
