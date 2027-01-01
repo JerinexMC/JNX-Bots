@@ -254,8 +254,9 @@ public final class CobwebController {
             return true;
         }
 
-        // Headweb is reserved for targets next to a wall or beneath a ceiling.
-        if (profile.headweb && hasNearbySupport(bot.getEntityWorld(), head)
+        // A crawling opponent occupies the low crawl space. Do not replace the
+        // overhead clearance block that mine-chase just removed with a cobweb.
+        if (!isCrawling(target) && profile.headweb && hasNearbySupport(bot.getEntityWorld(), head)
             && target.getVelocity().horizontalLengthSquared() > 0.015
             && RANDOM.nextFloat() < (difficulty.equals("hard") ? 0.22f : difficulty.equals("medium") ? 0.096f : 0.12f)
             && tryQueue(bot, target, head, tick, brain, false)) return true;
@@ -277,9 +278,16 @@ public final class CobwebController {
         return false;
     }
 
+    private static boolean isCrawling(LivingEntity target) {
+        return target != null && target.getPose() == net.minecraft.entity.EntityPose.SWIMMING;
+    }
+
     private static boolean tryQueue(ServerPlayerEntity bot, LivingEntity target, BlockPos pos, long tick, Brain brain, boolean allowCloseRange) {
         double targetDistance = Math.sqrt(bot.squaredDistanceTo(target));
         if (targetDistance > 3.5 || (!allowCloseRange && targetDistance < 2.4)) return false;
+        // Also reject already queued/direct requests aimed into a crawler's head
+        // clearance, regardless of which offensive web tactic requested them.
+        if (isCrawling(target) && pos.equals(target.getBlockPos().up())) return false;
         World world = bot.getEntityWorld();
         if (!isSafePlacement(world, pos)) return false;
         int webSlot = findCobweb(bot);
