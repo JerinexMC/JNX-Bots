@@ -21,7 +21,6 @@ import java.util.UUID;
 
 /** Tick-driven wind-charge mace combo controller. */
 public final class MaceController {
-    private static final Map<UUID, Long> COOLDOWNS = new HashMap<>();
     private static final Map<UUID, Combo> COMBOS = new HashMap<>();
     private static final Map<UUID, TargetChoice> TARGET_CHOICES = new HashMap<>();
     private static final Map<UUID, Long> NEXT_RANDOM_OPPORTUNITY = new HashMap<>();
@@ -52,14 +51,8 @@ public final class MaceController {
 
     public static void recordAttack(LivingEntity attacker) {
         if (attacker == null || !attacker.getMainHandStack().isOf(Items.MACE)) return;
-        int seconds = BotConfig.get().maceCooldownSeconds;
-        if (seconds > 0) {
-            COOLDOWNS.put(attacker.getUuid(), System.currentTimeMillis() + seconds * 1000L);
-            // Apply Minecraft's visible item cooldown as well as the AI-side lock.
-            if (attacker instanceof PlayerEntity player) {
-                player.getItemCooldownManager().set(Items.MACE.getDefaultStack(), seconds * 20);
-            }
-        }
+        // Deliberately do not add a mod-side mace cooldown. Minecraft's own
+        // attack/item cooldown handling remains authoritative.
     }
 
     public static boolean isComboActive(ServerPlayerEntity bot) {
@@ -67,12 +60,12 @@ public final class MaceController {
     }
 
     public static boolean isOnCooldown(UUID attacker) {
-        return COOLDOWNS.getOrDefault(attacker, 0L) > System.currentTimeMillis();
+        return false;
     }
 
     private static boolean isMaceCoolingDown(ServerPlayerEntity bot) {
-        return isOnCooldown(bot.getUuid())
-            || bot.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack());
+        // Only respect Minecraft's native item cooldown; never impose macecd.
+        return bot.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack());
     }
 
     /**
@@ -427,8 +420,7 @@ public final class MaceController {
         // A zero-second configured cooldown allows occasional surprise launches,
         // not a perfectly repetitive wind-charge combo every single tick.
         long nextRandom = NEXT_RANDOM_OPPORTUNITY.getOrDefault(id, 0L);
-        boolean randomWindow = BotConfig.get().maceCooldownSeconds == 0
-            && bot.squaredDistanceTo(target) <= 64.0 && tick >= nextRandom;
+        boolean randomWindow = bot.squaredDistanceTo(target) <= 64.0 && tick >= nextRandom;
         if (randomWindow) {
             NEXT_RANDOM_OPPORTUNITY.put(id, tick + 20L
                 + java.util.concurrent.ThreadLocalRandom.current().nextInt(41));
@@ -447,8 +439,8 @@ public final class MaceController {
         next.previousYaw = bot.getYaw();
         next.previousPitch = bot.getPitch();
         next.windChargeUsed = false;
-        long reactionDelay = BotConfig.get().maceCooldownSeconds == 0 ? 0L
-            : countNearbyPlayers(bot) >= 2 ? 10L + java.util.concurrent.ThreadLocalRandom.current().nextInt(31) : 0L;
+        long reactionDelay = countNearbyPlayers(bot) >= 2
+            ? 10L + java.util.concurrent.ThreadLocalRandom.current().nextInt(31) : 0L;
         next.actionAt = tick + reactionDelay;
         COMBOS.put(id, next);
         return true;
