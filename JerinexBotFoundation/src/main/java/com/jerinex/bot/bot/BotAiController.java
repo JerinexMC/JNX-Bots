@@ -2362,6 +2362,18 @@ public final class BotAiController {
             state.positioningForBackstab = false;
             bot.setSprinting(false);
         }
+        // All ordinary combat movement (including backpedal, retreat, and strafe)
+        // is checked against the actual destination before velocity is committed.
+        next = chooseSafeCombatVelocity(bot, next);
+        if (next == null) {
+            next = Vec3d.ZERO;
+            state.movementMode = 0;
+            state.movementTicks = 0;
+            state.jukeStep = 0;
+            state.neutralStrafeTicks = 0;
+            state.repositionSequence = false;
+            bot.setSprinting(false);
+        }
         // Do not clamp the resulting velocity: that would erase real knockback.
         // The AI target is capped above, while vanilla physics is allowed to carry KB momentum.
         bot.forwardSpeed = 0.0f;
@@ -2988,6 +3000,46 @@ public final class BotAiController {
         state.autoEatWasSwapped = false;
     }
 
+    /**
+     * Reject a horizontal movement vector if the next body position collides or
+     * has no supporting floor. When blocked, try both sides and a short reverse
+     * lane instead of repeatedly pushing the bot into the same wall/corner.
+     */
+    private static Vec3d chooseSafeCombatVelocity(ServerPlayerEntity bot, Vec3d desired) {
+        if (desired == null || desired.lengthSquared() < 1.0E-7) return Vec3d.ZERO;
+        Vec3d direction = new Vec3d(desired.x, 0.0, desired.z).normalize();
+        Vec3d side = new Vec3d(-direction.z, 0.0, direction.x);
+        double speed = Math.min(0.36, Math.sqrt(desired.x * desired.x + desired.z * desired.z));
+        Vec3d[] candidates = new Vec3d[] { direction, side, side.multiply(-1.0),
+            direction.add(side).normalize(), direction.subtract(side).normalize(),
+            direction.multiply(-1.0) };
+        for (Vec3d candidate : candidates) {
+            if (candidate.lengthSquared() < 1.0E-7) continue;
+            Vec3d step = candidate.normalize().multiply(Math.max(0.16, speed));
+            if (hasSafeCombatStep(bot, step, 0.65) && hasSafeCombatStep(bot, step, 1.05)) {
+                return step;
+            }
+        }
+        return null;
+    }
+
+    private static boolean hasSafeCombatStep(ServerPlayerEntity bot, Vec3d movement, double scale) {
+        var world = bot.getEntityWorld();
+        double x = bot.getX() + movement.x * scale;
+        double z = bot.getZ() + movement.z * scale;
+        int baseY = MathHelper.floor(bot.getY());
+        for (int offset : new int[] {0, -1, 1, -2}) {
+            BlockPos feet = BlockPos.ofFloored(x, baseY + offset, z);
+            BlockPos floor = feet.down();
+            if (world.getBlockState(floor).getCollisionShape(world, floor).isEmpty()) continue;
+            if (!world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()
+                || !world.getBlockState(feet.up()).getCollisionShape(world, feet.up()).isEmpty()) continue;
+            if (!world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
+            return true;
+        }
+        return false;
+    }
+
     private static void moveForwardLookingBack(ServerPlayerEntity bot, LivingEntity target) {
         float lookYaw = yawToTarget(bot, target);
         float escapeYaw = MathHelper.wrapDegrees(lookYaw + 180.0f);
@@ -2998,7 +3050,9 @@ public final class BotAiController {
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(true);
-        bot.setVelocity(forward.x, bot.getVelocity().y, forward.z);
+        Vec3d safe = chooseSafeCombatVelocity(bot, forward);
+        if (safe == null) { bot.setSprinting(false); bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return; }
+        bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
         if (bot.isOnGround()) bot.jump();
     }
 
@@ -3011,7 +3065,9 @@ public final class BotAiController {
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
-        bot.setVelocity(forward.x, forward.y, forward.z);
+        Vec3d safe = chooseSafeCombatVelocity(bot, forward);
+        if (safe == null) { bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return; }
+        bot.setVelocity(safe.x, forward.y, safe.z);
     }
 
     private static BlockPos findNearbyWaterFloor(ServerPlayerEntity bot) {
@@ -3045,7 +3101,9 @@ public final class BotAiController {
         bot.setHeadYaw(yaw);
         bot.setPitch((float)-Math.toDegrees(Math.atan2(movement.y,
             Math.sqrt(movement.x * movement.x + movement.z * movement.z))));
-        bot.setVelocity(movement.x, movement.y, movement.z);
+        Vec3d safe = chooseSafeCombatVelocity(bot, movement);
+        if (safe == null) { bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return true; }
+        bot.setVelocity(safe.x, movement.y, safe.z);
         return true;
     }
 
@@ -3097,7 +3155,9 @@ public final class BotAiController {
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
-        bot.setVelocity(away.x, bot.getVelocity().y, away.z);
+        Vec3d safe = chooseSafeCombatVelocity(bot, away);
+        if (safe == null) { bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return; }
+        bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
         if (bot.isOnGround()) bot.jump();
     }
 
