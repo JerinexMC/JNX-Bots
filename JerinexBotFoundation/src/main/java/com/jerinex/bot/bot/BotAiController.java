@@ -551,7 +551,6 @@ public final class BotAiController {
                 equipBestArmor(bot);
                 ARMOR_CHECK_TICKS.put(id, serverTick);
             }
-            NemoMolePvpController.tickSelfLever(bot, serverTick);
             if (!isSwordKitCached(bot, id) && !hasCobwebItem(bot)) {
                 stop(bot);
                 continue;
@@ -569,7 +568,6 @@ public final class BotAiController {
                 continue;
             }
 
-            NemoMolePvpController.tick(bot, target, serverTick); // Utility actions must not suppress the normal combat/attack loop.
 
             EmergencyTotemController.tick(bot);
             if (CartPvpController.tick(bot, target, serverTick)) continue;
@@ -647,7 +645,6 @@ public final class BotAiController {
             } else {
                 bot.setSneaking(false);
             }
-            if (MoleModeController.isActive(bot)) bot.setSneaking(true);
 
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             boolean targetEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
@@ -883,14 +880,7 @@ public final class BotAiController {
             boolean emergencyWebFood = trappedTarget && isCobwebbed(target)
                 && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 6.0f
                 && target.getHealth() > 6.0f && hasFoodInInventory(bot);
-            if (MoleModeController.isActive(bot) && state.autoEating) {
-                if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
-                    && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath())) bot.clearActiveItem();
-                state.autoEating = false;
-                state.autoEatUsesRemaining = 0;
-                restoreAutoEatSelection(bot, state);
-            }
-            if (!MoleModeController.isActive(bot) && (!trappedTarget || emergencyWebFood) && !MaceController.isComboActive(bot)
+            if ((!trappedTarget || emergencyWebFood) && !MaceController.isComboActive(bot)
                 && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
@@ -1683,7 +1673,6 @@ public final class BotAiController {
 
         if (targetHealth < state.targetHealth - 0.01f) {
             CobwebController.recordSuccessfulHit(bot, target);
-            NemoMolePvpController.onSuccessfulHit(bot, target);
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
             state.successfulHitsInCombo++;
