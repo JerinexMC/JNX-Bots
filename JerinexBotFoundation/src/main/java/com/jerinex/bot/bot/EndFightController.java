@@ -683,19 +683,18 @@ public final class EndFightController {
         double x = bot.getX() + direction.x * distance;
         double z = bot.getZ() + direction.z * distance;
         int y = MathHelper.floor(bot.getY());
-        BlockPos feet = BlockPos.ofFloored(x, y, z);
-        // A small vertical tolerance permits normal terrain changes but never a
-        // missing floor over the End void.
-        boolean supported = false;
-        for (int dy = 1; dy >= -2; dy--) {
-            BlockPos floor = feet.down(dy);
-            if (!world.getBlockState(floor).getCollisionShape(world, floor).isEmpty()) {
-                feet = floor.up();
-                supported = true;
-                break;
-            }
+        BlockPos feet = null;
+        // Check the expected level and one block up/down for stairs and slabs.
+        for (int offset : new int[] {0, -1, 1, -2}) {
+            BlockPos candidateFeet = BlockPos.ofFloored(x, y + offset, z);
+            BlockPos floor = candidateFeet.down();
+            if (world.getBlockState(floor).getCollisionShape(world, floor).isEmpty()) continue;
+            if (!world.getBlockState(candidateFeet).getCollisionShape(world, candidateFeet).isEmpty()
+                || !world.getBlockState(candidateFeet.up()).getCollisionShape(world, candidateFeet.up()).isEmpty()) continue;
+            feet = candidateFeet;
+            break;
         }
-        if (!supported) return false;
+        if (feet == null) return false;
         if (!world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()
             || !world.getBlockState(feet.up()).getCollisionShape(world, feet.up()).isEmpty()) return false;
         return world.getFluidState(feet).isEmpty() && world.getFluidState(feet.up()).isEmpty();
