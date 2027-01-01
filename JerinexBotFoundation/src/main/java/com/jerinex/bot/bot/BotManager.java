@@ -193,7 +193,11 @@ public final class BotManager {
                 // team itself and every real player's membership in player-created teams.
                 try {
                     var scoreboard = server.getScoreboard();
-                    if (scoreboard.getScoreHolderTeam(registered.getName().getString()) != null) {
+                    var currentTeam = scoreboard.getScoreHolderTeam(registered.getName().getString());
+                    // Only detach a dead JNX bot from the two teams owned by the
+                    // built-in bot battle setup. Never alter player-created teams.
+                    if (currentTeam != null && ("TeamPlayer".equals(currentTeam.getName())
+                        || "TeamBot".equals(currentTeam.getName()))) {
                         server.getCommandManager().getDispatcher().execute(
                             "team leave " + registered.getName().getString(), server.getCommandSource());
                     }
