@@ -90,6 +90,18 @@ public final class EndFightController {
         EnderDragonEntity dragon = dragons.isEmpty() ? null : dragons.get(0);
         if (dragon != null) state.dragonSeen = true;
 
+        // Crystal-duty bots only defend themselves when recently attacked.
+        // They must not abandon the crystal objective to initiate ordinary PvP.
+        Role assignedRole = ROLES.getOrDefault(bot.getUuid(), Role.PVP);
+        if (state.stage == Stage.CRYSTALS && (assignedRole == Role.PILLAR || assignedRole == Role.BOW)) {
+            LivingEntity attacker = BotAiController.getRecentAttacker(bot, LivingEntity.class, 80L);
+            if (attacker instanceof ServerPlayerEntity && attacker.isAlive() && !bot.isTeammate(attacker)
+                && bot.squaredDistanceTo(attacker) <= 144.0) {
+                tickTargetPvp(bot, state, attacker);
+                return true;
+            }
+        }
+
         if (state.stage != Stage.EGG_PVP) {
             List<EndCrystalEntity> crystals = world.getEntitiesByClass(
                 EndCrystalEntity.class, new Box(bot.getBlockPos()).expand(SEARCH_RADIUS),
@@ -178,6 +190,11 @@ public final class EndFightController {
             bot.stopUsingItem();
             return;
         }
+        tickTargetPvp(bot, state, target);
+    }
+
+    /** Full existing combat stack, used when a crystal-duty bot is attacked. */
+    private static void tickTargetPvp(ServerPlayerEntity bot, State state, LivingEntity target) {
         face(bot, target.getEyePos());
         // Reuse the real combat action controllers while End Fight owns the tick;
         // this prevents End PvP from degrading to sword-only fixed-interval swings.
@@ -633,9 +650,55 @@ public final class EndFightController {
         Vec3d delta = new Vec3d(target.x - bot.getX(), 0.0, target.z - bot.getZ());
         if (delta.lengthSquared() < 0.01) return;
         Vec3d direction = delta.normalize();
+        Vec3d chosen = chooseSafeDirection(bot, direction);
+        if (chosen == null) {
+            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+            bot.setSprinting(false);
+            return;
+        }
         bot.setSprinting(true);
-        bot.setVelocity(direction.x * speed, bot.getVelocity().y, direction.z * speed);
-        face(bot, new Vec3d(target.x, bot.getEyeY(), target.z));
+        bot.setVelocity(chosen.x * speed, bot.getVelocity().y, chosen.z * speed);
+        face(bot, new Vec3d(bot.getX() + chosen.x, bot.getEyeY(), bot.getZ() + chosen.z));
+    }
+
+    /**
+     * Rejects movement vectors that lead into a wall, corner, unsupported edge,
+     * or void. If the desired direction is blocked, test lateral alternatives.
+     */
+    private static Vec3d chooseSafeDirection(ServerPlayerEntity bot, Vec3d desired) {
+        Vec3d side = new Vec3d(-desired.z, 0.0, desired.x);
+        List<Vec3d> candidates = List.of(desired, side, side.multiply(-1.0),
+            desired.add(side).normalize(), desired.subtract(side).normalize(),
+            desired.multiply(-1.0));
+        for (Vec3d candidate : candidates) {
+            if (candidate.lengthSquared() < 1.0E-5) continue;
+            Vec3d dir = candidate.normalize();
+            if (hasSafeStep(bot, dir, 0.75) && hasSafeStep(bot, dir, 1.35)) return dir;
+        }
+        return null;
+    }
+
+    private static boolean hasSafeStep(ServerPlayerEntity bot, Vec3d direction, double distance) {
+        var world = bot.getEntityWorld();
+        double x = bot.getX() + direction.x * distance;
+        double z = bot.getZ() + direction.z * distance;
+        int y = MathHelper.floor(bot.getY());
+        BlockPos feet = BlockPos.ofFloored(x, y, z);
+        // A small vertical tolerance permits normal terrain changes but never a
+        // missing floor over the End void.
+        boolean supported = false;
+        for (int dy = 1; dy >= -2; dy--) {
+            BlockPos floor = feet.down(dy);
+            if (!world.getBlockState(floor).getCollisionShape(world, floor).isEmpty()) {
+                feet = floor.up();
+                supported = true;
+                break;
+            }
+        }
+        if (!supported) return false;
+        if (!world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()
+            || !world.getBlockState(feet.up()).getCollisionShape(world, feet.up()).isEmpty()) return false;
+        return world.getFluidState(feet).isEmpty() && world.getFluidState(feet.up()).isEmpty();
     }
 
     private static Vec3d entityPos(Entity entity) {
