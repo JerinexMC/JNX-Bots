@@ -40,6 +40,8 @@ public final class BotAiController {
     private static final Map<String, UUID> TARGETS = new HashMap<>();
     private static final Map<String, UUID> REVENGE_TARGETS = new HashMap<>();
     private static final Map<String, Map<UUID, Long>> RECENT_ATTACKERS = new HashMap<>();
+    // Consecutive incoming hits by one attacker, reset only when that bot lands a hit back.
+    private static final Map<String, Map<UUID, Integer>> INCOMING_HIT_STREAKS = new HashMap<>();
     private static final Map<String, Boolean> KIT_CACHE = new HashMap<>();
     private static final Map<String, Long> KIT_CHECK_TICKS = new HashMap<>();
     private static final Map<String, Long> ARMOR_CHECK_TICKS = new HashMap<>();
@@ -367,17 +369,19 @@ public final class BotAiController {
         JumpController.onBotDamaged(bot, attacker);
         if (bot != null && attacker != null && attacker != bot && isCombatTargetAllowed(attacker) && !isFriendly(bot, attacker)) {
             String id = key(bot.getName().getString());
-            REVENGE_TARGETS.put(id, attacker.getUuid());
             RECENT_ATTACKERS.computeIfAbsent(id, ignored -> new HashMap<>()).put(attacker.getUuid(), serverTick);
-            UUID currentTargetId = TARGET_CACHE.get(id);
-            Entity currentTarget = currentTargetId == null ? null : bot.getEntityWorld().getEntity(currentTargetId);
-            if (!(currentTarget instanceof LivingEntity livingTarget) || !livingTarget.isAlive()
-                || bot.squaredDistanceTo(livingTarget) >= 25.0) {
+            Map<UUID, Integer> streaks = INCOMING_HIT_STREAKS.computeIfAbsent(id, ignored -> new HashMap<>());
+            int consecutiveHits = streaks.getOrDefault(attacker.getUuid(), 0) + 1;
+            streaks.put(attacker.getUuid(), consecutiveHits);
+            // One stray hit is not enough to force a target switch. Two consecutive
+            // hits from the same opponent, with no landed bot hit between them, are.
+            if (consecutiveHits >= 2) {
+                REVENGE_TARGETS.put(id, attacker.getUuid());
                 TARGET_CACHE.put(id, attacker.getUuid());
                 TARGET_SCAN_TICKS.put(id, serverTick);
             }
             CobwebController.recordDamage(bot);
-            TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after taking damage.
+            if (consecutiveHits >= 2) TARGET_SCAN_TICKS.remove(id); // Refresh target immediately after the second hit.
             State state = STATES.get(id);
             if (state != null && (shieldBlocked || state.botShielding || bot.isUsingItem()) && hasAxeOrMace(attacker)) {
                 state.botShieldDisabledTicks = Math.max(state.botShieldDisabledTicks, 100);
@@ -430,6 +434,7 @@ public final class BotAiController {
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
         RECENT_ATTACKERS.remove(id);
+        INCOMING_HIT_STREAKS.remove(id);
         TEMP_DEFENSE_TARGETS.remove(id);
         DEFENSE_IGNORE_UNTIL.remove(id);
         DURABILITY_COMPARISONS.remove(id);
@@ -499,6 +504,11 @@ public final class BotAiController {
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
             if (TrappedTargetBowController.tick(bot, target)) continue;
+            // A committed mine-chase owns the bot's movement and item use. Run it
+            // before any cobweb utility so hitweb/web-bubble logic cannot place a web
+            // under the miner or interrupt its tunnel route.
+            boolean miningChaseOwnsBot = AdvancedChaseController.tick(bot, target, serverTick);
+            if (miningChaseOwnsBot) continue;
             // React only to a real opponent cobweb placement (inventory decrease + new world block).
             // This intentionally does not react to predicted/hit/stun web logic or the bot's own web bubble.
             if (tickOpponentCobwebDodge(bot, target, id, serverTick)) continue;
@@ -517,7 +527,6 @@ public final class BotAiController {
                     && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
                 if (bot.isUsingItem() && !usingFoodForSurvival) bot.clearActiveItem();
             } else {
-                if (AdvancedChaseController.tick(bot, target, serverTick)) continue;
                 if (PearlPvpController.tick(bot, target, serverTick)) continue;
                 // Mace threat checks are handled before other action owners.
                 if (MaceThreatController.tick(bot, target, serverTick)) continue;
@@ -1674,6 +1683,8 @@ public final class BotAiController {
         }
 
         if (targetHealth < state.targetHealth - 0.01f) {
+            Map<UUID, Integer> incomingStreaks = INCOMING_HIT_STREAKS.get(key(bot.getName().getString()));
+            if (incomingStreaks != null) incomingStreaks.remove(target.getUuid());
             CobwebController.recordSuccessfulHit(bot, target);
             state.mediumShortOpening = false;
             state.lastCombatTick = serverTick;
@@ -3596,8 +3607,10 @@ public final class BotAiController {
         }
         Map<UUID, Long> attackers = RECENT_ATTACKERS.getOrDefault(id, Map.of());
         if (serverTick < DEFENSE_IGNORE_UNTIL.getOrDefault(id, 0L)) return assigned;
+        Map<UUID, Integer> hitStreaks = INCOMING_HIT_STREAKS.getOrDefault(id, Map.of());
         PlayerEntity attacker = attackers.entrySet().stream()
             .filter(entry -> serverTick - entry.getValue() <= 10)
+            .filter(entry -> hitStreaks.getOrDefault(entry.getKey(), 0) >= 2)
             .map(entry -> bot.getEntityWorld().getEntity(entry.getKey()))
             .filter(entity -> entity instanceof PlayerEntity)
             .map(entity -> (PlayerEntity) entity)

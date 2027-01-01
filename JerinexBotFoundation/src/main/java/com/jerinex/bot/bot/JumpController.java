@@ -49,10 +49,12 @@ public final class JumpController {
         final String difficulty;
         final List<String> reserves;
         final boolean reserveInvisible;
+        boolean releaseRequested;
+        int nextReserveIndex;
         Ambush(ServerPlayerEntity target, ServerCommandSource source, String kit, String difficulty,
                List<String> reserves, boolean reserveInvisible) {
             this.target = target; this.source = source; this.kit = kit;
-            this.difficulty = difficulty; this.reserves = reserves;
+            this.difficulty = difficulty; this.reserves = new ArrayList<>(reserves);
             this.reserveInvisible = reserveInvisible;
         }
     }
@@ -135,30 +137,72 @@ public final class JumpController {
         }
     }
 
-    /** Called when an active bait bot takes damage; releases its hidden reserve squad. */
+    /** Number of not-yet-deployed reserves staged for this target. */
+    public static int stagedReserveCount(ServerPlayerEntity target) {
+        if (target == null) return 0;
+        java.util.Set<Ambush> unique = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        int count = 0;
+        for (Ambush ambush : BAIT_OWNERS.values()) {
+            if (ambush.target.getUuid().equals(target.getUuid()) && unique.add(ambush)) {
+                count += ambush.reserves.size();
+            }
+        }
+        return count;
+    }
+
+    /** A real hit on the bait starts a persistent, retryable reserve release. */
     public static void onBotDamaged(ServerPlayerEntity bot, net.minecraft.entity.LivingEntity attacker) {
         if (bot == null || attacker == null) return;
-        Ambush ambush = BAIT_OWNERS.remove(bot.getName().getString().toLowerCase(Locale.ROOT));
-        if (ambush == null || !ambush.target.isAlive()) return;
-        BAIT_OWNERS.entrySet().removeIf(entry -> entry.getValue() == ambush);
-        int index = 0;
-        for (String name : ambush.reserves) {
-            Vec3d desired = positionFor(ambush.target, "rush", index++, ambush.reserves.size());
-            BlockPos safe = safeFeet((ServerWorld) ambush.target.getEntityWorld(), desired,
-                ambush.target.getBlockPos().getY(), ambush.target, true);
-            if (safe == null) safe = safeFeet((ServerWorld) ambush.target.getEntityWorld(), desired,
-                ambush.target.getBlockPos().getY(), ambush.target, false);
-            if (safe == null) continue;
-            try {
-                BotManager.spawnAt(name, ambush.source, ambush.difficulty,
-                    new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
-                assignJumpTeam(ambush.source, name, index - 1);
-                BotManager.giveKitWhenRegistered(name, ambush.kit.equalsIgnoreCase("random")
-                    ? BotKitManager.randomKit() : ambush.kit, ambush.source.getServer());
-                BotAiController.setTarget(name, ambush.target);
-                TARGET_PENDING.put(name.toLowerCase(Locale.ROOT), ambush.target.getUuid());
-                if (ambush.reserveInvisible) INVIS_PENDING.put(name.toLowerCase(Locale.ROOT), ambush.target.getUuid());
-            } catch (Exception ignored) { }
+        Ambush ambush = BAIT_OWNERS.get(bot.getName().getString().toLowerCase(Locale.ROOT));
+        if (ambush != null && ambush.target.isAlive()) ambush.releaseRequested = true;
+    }
+
+    private static void tickAmbushReleases() {
+        java.util.Set<Ambush> visited = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (var entry : new HashMap<>(BAIT_OWNERS).entrySet()) {
+            Ambush ambush = entry.getValue();
+            if (!visited.add(ambush)) continue;
+            if (!ambush.target.isAlive()) {
+                BAIT_OWNERS.entrySet().removeIf(e -> e.getValue() == ambush);
+                continue;
+            }
+            String baitName = entry.getKey();
+            ServerPlayerEntity bait = BotManager.get(baitName);
+            boolean baitPending = BotManager.pendingNames().stream().anyMatch(n -> n.equalsIgnoreCase(baitName));
+            if (bait == null && !baitPending) ambush.releaseRequested = true;
+            else if (bait != null && !bait.isAlive()) ambush.releaseRequested = true;
+            if (!ambush.releaseRequested) continue;
+
+            while (!ambush.reserves.isEmpty()) {
+                String name = ambush.reserves.get(0);
+                if (BotManager.get(name) != null
+                    || BotManager.pendingNames().stream().anyMatch(n -> n.equalsIgnoreCase(name))) {
+                    ambush.reserves.remove(0);
+                    ambush.nextReserveIndex++;
+                    continue;
+                }
+                int index = ambush.nextReserveIndex;
+                Vec3d desired = positionFor(ambush.target, "rush", index, Math.max(1, ambush.reserves.size()));
+                ServerWorld world = (ServerWorld) ambush.target.getEntityWorld();
+                BlockPos safe = safeFeet(world, desired, ambush.target.getBlockPos().getY(), ambush.target, true);
+                if (safe == null) safe = safeFeet(world, desired, ambush.target.getBlockPos().getY(), ambush.target, false);
+                if (safe == null) break; // Keep this reserve queued and retry next tick.
+                try {
+                    BotManager.spawnAt(name, ambush.source, ambush.difficulty,
+                        new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
+                    assignJumpTeam(ambush.source, name, index);
+                    BotManager.giveKitWhenRegistered(name, ambush.kit.equalsIgnoreCase("random")
+                        ? BotKitManager.randomKit() : ambush.kit, ambush.source.getServer());
+                    BotAiController.setTarget(name, ambush.target);
+                    TARGET_PENDING.put(name.toLowerCase(Locale.ROOT), ambush.target.getUuid());
+                    if (ambush.reserveInvisible) INVIS_PENDING.put(name.toLowerCase(Locale.ROOT), ambush.target.getUuid());
+                    ambush.reserves.remove(0);
+                    ambush.nextReserveIndex++;
+                } catch (Exception ignored) {
+                    break; // Do not discard a reserve when HeroBot temporarily rejects the spawn.
+                }
+            }
+            if (ambush.reserves.isEmpty()) BAIT_OWNERS.entrySet().removeIf(e -> e.getValue() == ambush);
         }
     }
 
@@ -211,7 +255,7 @@ public final class JumpController {
             ELYTRA_PENDING.remove(entry.getKey());
         }
         tickElytraFlights();
-        BAIT_OWNERS.entrySet().removeIf(entry -> !entry.getValue().target.isAlive());
+        tickAmbushReleases();
     }
 
     private static int startElytraEvent(ServerPlayerEntity target, List<String> names, String kit,
