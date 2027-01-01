@@ -31,6 +31,7 @@ public final class BotConfig {
     public double swordAutoAttackRange = 3.0;
     public double maxTargetDistance = 32.0;
     public int cartCooldownSeconds = 30;
+    public int maceCooldownSeconds = 10;
 
     // Sword-kit movement defaults requested by the user.
     public boolean strafing = true;
@@ -188,6 +189,7 @@ public final class BotConfig {
             INSTANCE.aTapTicks = clamp(INSTANCE.aTapTicks, 1, 5);
             INSTANCE.dTapTicks = clamp(INSTANCE.dTapTicks, 1, 5);
             INSTANCE.cartCooldownSeconds = clamp(INSTANCE.cartCooldownSeconds, 0, 3600);
+            INSTANCE.maceCooldownSeconds = clamp(INSTANCE.maceCooldownSeconds, 0, 3600);
             save();
         } catch (Exception exception) {
             System.err.println("[JerinexBot] Could not load config: " + exception.getMessage());
@@ -204,6 +206,15 @@ public final class BotConfig {
         } catch (Exception exception) {
             System.err.println("[JerinexBot] Could not save config: " + exception.getMessage());
         }
+    }
+
+    public static void setMaceCooldownSeconds(int seconds) {
+        INSTANCE.maceCooldownSeconds = clamp(seconds, 0, 3600);
+        save();
+    }
+
+    public static int getMaceCooldownSeconds() {
+        return INSTANCE.maceCooldownSeconds;
     }
 
     public static void setCartCooldownSeconds(int seconds) {
