@@ -11,10 +11,7 @@ import net.minecraft.item.Items;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.world.RaycastContext;
 import net.minecraft.world.World;
-import net.minecraft.world.Heightmap;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -432,30 +429,5 @@ public final class JumpController {
         };
     }
 
-    private static BlockPos safeFeet(ServerWorld world, Vec3d desired, int baseY,
-                                     ServerPlayerEntity observer, boolean requireCover) {
-        BlockPos origin = BlockPos.ofFloored(desired);
-        for (int radius = 0; radius <= 5; radius++) {
-            for (int dy = 6; dy >= -8; dy--) {
-                for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
-                    if (radius > 0 && Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
-                    BlockPos feet = origin.add(dx, dy, dz);
-                    var floor = world.getBlockState(feet.down());
-                    if (!world.getBlockState(feet).isAir() || !world.getBlockState(feet.up()).isAir()) continue;
-                    if (!world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
-                    if (floor.getCollisionShape(world, feet.down()).isEmpty()) continue;
-                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() > world.getTopY(Heightmap.Type.WORLD_SURFACE, feet.getX(), feet.getZ())) continue;
-                    if (requireCover) {
-                        Vec3d from = observer.getEyePos();
-                        Vec3d to = Vec3d.ofCenter(feet).add(0.0, 0.8, 0.0);
-                        var hit = world.raycast(new RaycastContext(from, to,
-                            RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, observer));
-                        if (hit.getType() != HitResult.Type.BLOCK) continue;
-                    }
-                    return feet;
-                }
-            }
-        }
-        return null;
-    }
+
 }
