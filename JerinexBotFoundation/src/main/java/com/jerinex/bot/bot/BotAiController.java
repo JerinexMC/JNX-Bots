@@ -2909,8 +2909,8 @@ public final class BotAiController {
         boolean eatAtDistance = distance >= 6.0;
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
-        boolean webbedTargetEmergencyEat = isCobwebbed(target) && bot.getHealth() <= 6.0f
-            && target.getHealth() > 6.0f && hasFoodInInventory(bot);
+        boolean webbedTargetEmergencyEat = (isCobwebbed(target) || isCobwebbed(bot))
+            && bot.getHealth() <= 8.0f && hasFoodInInventory(bot);
         boolean crowdedEmergencyEat = bot.getHealth() <= 10.0f && opponentsWithinFour >= 2;
         boolean armorDisadvantageEat = state.armorDisadvantageMode
             && serverTick >= state.nextArmorEatTick
