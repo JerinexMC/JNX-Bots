@@ -492,12 +492,13 @@ public final class EndFightController {
             state.bowStartDelay--;
             return;
         }
-        // While airborne, keep using the bow even at close range.
-        applyDragonBowMovement(bot, state);
+        // Aim first so the strafing vectors are relative to the dragon, not
+        // yesterday's yaw. Then keep moving throughout the full bow charge.
         equip(bot, Items.BOW);
         Vec3d aim = entityPos(dragon).add(0,
             dragon.getHeight() * 0.62 + Math.min(2.0, bot.squaredDistanceTo(dragon) * 0.0025), 0);
         face(bot, aim);
+        applyDragonBowMovement(bot, state);
         if (!bot.getMainHandStack().isOf(Items.BOW)) {
             moveToward(bot, entityPos(dragon), 0.22);
             return;
@@ -519,41 +520,48 @@ public final class EndFightController {
      */
     private static void applyDragonBowMovement(ServerPlayerEntity bot, State state) {
         if (state.bowMovementTicks <= 0) {
-            state.bowMovementMode = RANDOM.nextInt(14);
+            // No idle mode: every pattern contains actual directional movement.
+            state.bowMovementMode = RANDOM.nextInt(12);
             state.bowMovementSign = RANDOM.nextBoolean() ? 1 : -1;
-            state.bowMovementTicks = 18 + RANDOM.nextInt(43);
+            state.bowMovementTicks = 12 + RANDOM.nextInt(17);
         }
         state.bowMovementTicks--;
         int mode = state.bowMovementMode;
-        bot.setSneaking(mode == 5 || mode == 11 || mode == 12);
-        if (mode == 0 || mode == 6) {
-            bot.setVelocity(bot.getVelocity().x * 0.65, bot.getVelocity().y, bot.getVelocity().z * 0.65);
-            if (mode == 6 && bot.isOnGround() && hasSafeStep(bot,
-                new Vec3d(Math.cos(Math.toRadians(bot.getYaw())), 0.0,
-                    Math.sin(Math.toRadians(bot.getYaw()))), 0.8)) bot.jump();
-            return;
-        }
         double yaw = Math.toRadians(bot.getYaw());
         Vec3d forward = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
         Vec3d left = new Vec3d(-forward.z, 0.0, forward.x).multiply(state.bowMovementSign);
         Vec3d desired = switch (mode) {
-            case 1, 2 -> left;
-            case 3, 5 -> forward;
-            case 4 -> forward.multiply(-1.0);
-            case 7, 11 -> forward.add(left).normalize();
+            case 0, 1 -> left;
+            case 2 -> left.multiply(-1.0);
+            case 3, 4 -> forward;
+            case 5 -> forward.multiply(-1.0);
+            case 6, 7 -> forward.add(left).normalize();
             case 8 -> forward.subtract(left).normalize();
             case 9 -> forward.multiply(-1.0).add(left).normalize();
-            case 10, 12 -> forward.multiply(-1.0).subtract(left).normalize();
+            case 10 -> forward.multiply(-1.0).subtract(left).normalize();
             default -> left;
         };
+        boolean sneak = mode == 3 || mode == 6 || mode == 9;
+        bot.setSneaking(sneak);
         Vec3d safe = chooseSafeDirection(bot, desired);
         if (safe == null) {
-            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+            // Try the opposite lateral lane before stopping; never walk blindly
+            // toward the void just to preserve a strafe animation.
+            safe = chooseSafeDirection(bot, left.multiply(-1.0));
+        }
+        if (safe == null) {
+            bot.setVelocity(bot.getVelocity().x * 0.35, bot.getVelocity().y, bot.getVelocity().z * 0.35);
+            bot.setSprinting(false);
             return;
         }
-        bot.setSprinting(true);
-        bot.setVelocity(safe.x * 0.20, bot.getVelocity().y, safe.z * 0.20);
-        if (mode == 6 && bot.isOnGround()) bot.jump();
+        bot.setSprinting(!sneak);
+        double horizontalSpeed = bot.isOnGround() ? 0.27 : 0.24;
+        Vec3d current = bot.getVelocity();
+        bot.setVelocity(current.x * 0.35 + safe.x * horizontalSpeed * 0.65,
+            current.y, current.z * 0.35 + safe.z * horizontalSpeed * 0.65);
+        if ((mode == 7 || mode == 8) && bot.isOnGround() && hasSafeStep(bot, safe, 0.8)) {
+            bot.jump();
+        }
     }
 
     private static boolean isPerching(EnderDragonEntity dragon) {
