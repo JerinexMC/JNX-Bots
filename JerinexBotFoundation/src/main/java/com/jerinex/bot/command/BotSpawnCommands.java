@@ -103,7 +103,7 @@ public final class BotSpawnCommands {
                         .suggests((ctx, builder) -> { suggestKits(builder); return builder.buildFuture(); })
                         .then(argument("mode", StringArgumentType.word())
                             .suggests((ctx, builder) -> { suggestModes(builder); return builder.buildFuture(); })
-                            .executes(ctx -> startJump(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count"), "rush", StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode"))))
+                            .executes(ctx -> startJump(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count"), randomJumpStyle(), StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode"))))
                         .executes(ctx -> startJump(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "count"), "rush", StringArgumentType.getString(ctx, "kit"), "default"))))));
         dispatcher.register(literal("nexbot")
             .then(literal("testjump")
@@ -469,6 +469,12 @@ public final class BotSpawnCommands {
                 return removed;
             })));
 
+    }
+
+    private static String randomJumpStyle() {
+        return List.of("invis", "spread", "fakeout", "rush", "surround",
+            "pincer", "decoy", "waves", "mixed")
+            .get(ThreadLocalRandom.current().nextInt(9));
     }
 
     private static int startJump(ServerCommandSource source, int count, String style, String kit, String mode) {
