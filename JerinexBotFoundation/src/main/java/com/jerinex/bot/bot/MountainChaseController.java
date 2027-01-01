@@ -29,7 +29,8 @@ public final class MountainChaseController {
     private MountainChaseController() {}
 
     private static final class ClimbState {
-        boolean windChargeAttempted;
+        int windChargeAttempts;
+        int windChargeCooldown;
         boolean placedThisJump;
         boolean ownsPitch;
         float previousPitch;
@@ -110,39 +111,36 @@ public final class MountainChaseController {
             return true;
         }
 
-        if (!state.windChargeAttempted) {
+        if (state.windChargeCooldown > 0) state.windChargeCooldown--;
+        if (state.windChargeAttempts < 3 && state.windChargeCooldown <= 0 && bot.isOnGround()) {
             int chargeSlot = findItemSlot(bot, Items.WIND_CHARGE);
-            if (chargeSlot >= 0 && bot.isOnGround()) {
-                state.windChargeAttempted = true;
-                state.previousPitch = bot.getPitch();
-                state.ownsPitch = true;
-                state.selectedSlot = bot.getInventory().getSelectedSlot();
-                state.sourceSlot = chargeSlot;
-                state.swapped = chargeSlot >= 9;
-                if (state.swapped) {
-                    bot.getInventory().swapSlotWithHotbar(chargeSlot);
-                    chargeSlot = state.selectedSlot;
+            if (chargeSlot >= 0) {
+                if (!state.ownsPitch) {
+                    state.previousPitch = bot.getPitch();
+                    state.ownsPitch = true;
+                    state.selectedSlot = bot.getInventory().getSelectedSlot();
+                    state.sourceSlot = chargeSlot;
+                    state.swapped = chargeSlot >= 9;
+                    if (state.swapped) {
+                        bot.getInventory().swapSlotWithHotbar(chargeSlot);
+                        chargeSlot = state.selectedSlot;
+                    }
                 }
-                bot.getInventory().setSelectedSlot(chargeSlot);
-                // Aim straight down so the wind charge detonates at the bot's feet
-                // and launches it vertically upward to gain the mountain height.
-                bot.setPitch(90.0f);
+                bot.getInventory().setSelectedSlot(state.selectedSlot >= 0 ? state.selectedSlot : chargeSlot);
+                // Aim steeply down but retain a small forward component into the
+                // obstruction; a perfectly vertical blast wastes the climb impulse.
+                bot.setPitch(77.0f);
                 bot.setHeadYaw(bot.getYaw());
                 bot.jump();
                 var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
                     bot.getMainHandStack(), Hand.MAIN_HAND);
                 if (result.isAccepted()) {
-                    state.waitTicks = 2; // tick() is called every five server ticks.
+                    state.windChargeAttempts++;
+                    state.windChargeCooldown = 10;
+                    state.waitTicks = 2; // controller is sampled every five server ticks.
                     return true;
                 }
-                state.windChargeAttempted = false;
-                state.waitTicks = 0;
-                bot.setPitch(state.previousPitch);
-                state.ownsPitch = false;
-                restoreInventory(bot, state);
-                state.selectedSlot = -1;
-                state.sourceSlot = -1;
-                state.swapped = false;
+                state.windChargeCooldown = 5;
             }
         }
 
