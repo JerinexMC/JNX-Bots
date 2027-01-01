@@ -32,6 +32,7 @@ public final class AdvancedChaseController {
         BlockPos lastBridgePos;
         long nextRouteCheck;
         long lastBridgeTick;
+        long upwardJumpTick = -1L;
         UUID target;
     }
 
@@ -122,13 +123,31 @@ public final class AdvancedChaseController {
             state.target = target.getUuid();
             MINING.put(bot.getUuid(), state);
         }
+        // Head/feet cobwebs take priority over the tunnel route and must be cut
+        // immediately with a sword, even during the route-rescan cooldown.
+        if (findCobwebOnBot(bot) != null) state.nextRouteCheck = tick;
         if (tick < state.nextRouteCheck && state.miningPos != null) {
             moveAlongMiningRoute(bot, target);
             return true;
         }
         state.nextRouteCheck = tick + 3;
 
-        BlockPos next = findNextRouteBlock(bot, target);
+        if (target.getY() > bot.getY() + 1.4) {
+            if (state.upwardJumpTick < 0L && bot.isOnGround()
+                && !isDiggable(bot.getEntityWorld(), bot.getBlockPos().up(2))) {
+                bot.jump();
+                state.upwardJumpTick = tick;
+            } else if (state.upwardJumpTick >= 0L && tick - state.upwardJumpTick >= 2
+                && bot.getVelocity().y < -0.02) {
+                bot.setPitch(85.0f);
+                tryPlaceUnderSelf(bot);
+                state.upwardJumpTick = -1L;
+            }
+        } else {
+            state.upwardJumpTick = -1L;
+        }
+        BlockPos headWeb = findCobwebOnBot(bot);
+        BlockPos next = headWeb != null ? headWeb : findNextRouteBlock(bot, target);
         if (next == null) {
             // If the route is vertically uphill and the immediate stair cell is
             // clear, build one supported step and jump onto it before mining on.
@@ -297,8 +316,11 @@ public final class AdvancedChaseController {
         double speed = verticalGap >= 2 ? 0.18 : 0.24;
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
-        bot.setSprinting(bot.isOnGround() && verticalGap < 2);
-        bot.setVelocity(toward.x * speed, bot.getVelocity().y, toward.z * speed);
+        boolean submerged = bot.isTouchingWater();
+        bot.setSwimming(submerged);
+        bot.setSprinting(submerged || (bot.isOnGround() && verticalGap < 2));
+        bot.setVelocity(toward.x * (submerged ? speed * 1.35 : speed), bot.getVelocity().y,
+            toward.z * (submerged ? speed * 1.35 : speed));
     }
 
     private static BlockPos horizontalStep(BlockPos feet, LivingEntity target) {
@@ -383,8 +405,10 @@ public final class AdvancedChaseController {
             if (stack.isEmpty()) continue;
             String item = Registries.ITEM.getId(stack.getItem()).getPath();
             // Never select wind charges, food, blocks, or other random inventory items.
-            boolean miningTool = item.endsWith("_pickaxe") || item.endsWith("_axe")
-                || item.endsWith("_shovel") || item.endsWith("_hoe") || item.equals("shears");
+            boolean cobweb = block.isOf(Blocks.COBWEB);
+            boolean miningTool = cobweb ? (item.endsWith("_sword"))
+                : (item.endsWith("_pickaxe") || item.endsWith("_axe")
+                    || item.endsWith("_shovel") || item.endsWith("_hoe") || item.equals("shears"));
             if (!miningTool) continue;
             float speed = stack.getMiningSpeedMultiplier(block);
             if (speed > bestSpeed) {
@@ -406,6 +430,52 @@ public final class AdvancedChaseController {
         for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++)
             if (bot.getInventory().getStack(i).isOf(item)) return i;
         return -1;
+    }
+
+    private static BlockPos findCobwebOnBot(ServerPlayerEntity bot) {
+        World world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        BlockPos eye = BlockPos.ofFloored(bot.getEyePos());
+        if (world.getBlockState(eye).isOf(Blocks.COBWEB)) return eye;
+        if (world.getBlockState(feet.up()).isOf(Blocks.COBWEB)) return feet.up();
+        if (world.getBlockState(feet).isOf(Blocks.COBWEB)) return feet;
+        return null;
+    }
+
+    /** Place one support block beneath the bot after its upward jump begins falling. */
+    private static void tryPlaceUnderSelf(ServerPlayerEntity bot) {
+        World world = bot.getEntityWorld();
+        BlockPos place = bot.getBlockPos().down();
+        if (!world.getBlockState(place).isAir()) return;
+        PlayerInventory inventory = bot.getInventory();
+        int selected = inventory.getSelectedSlot();
+        int source = -1;
+        for (int i = 0; i < Math.min(36, inventory.size()); i++) {
+            ItemStack stack = inventory.getStack(i);
+            if (stack.getItem() instanceof BlockItem item && !stack.isEmpty()
+                && item.getBlock() != Blocks.TNT && item.getBlock() != Blocks.MAGMA_BLOCK
+                && item.getBlock() != Blocks.CACTUS) { source = i; break; }
+        }
+        if (source < 0) return;
+        int sourceSlot = source;
+        boolean swapped = source >= 9;
+        if (swapped) { inventory.swapSlotWithHotbar(source); source = selected; }
+        inventory.setSelectedSlot(source);
+        ItemStack stack = inventory.getStack(source);
+        if (!(stack.getItem() instanceof BlockItem item) || stack.isEmpty()) {
+            if (swapped) inventory.swapSlotWithHotbar(sourceSlot);
+            inventory.setSelectedSlot(selected);
+            return;
+        }
+        bot.setPitch(85.0f);
+        if (world.setBlockState(place, item.getBlock().getDefaultState(), 3)) {
+            BotPlacedBlockTracker.record(world, place);
+            stack.decrement(1);
+            inventory.markDirty();
+            bot.playerScreenHandler.sendContentUpdates();
+        }
+        if (swapped) inventory.swapSlotWithHotbar(sourceSlot);
+        inventory.setSelectedSlot(selected);
     }
 
     private static boolean isCobwebbed(ServerPlayerEntity bot) {

@@ -36,8 +36,9 @@ public final class JumpController {
         final UUID target;
         final ItemStack[] original;
         int ticks;
-        int nextRocketTick = 5;
+        int nextRocketTick = 8;
         boolean secondJumpDone;
+        boolean glidingStarted;
         ElytraFlight(UUID target, ItemStack[] original) { this.target = target; this.original = original; }
     }
 
@@ -203,6 +204,7 @@ public final class JumpController {
             bot.getInventory().setStack(38, new ItemStack(Items.ELYTRA));
             bot.getInventory().setStack(0, new ItemStack(Items.FIREWORK_ROCKET, 64));
             bot.getInventory().setSelectedSlot(0);
+            bot.getInventory().setSelectedSlot(0);
             bot.getInventory().markDirty();
             bot.playerScreenHandler.sendContentUpdates();
             ELYTRA_FLIGHTS.put(entry.getKey(), new ElytraFlight(target.getUuid(), original));
@@ -238,6 +240,11 @@ public final class JumpController {
         return spawned;
     }
 
+    /** True while the event owns this bot; ordinary combat must not overwrite flight velocity. */
+    public static boolean isElytraActive(ServerPlayerEntity bot) {
+        return bot != null && ELYTRA_FLIGHTS.containsKey(bot.getName().getString().toLowerCase(Locale.ROOT));
+    }
+
     private static void tickElytraFlights() {
         for (var entry : new HashMap<>(ELYTRA_FLIGHTS).entrySet()) {
             ServerPlayerEntity bot = BotManager.get(entry.getKey());
@@ -261,15 +268,31 @@ public final class JumpController {
                 continue;
             }
 
-            if (flight.ticks == 1 && bot.isOnGround()) bot.jump();
-            if (flight.ticks == 4 && !flight.secondJumpDone) {
-                // The event-only second jump is exactly three server ticks after the first.
+            if (flight.ticks == 1 && bot.isOnGround()) {
+                bot.setPitch(-12.0f);
                 bot.jump();
-                bot.startGliding();
+            }
+            if (flight.ticks == 4 && !flight.secondJumpDone) {
+                // Preserve the requested event double-jump pulse; Elytra activation
+                // is retried below once the bot is actually falling (vanilla requirement).
+                bot.jump();
                 flight.secondJumpDone = true;
-                bot.setPitch(-8.0f);
             }
             if (!flight.secondJumpDone) continue;
+
+            if (!bot.isOnGround() && !bot.isGliding() && bot.getVelocity().y <= 0.02) {
+                bot.startGliding();
+                flight.glidingStarted = bot.isGliding();
+            }
+            if (!bot.isGliding()) {
+                // Do not let a failed early startGliding call end the event. Keep
+                // the bot airborne and retry every tick as soon as it can glide.
+                bot.setPitch(-18.0f);
+                bot.setSprinting(true);
+                Vec3d launch = bot.getRotationVec(1.0f);
+                bot.setVelocity(launch.x * 0.28, Math.max(bot.getVelocity().y, -0.03), launch.z * 0.28);
+                continue;
+            }
 
             Vec3d toTarget = new Vec3d(target.getX() - bot.getX(),
                 target.getY() + 1.0 - bot.getY(), target.getZ() - bot.getZ());
@@ -292,7 +315,7 @@ public final class JumpController {
                 bot.getInventory().setSelectedSlot(0);
                 bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
                     bot.getMainHandStack(), Hand.MAIN_HAND);
-                flight.nextRocketTick = flight.ticks + 40 + bot.getRandom().nextInt(101);
+                flight.nextRocketTick = flight.ticks + 24 + bot.getRandom().nextInt(25);
             }
         }
     }
