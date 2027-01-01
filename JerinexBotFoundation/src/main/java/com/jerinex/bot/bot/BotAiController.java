@@ -2336,14 +2336,14 @@ public final class BotAiController {
         // Direct velocity steering bypasses part of vanilla movement-speed scaling,
         // so explicitly carry the active Speed effect into both the desired vector
         // and its cap. Keep shield slowdown independent.
-        double maxHorizontal = (backpedaling ? 0.32 : 0.36)
+        double maxHorizontal = (backpedaling ? 0.35 : 0.40)
             * shieldMoveMultiplier * speedEffectMultiplier;
         if (horizontal.lengthSquared() > maxHorizontal * maxHorizontal) {
             horizontal = horizontal.normalize().multiply(maxHorizontal);
         }
         Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
         Vec3d change = horizontal.subtract(current);
-        double acceleration = bot.isOnGround() ? 0.11 : 0.065;
+        double acceleration = bot.isOnGround() ? 0.14 : 0.085;
         if (change.lengthSquared() > acceleration * acceleration) {
             change = change.normalize().multiply(acceleration);
         }
@@ -3009,7 +3009,9 @@ public final class BotAiController {
         if (desired == null || desired.lengthSquared() < 1.0E-7) return Vec3d.ZERO;
         Vec3d direction = new Vec3d(desired.x, 0.0, desired.z).normalize();
         Vec3d side = new Vec3d(-direction.z, 0.0, direction.x);
-        double speed = Math.min(0.36, Math.sqrt(desired.x * desired.x + desired.z * desired.z));
+        // Keep real incoming knockback momentum instead of flattening every
+        // safe movement vector to the ordinary steering cap.
+        double speed = Math.min(1.50, Math.sqrt(desired.x * desired.x + desired.z * desired.z));
         Vec3d[] candidates = new Vec3d[] { direction, side, side.multiply(-1.0),
             direction.add(side).normalize(), direction.subtract(side).normalize(),
             direction.multiply(-1.0) };
