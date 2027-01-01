@@ -70,6 +70,9 @@ public final class EndFightController {
         int bowReleaseCooldown = RANDOM.nextInt(16);
         int roleIndex;
         boolean perchDragonAttacker;
+        int bowMovementTicks;
+        int bowMovementMode;
+        int bowMovementSign = 1;
     }
 
     private EndFightController() {}
@@ -89,6 +92,18 @@ public final class EndFightController {
         List<? extends EnderDragonEntity> dragons = world.getAliveEnderDragons();
         EnderDragonEntity dragon = dragons.isEmpty() ? null : dragons.get(0);
         if (dragon != null) state.dragonSeen = true;
+
+        // Crystal-duty bots only defend themselves when recently attacked.
+        // They must not abandon the crystal objective to initiate ordinary PvP.
+        Role assignedRole = ROLES.getOrDefault(bot.getUuid(), Role.PVP);
+        if (state.stage == Stage.CRYSTALS && (assignedRole == Role.PILLAR || assignedRole == Role.BOW)) {
+            LivingEntity attacker = BotAiController.getRecentAttacker(bot, LivingEntity.class, 80L);
+            if (attacker instanceof ServerPlayerEntity && attacker.isAlive() && !bot.isTeammate(attacker)
+                && bot.squaredDistanceTo(attacker) <= 144.0) {
+                tickTargetPvp(bot, state, attacker);
+                return true;
+            }
+        }
 
         if (state.stage != Stage.EGG_PVP) {
             List<EndCrystalEntity> crystals = world.getEntitiesByClass(
@@ -178,6 +193,11 @@ public final class EndFightController {
             bot.stopUsingItem();
             return;
         }
+        tickTargetPvp(bot, state, target);
+    }
+
+    /** Full existing combat stack, used when a crystal-duty bot is attacked. */
+    private static void tickTargetPvp(ServerPlayerEntity bot, State state, LivingEntity target) {
         face(bot, target.getEyePos());
         // Reuse the real combat action controllers while End Fight owns the tick;
         // this prevents End PvP from degrading to sword-only fixed-interval swings.
@@ -424,6 +444,7 @@ public final class EndFightController {
             return;
         }
         // While airborne, keep using the bow even at close range.
+        applyDragonBowMovement(bot, state);
         equip(bot, Items.BOW);
         Vec3d aim = entityPos(dragon).add(0,
             dragon.getHeight() * 0.62 + Math.min(2.0, bot.squaredDistanceTo(dragon) * 0.0025), 0);
@@ -441,6 +462,49 @@ public final class EndFightController {
             state.bowStartDelay = 4 + RANDOM.nextInt(21);
             state.bowChargeGoal = 20 + RANDOM.nextInt(11);
         }
+    }
+
+    /**
+     * Vary dragon-bow footwork while charging and releasing. Every requested
+     * direction passes the same wall/corner/void safety test as normal movement.
+     */
+    private static void applyDragonBowMovement(ServerPlayerEntity bot, State state) {
+        if (state.bowMovementTicks <= 0) {
+            state.bowMovementMode = RANDOM.nextInt(14);
+            state.bowMovementSign = RANDOM.nextBoolean() ? 1 : -1;
+            state.bowMovementTicks = 18 + RANDOM.nextInt(43);
+        }
+        state.bowMovementTicks--;
+        int mode = state.bowMovementMode;
+        bot.setSneaking(mode == 5 || mode == 11 || mode == 12);
+        if (mode == 0 || mode == 6) {
+            bot.setVelocity(bot.getVelocity().x * 0.65, bot.getVelocity().y, bot.getVelocity().z * 0.65);
+            if (mode == 6 && bot.isOnGround() && hasSafeStep(bot,
+                new Vec3d(Math.cos(Math.toRadians(bot.getYaw())), 0.0,
+                    Math.sin(Math.toRadians(bot.getYaw()))), 0.8)) bot.jump();
+            return;
+        }
+        double yaw = Math.toRadians(bot.getYaw());
+        Vec3d forward = new Vec3d(-Math.sin(yaw), 0.0, Math.cos(yaw));
+        Vec3d left = new Vec3d(-forward.z, 0.0, forward.x).multiply(state.bowMovementSign);
+        Vec3d desired = switch (mode) {
+            case 1, 2 -> left;
+            case 3, 5 -> forward;
+            case 4 -> forward.multiply(-1.0);
+            case 7, 11 -> forward.add(left).normalize();
+            case 8 -> forward.subtract(left).normalize();
+            case 9 -> forward.multiply(-1.0).add(left).normalize();
+            case 10, 12 -> forward.multiply(-1.0).subtract(left).normalize();
+            default -> left;
+        };
+        Vec3d safe = chooseSafeDirection(bot, desired);
+        if (safe == null) {
+            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+            return;
+        }
+        bot.setSprinting(true);
+        bot.setVelocity(safe.x * 0.20, bot.getVelocity().y, safe.z * 0.20);
+        if (mode == 6 && bot.isOnGround()) bot.jump();
     }
 
     private static boolean isPerching(EnderDragonEntity dragon) {
@@ -633,9 +697,54 @@ public final class EndFightController {
         Vec3d delta = new Vec3d(target.x - bot.getX(), 0.0, target.z - bot.getZ());
         if (delta.lengthSquared() < 0.01) return;
         Vec3d direction = delta.normalize();
+        Vec3d chosen = chooseSafeDirection(bot, direction);
+        if (chosen == null) {
+            bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+            bot.setSprinting(false);
+            return;
+        }
         bot.setSprinting(true);
-        bot.setVelocity(direction.x * speed, bot.getVelocity().y, direction.z * speed);
-        face(bot, new Vec3d(target.x, bot.getEyeY(), target.z));
+        bot.setVelocity(chosen.x * speed, bot.getVelocity().y, chosen.z * speed);
+        face(bot, new Vec3d(bot.getX() + chosen.x, bot.getEyeY(), bot.getZ() + chosen.z));
+    }
+
+    /**
+     * Rejects movement vectors that lead into a wall, corner, unsupported edge,
+     * or void. If the desired direction is blocked, test lateral alternatives.
+     */
+    private static Vec3d chooseSafeDirection(ServerPlayerEntity bot, Vec3d desired) {
+        Vec3d side = new Vec3d(-desired.z, 0.0, desired.x);
+        List<Vec3d> candidates = List.of(desired, side, side.multiply(-1.0),
+            desired.add(side).normalize(), desired.subtract(side).normalize(),
+            desired.multiply(-1.0));
+        for (Vec3d candidate : candidates) {
+            if (candidate.lengthSquared() < 1.0E-5) continue;
+            Vec3d dir = candidate.normalize();
+            if (hasSafeStep(bot, dir, 0.75) && hasSafeStep(bot, dir, 1.35)) return dir;
+        }
+        return null;
+    }
+
+    private static boolean hasSafeStep(ServerPlayerEntity bot, Vec3d direction, double distance) {
+        var world = bot.getEntityWorld();
+        double x = bot.getX() + direction.x * distance;
+        double z = bot.getZ() + direction.z * distance;
+        int y = MathHelper.floor(bot.getY());
+        BlockPos feet = null;
+        // Check the expected level and one block up/down for stairs and slabs.
+        for (int offset : new int[] {0, -1, 1, -2}) {
+            BlockPos candidateFeet = BlockPos.ofFloored(x, y + offset, z);
+            BlockPos floor = candidateFeet.down();
+            if (world.getBlockState(floor).getCollisionShape(world, floor).isEmpty()) continue;
+            if (!world.getBlockState(candidateFeet).getCollisionShape(world, candidateFeet).isEmpty()
+                || !world.getBlockState(candidateFeet.up()).getCollisionShape(world, candidateFeet.up()).isEmpty()) continue;
+            feet = candidateFeet;
+            break;
+        }
+        if (feet == null) return false;
+        if (!world.getBlockState(feet).getCollisionShape(world, feet).isEmpty()
+            || !world.getBlockState(feet.up()).getCollisionShape(world, feet.up()).isEmpty()) return false;
+        return world.getFluidState(feet).isEmpty() && world.getFluidState(feet.up()).isEmpty();
     }
 
     private static Vec3d entityPos(Entity entity) {
