@@ -434,6 +434,7 @@ public final class BotAiController {
         TARGET_SCAN_TICKS.remove(id);
         REVENGE_TARGETS.remove(id);
         RECENT_ATTACKERS.remove(id);
+        INCOMING_HIT_STREAKS.remove(id);
         TEMP_DEFENSE_TARGETS.remove(id);
         DEFENSE_IGNORE_UNTIL.remove(id);
         DURABILITY_COMPARISONS.remove(id);
@@ -3606,8 +3607,10 @@ public final class BotAiController {
         }
         Map<UUID, Long> attackers = RECENT_ATTACKERS.getOrDefault(id, Map.of());
         if (serverTick < DEFENSE_IGNORE_UNTIL.getOrDefault(id, 0L)) return assigned;
+        Map<UUID, Integer> hitStreaks = INCOMING_HIT_STREAKS.getOrDefault(id, Map.of());
         PlayerEntity attacker = attackers.entrySet().stream()
             .filter(entry -> serverTick - entry.getValue() <= 10)
+            .filter(entry -> hitStreaks.getOrDefault(entry.getKey(), 0) >= 2)
             .map(entry -> bot.getEntityWorld().getEntity(entry.getKey()))
             .filter(entity -> entity instanceof PlayerEntity)
             .map(entity -> (PlayerEntity) entity)
