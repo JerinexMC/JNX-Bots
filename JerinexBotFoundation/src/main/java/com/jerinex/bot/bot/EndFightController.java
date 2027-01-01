@@ -53,6 +53,7 @@ public final class EndFightController {
         int windChargeCooldown;
         int windChargeAttempts;
         int windChargeSlot = -1;
+        int windChargePreviousSlot = -1;
         int windChargeSourceSlot = -1;
         boolean windChargeSwapped;
         int coverCooldown;
@@ -283,6 +284,7 @@ public final class EndFightController {
             return;
         }
 
+        restoreWindChargeSelection(bot, state);
         // Build a short blast shield on the side facing the crystal before the shot.
         if (state.coverCooldown == 0 && buildCrystalCover(bot, world, state)) {
             state.coverCooldown = 4;
@@ -342,10 +344,15 @@ public final class EndFightController {
             int chargeSlot = findWindChargeSlot(bot);
             if (chargeSlot >= 0) {
                 if (state.windChargeSlot < 0) {
-                    state.windChargeSlot = bot.getInventory().getSelectedSlot();
+                    state.windChargePreviousSlot = bot.getInventory().getSelectedSlot();
                     state.windChargeSourceSlot = chargeSlot;
                     state.windChargeSwapped = chargeSlot >= 9;
-                    if (state.windChargeSwapped) bot.getInventory().swapSlotWithHotbar(chargeSlot);
+                    if (state.windChargeSwapped) {
+                        bot.getInventory().swapSlotWithHotbar(chargeSlot);
+                        state.windChargeSlot = state.windChargePreviousSlot;
+                    } else {
+                        state.windChargeSlot = chargeSlot;
+                    }
                 }
                 bot.getInventory().setSelectedSlot(state.windChargeSlot);
                 Vec3d towardPillar = new Vec3d(state.pillarBase.getX() + 0.5 - bot.getX(),
@@ -701,6 +708,21 @@ public final class EndFightController {
         equipSlot(bot, slot);
         if (!bot.isUsingItem()) bot.setCurrentHand(Hand.MAIN_HAND);
         return true;
+    }
+
+    private static void restoreWindChargeSelection(ServerPlayerEntity bot, State state) {
+        if (state.windChargeSlot < 0) return;
+        if (state.windChargeSwapped && state.windChargeSourceSlot >= 9
+            && state.windChargeSourceSlot < bot.getInventory().size()) {
+            bot.getInventory().swapSlotWithHotbar(state.windChargeSourceSlot);
+        }
+        if (state.windChargePreviousSlot >= 0) {
+            bot.getInventory().setSelectedSlot(state.windChargePreviousSlot);
+        }
+        state.windChargeSlot = -1;
+        state.windChargeSourceSlot = -1;
+        state.windChargePreviousSlot = -1;
+        state.windChargeSwapped = false;
     }
 
     private static int findWindChargeSlot(ServerPlayerEntity bot) {
