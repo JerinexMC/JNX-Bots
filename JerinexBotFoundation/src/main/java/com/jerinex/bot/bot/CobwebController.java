@@ -851,7 +851,6 @@ public final class CobwebController {
     private static boolean handleWebBubble(ServerPlayerEntity bot, LivingEntity target, String difficulty, long tick, Brain brain, boolean maceThreat) {
         if (brain.webBubbleFailedFoodFallback) return tickFailedBubbleFoodFallback(bot, brain);
         CobwebConfig.Profile profile = CobwebConfig.forDifficulty(difficulty);
-        boolean moleMode = MoleModeController.isActive(bot);
         if (brain.webBubbleInterferencePos != null && tick < brain.webBubbleInterferenceTick) return true;
         if (brain.webBubbleInterferencePos != null && tick >= brain.webBubbleInterferenceTick) {
             BlockPos blocked = brain.webBubbleInterferencePos;
@@ -877,32 +876,7 @@ public final class CobwebController {
         if (brain.lowHealthWebKnockbackBubblePending && !lowHealthKnockbackBubble) {
             brain.lowHealthWebKnockbackBubblePending = false;
         }
-        if (!moleMode && !maceThreat && !lowHealthKnockbackBubble && (!profile.webBubble || !profile.wateringAway)) return false;
-        // Mole bubbles are strictly an emergency response at four hearts or less.
-        // When both fighters are critical, the bot gambles and keeps fighting rather
-        // than bubbling. Head-web pressure or the opponent eating ends that gamble.
-        if (moleMode && !maceThreat && !lowHealthKnockbackBubble) {
-            if (bot.getHealth() > 8.0f) {
-                brain.webBubbleGambleTarget = null;
-                brain.webBubbleOpponentAteDuringGamble = false;
-                return false;
-            }
-            boolean headWebbed = findCobwebTouchingHead(bot) != null;
-            boolean opponentCritical = target != null && target.isAlive() && target.getHealth() <= 8.0f;
-            if (!opponentCritical || headWebbed) {
-                brain.webBubbleGambleTarget = null;
-                brain.webBubbleOpponentAteDuringGamble = false;
-            } else {
-                if (!target.getUuid().equals(brain.webBubbleGambleTarget)) {
-                    brain.webBubbleGambleTarget = target.getUuid();
-                    brain.webBubbleOpponentAteDuringGamble = false;
-                }
-                if (target.isUsingItem() && isFood(target.getActiveItem())) {
-                    brain.webBubbleOpponentAteDuringGamble = true;
-                }
-                if (!brain.webBubbleOpponentAteDuringGamble) return false;
-            }
-        }
+        if (!maceThreat && !lowHealthKnockbackBubble && (!profile.webBubble || !profile.wateringAway)) return false;
         ItemStack helmet = bot.getEquippedStack(EquipmentSlot.HEAD);
         boolean hasHelmet = !helmet.isEmpty();
         if (hasHelmet) {
@@ -952,7 +926,7 @@ public final class CobwebController {
             return true;
         }
 
-        if ((!moleMode && !maceThreat && !lowHealthKnockbackBubble && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
+        if ((!maceThreat && !lowHealthKnockbackBubble && (!brain.helmetBroken || hasHelmet || bot.getHealth() > 10.0f
                 || countNearbyPlayers(bot, 5.0) < 2))
             || brain.webBubbleWaterPending || brain.waterPos != null || bot.isUsingItem()
             || tick - brain.lastWebBubbleTick < 40 || tick < brain.webBubbleFailureCooldownUntil
@@ -963,16 +937,6 @@ public final class CobwebController {
         BlockPos feet = bot.getBlockPos();
         BlockPos head = feet.up();
         World world = bot.getEntityWorld();
-        if (moleMode) {
-            BlockPos blocked = isLeverOrButton(world.getBlockState(feet)) ? feet
-                : isLeverOrButton(world.getBlockState(head)) ? head : null;
-            if (blocked != null) {
-                brain.webBubbleInterferencePos = blocked.toImmutable();
-                brain.webBubbleInterferenceTick = tick + 3L + RANDOM.nextInt(3); // 3–5 ticks
-                brain.webBubbleInterferenceWaterPlaced = false;
-                return true;
-            }
-        }
         if (!isSafePlacement(world, feet)) {
             brain.webBubbleFailedFoodFallback = true;
             brain.webBubbleFailureCooldownUntil = tick + 200L;
