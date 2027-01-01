@@ -11,10 +11,7 @@ import net.minecraft.item.Items;
 import net.minecraft.util.Hand;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.util.math.Vec3d;
-import net.minecraft.util.hit.HitResult;
-import net.minecraft.world.RaycastContext;
 import net.minecraft.world.World;
-import net.minecraft.world.Heightmap;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -39,7 +36,17 @@ public final class JumpController {
         int nextRocketTick = 8;
         boolean secondJumpDone;
         boolean glidingStarted;
-        ElytraFlight(UUID target, ItemStack[] original) { this.target = target; this.original = original; }
+        final double lateralBias;
+        final double weavePhase;
+        final double weaveRate;
+        final double verticalBias;
+        ElytraFlight(UUID target, ItemStack[] original, ServerPlayerEntity bot) {
+            this.target = target; this.original = original;
+            this.lateralBias = (bot.getRandom().nextDouble() - 0.5) * 1.35;
+            this.weavePhase = bot.getRandom().nextDouble() * Math.PI * 2.0;
+            this.weaveRate = 0.045 + bot.getRandom().nextDouble() * 0.035;
+            this.verticalBias = (bot.getRandom().nextDouble() - 0.5) * 0.28;
+        }
     }
 
     private static final class Ambush {
@@ -88,13 +95,7 @@ public final class JumpController {
             boolean invisible = mode.equals("invis") || (mode.equals("fakeout") && false)
                 || (mode.equals("mixed") && i % 2 == 0);
             Vec3d desired = positionFor(target, mode, i, names.size());
-            boolean hide = mode.equals("invis") || mode.equals("spread") || mode.equals("fakeout") || mode.equals("decoy") || mode.equals("waves") || mode.equals("mixed");
-            BlockPos safe = safeFeet((ServerWorld) target.getEntityWorld(), desired, target.getBlockPos().getY(), target, hide);
-            // Prefer a concealed position, but never silently drop a whole wave
-            // just because terrain has no valid covered cell in the search radius.
-            if (safe == null) safe = safeFeet((ServerWorld) target.getEntityWorld(), desired,
-                target.getBlockPos().getY(), target, false);
-            if (safe == null) continue;
+            BlockPos safe = BlockPos.ofFloored(desired);
             String name = names.get(i);
             try {
                 BotManager.spawnAt(name, source, difficulty,
@@ -183,10 +184,7 @@ public final class JumpController {
                 }
                 int index = ambush.nextReserveIndex;
                 Vec3d desired = positionFor(ambush.target, "rush", index, Math.max(1, ambush.reserves.size()));
-                ServerWorld world = (ServerWorld) ambush.target.getEntityWorld();
-                BlockPos safe = safeFeet(world, desired, ambush.target.getBlockPos().getY(), ambush.target, true);
-                if (safe == null) safe = safeFeet(world, desired, ambush.target.getBlockPos().getY(), ambush.target, false);
-                if (safe == null) break; // Keep this reserve queued and retry next tick.
+                BlockPos safe = BlockPos.ofFloored(desired);
                 try {
                     BotManager.spawnAt(name, ambush.source, ambush.difficulty,
                         new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
@@ -251,7 +249,7 @@ public final class JumpController {
             bot.getInventory().setSelectedSlot(0);
             bot.getInventory().markDirty();
             bot.playerScreenHandler.sendContentUpdates();
-            ELYTRA_FLIGHTS.put(entry.getKey(), new ElytraFlight(target.getUuid(), original));
+            ELYTRA_FLIGHTS.put(entry.getKey(), new ElytraFlight(target.getUuid(), original, bot));
             ELYTRA_PENDING.remove(entry.getKey());
         }
         tickElytraFlights();
@@ -266,10 +264,18 @@ public final class JumpController {
         if (flat.lengthSquared() < 1.0E-5) flat = new Vec3d(0.0, 0.0, 1.0);
         flat = flat.normalize();
         int spawned = 0;
-        for (String name : names) {
-            Vec3d desired = new Vec3d(target.getX(), target.getY(), target.getZ()).subtract(flat.multiply(100.0));
-            BlockPos safe = safeFeet(world, desired, target.getBlockPos().getY(), target, false);
-            if (safe == null) continue;
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            // Distinct approach lanes and distances create a loose, staggered aerial pull-up.
+            // A few bots start much farther out so the squad arrives in separate waves.
+            double angle = target.getRandom().nextDouble() * Math.PI * 2.0;
+            double radius = i < Math.min(3, names.size())
+                ? 112.0 + target.getRandom().nextDouble() * 28.0
+                : 220.0 + target.getRandom().nextDouble() * 180.0;
+            double height = target.getY() + target.getRandom().nextInt(61) - 18.0;
+            Vec3d desired = new Vec3d(target.getX() + Math.cos(angle) * radius,
+                height, target.getZ() + Math.sin(angle) * radius);
+            BlockPos safe = BlockPos.ofFloored(desired);
             try {
                 BotManager.spawnAt(name, source, difficulty,
                     new Vec3d(safe.getX() + 0.5, safe.getY(), safe.getZ() + 0.5));
@@ -341,7 +347,14 @@ public final class JumpController {
             Vec3d toTarget = new Vec3d(target.getX() - bot.getX(),
                 target.getY() + 1.0 - bot.getY(), target.getZ() - bot.getZ());
             if (toTarget.lengthSquared() < 1.0E-5) continue;
-            Vec3d desired = toTarget.normalize();
+            Vec3d direct = toTarget.normalize();
+            Vec3d side = new Vec3d(-direct.z, 0.0, direct.x);
+            double weave = Math.sin(flight.ticks * flight.weaveRate + flight.weavePhase);
+            // Keep a loose Avengers-style approach: each bot has its own lane,
+            // gentle vertical offset and weave instead of stacking on one line.
+            Vec3d desired = direct.add(side.multiply(flight.lateralBias + weave * 0.42))
+                .add(0.0, flight.verticalBias + Math.cos(flight.ticks * flight.weaveRate * 0.7 + flight.weavePhase) * 0.12, 0.0)
+                .normalize();
             Vec3d safe = chooseFlightDirection(bot, desired);
             if (safe == null) {
                 // Climb gently when every horizontal lane is obstructed.
@@ -416,30 +429,5 @@ public final class JumpController {
         };
     }
 
-    private static BlockPos safeFeet(ServerWorld world, Vec3d desired, int baseY,
-                                     ServerPlayerEntity observer, boolean requireCover) {
-        BlockPos origin = BlockPos.ofFloored(desired);
-        for (int radius = 0; radius <= 5; radius++) {
-            for (int dy = 6; dy >= -8; dy--) {
-                for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
-                    if (radius > 0 && Math.max(Math.abs(dx), Math.abs(dz)) != radius) continue;
-                    BlockPos feet = origin.add(dx, dy, dz);
-                    var floor = world.getBlockState(feet.down());
-                    if (!world.getBlockState(feet).isAir() || !world.getBlockState(feet.up()).isAir()) continue;
-                    if (!world.getFluidState(feet).isEmpty() || !world.getFluidState(feet.up()).isEmpty()) continue;
-                    if (floor.getCollisionShape(world, feet.down()).isEmpty()) continue;
-                    if (feet.getY() < world.getBottomY() + 1 || feet.getY() > world.getTopY(Heightmap.Type.WORLD_SURFACE, feet.getX(), feet.getZ())) continue;
-                    if (requireCover) {
-                        Vec3d from = observer.getEyePos();
-                        Vec3d to = Vec3d.ofCenter(feet).add(0.0, 0.8, 0.0);
-                        var hit = world.raycast(new RaycastContext(from, to,
-                            RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, observer));
-                        if (hit.getType() != HitResult.Type.BLOCK) continue;
-                    }
-                    return feet;
-                }
-            }
-        }
-        return null;
-    }
+
 }
