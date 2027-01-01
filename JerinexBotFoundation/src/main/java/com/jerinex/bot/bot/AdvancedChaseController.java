@@ -123,6 +123,9 @@ public final class AdvancedChaseController {
             state.target = target.getUuid();
             MINING.put(bot.getUuid(), state);
         }
+        // Head/feet cobwebs take priority over the tunnel route and must be cut
+        // immediately with a sword, even during the route-rescan cooldown.
+        if (findCobwebOnBot(bot) != null) state.nextRouteCheck = tick;
         if (tick < state.nextRouteCheck && state.miningPos != null) {
             moveAlongMiningRoute(bot, target);
             return true;
@@ -454,12 +457,13 @@ public final class AdvancedChaseController {
                 && item.getBlock() != Blocks.CACTUS) { source = i; break; }
         }
         if (source < 0) return;
+        int sourceSlot = source;
         boolean swapped = source >= 9;
         if (swapped) { inventory.swapSlotWithHotbar(source); source = selected; }
         inventory.setSelectedSlot(source);
         ItemStack stack = inventory.getStack(source);
         if (!(stack.getItem() instanceof BlockItem item) || stack.isEmpty()) {
-            if (swapped) inventory.swapSlotWithHotbar(source);
+            if (swapped) inventory.swapSlotWithHotbar(sourceSlot);
             inventory.setSelectedSlot(selected);
             return;
         }
@@ -470,7 +474,7 @@ public final class AdvancedChaseController {
             inventory.markDirty();
             bot.playerScreenHandler.sendContentUpdates();
         }
-        if (swapped) inventory.swapSlotWithHotbar(source);
+        if (swapped) inventory.swapSlotWithHotbar(sourceSlot);
         inventory.setSelectedSlot(selected);
     }
 
