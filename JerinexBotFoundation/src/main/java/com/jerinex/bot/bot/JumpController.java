@@ -137,6 +137,19 @@ public final class JumpController {
         }
     }
 
+    /** Number of not-yet-deployed reserves staged for this target. */
+    public static int stagedReserveCount(ServerPlayerEntity target) {
+        if (target == null) return 0;
+        java.util.Set<Ambush> unique = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        int count = 0;
+        for (Ambush ambush : BAIT_OWNERS.values()) {
+            if (ambush.target.getUuid().equals(target.getUuid()) && unique.add(ambush)) {
+                count += ambush.reserves.size();
+            }
+        }
+        return count;
+    }
+
     /** A real hit on the bait starts a persistent, retryable reserve release. */
     public static void onBotDamaged(ServerPlayerEntity bot, net.minecraft.entity.LivingEntity attacker) {
         if (bot == null || attacker == null) return;
