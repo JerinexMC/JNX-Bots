@@ -572,11 +572,17 @@ public final class BotAiController {
             if (!trappedTarget) {
                 if (CobwebController.tickLowHealthCobwebSurvival(bot, target, combatDifficulty(bot), serverTick)) continue;
                 IncomingWindchargeController.cancelIfCobwebbed(bot);
-                if (CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
-                if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
-                if (CobwebController.tickWateringAway(bot, combatDifficulty(bot),
-                    serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
-                if (IncomingWindchargeController.tick(bot, serverTick)) continue;
+                // Critical food takes priority over optional web bubbles, defensive
+                // mining, water escapes and incoming-charge reactions. Those routines
+                // used to own the tick and could leave a low bot exposed without eating.
+                boolean criticalFoodPriority = needsFoodBeforeMining && hasFoodInInventory(bot);
+                if (!criticalFoodPriority) {
+                    if (CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
+                    if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
+                    if (CobwebController.tickWateringAway(bot, combatDifficulty(bot),
+                        serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
+                    if (IncomingWindchargeController.tick(bot, serverTick)) continue;
+                }
             }
             if (BotConfig.forBot(bot.getName().getString()).autoArmorEnabled
                 && serverTick - ARMOR_CHECK_TICKS.getOrDefault(id, serverTick - 10) >= 10) {
@@ -622,7 +628,7 @@ public final class BotAiController {
             // Give survival healing first refusal. Otherwise a shield/cobweb mace
             // opportunity can repeatedly take ownership before the wind-charge heal
             // ever gets a chance to start or finish.
-            if (!trappedTarget && !MaceController.isComboActive(bot)
+            if (!trappedTarget && bot.getHealth() > 8.0f && !MaceController.isComboActive(bot)
                 && tickWindchargeHeal(bot, target, state)) continue;
             // Always tick the mace controller: gating this call on already holding a
             // mace meant bots with a mace in their inventory could never start a combo.
@@ -874,9 +880,9 @@ public final class BotAiController {
             if (trappedTarget) {
                 // Keep emergency eating available while the opponent is webbed.
                 // Otherwise the bot still commits to the trapped-target punish.
-                boolean emergencyWebFood = isCobwebbed(target)
-                    && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 6.0f
-                    && target.getHealth() > 6.0f && hasFoodInInventory(bot);
+                boolean emergencyWebFood = (isCobwebbed(target) || isCobwebbed(bot))
+                    && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 8.0f
+                    && hasFoodInInventory(bot);
                 boolean activeFood = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
                     && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
                 if (bot.isUsingItem() && !activeFood) bot.clearActiveItem();
@@ -909,9 +915,9 @@ public final class BotAiController {
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
             if (!trappedTarget && crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
-            boolean emergencyWebFood = trappedTarget && isCobwebbed(target)
-                && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 6.0f
-                && target.getHealth() > 6.0f && hasFoodInInventory(bot);
+            boolean emergencyWebFood = trappedTarget && (isCobwebbed(target) || isCobwebbed(bot))
+                && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 8.0f
+                && hasFoodInInventory(bot);
             if ((!trappedTarget || emergencyWebFood) && !MaceController.isComboActive(bot)
                 && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
@@ -2429,8 +2435,9 @@ public final class BotAiController {
             // wind-charge-away attacks. If food is needed, prefer a vertical launch.
             boolean preEatCharge = needsFood && hasWindChargeInInventory(bot)
                 && serverTick >= state.nextWindchargeHealTick;
-            boolean comboCharge = state.windChargeAttackPending && !isCobwebbed(target)
-                && target.getHealth() > bot.getHealth() && hasWindChargeInInventory(bot);
+            boolean comboCharge = state.windChargeAttackPending && distance <= 4.0
+                && !isCobwebbed(target) && target.getHealth() > bot.getHealth()
+                && hasWindChargeInInventory(bot);
             boolean spacingCharge = !needsFood && distance >= 3.1 && distance <= 4.0
                 && target.getHealth() > bot.getHealth()
                 && serverTick >= state.nextWindchargeAttackTick && !isCobwebbed(target)
@@ -2482,7 +2489,7 @@ public final class BotAiController {
             bot.getInventory().setSelectedSlot(chargeSlot);
             bot.setYaw(yawToTarget(bot, target));
             bot.setHeadYaw(bot.getYaw());
-            bot.setPitch(preEatCharge ? 90.0f : pitchToTarget(bot, target));
+            bot.setPitch(preEatCharge ? 90.0f : pitchToTargetFeet(bot, target));
             runBotPlayerCommand(bot, "hotbar " + (chargeSlot + 1));
             state.windHealPhase = 1;
             state.windHealTicks = 1;
@@ -2682,6 +2689,15 @@ public final class BotAiController {
     private static float yawToTarget(ServerPlayerEntity bot, LivingEntity target) {
         Vec3d delta = target.getEyePos().subtract(bot.getEyePos());
         return (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
+    }
+
+    /** Aim offensive wind charges at the opponent's feet to launch them away. */
+    private static float pitchToTargetFeet(ServerPlayerEntity bot, LivingEntity target) {
+        double dx = target.getX() - bot.getX();
+        double dz = target.getZ() - bot.getZ();
+        double dy = target.getY() + 0.10 - bot.getEyeY();
+        double horizontal = Math.sqrt(dx * dx + dz * dz);
+        return (float) -Math.toDegrees(Math.atan2(dy, horizontal));
     }
 
     private static float pitchToTarget(ServerPlayerEntity bot, LivingEntity target) {
@@ -2893,17 +2909,13 @@ public final class BotAiController {
         boolean eatAtDistance = distance >= 6.0;
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
-        // At 3 hearts or less, prioritize healing unless the opponent is also
-        // at 3 hearts or less; then keep attacking to finish the close duel.
-        boolean bothCritical = bot.getHealth() <= 6.0f && target.getHealth() <= 6.0f;
-        boolean webbedTargetEmergencyEat = isCobwebbed(target) && bot.getHealth() <= 6.0f
-            && target.getHealth() > 6.0f && hasFoodInInventory(bot);
+        boolean webbedTargetEmergencyEat = (isCobwebbed(target) || isCobwebbed(bot))
+            && bot.getHealth() <= 8.0f && hasFoodInInventory(bot);
         boolean crowdedEmergencyEat = bot.getHealth() <= 10.0f && opponentsWithinFour >= 2;
         boolean armorDisadvantageEat = state.armorDisadvantageMode
             && serverTick >= state.nextArmorEatTick
             && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold;
-        boolean needsToEat = !bothCritical
-            && (eatAtDistance || eatWithLowerHealth || emergencyEat
+        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
                 || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
             && bot.getHungerManager().getFoodLevel() < 20;
 
