@@ -1097,7 +1097,6 @@ public final class BotAiController {
             // combat movement cannot interrupt its jump/place rhythm.
             if (!AdvancedChaseController.isMiningChaseActive(bot, target)
                 && BlockChaseController.tick(bot, target)) continue;
-            if (MoleModeController.isActive(bot)) bot.setSneaking(true);
         }
     }
 
