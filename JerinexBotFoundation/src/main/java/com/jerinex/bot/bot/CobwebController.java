@@ -508,10 +508,23 @@ public final class CobwebController {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
         if (handleWebBubble(bot, null, difficulty, tick, brain, false)) return true;
-        // Let the normal food controller finish a needed meal before starting water escape.
-        if (!brain.lowHealthEscapeReady && !brain.webBubbleWaterPending
-            && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) return false;
-        handleWateringAway(bot, null, difficulty, tick, brain,
+        // Web escape always precedes healing. If physically trapped, cancel any
+        // active meal and bypass the usual reaction delay for an immediate water attempt.
+        boolean physicallyWebbed = findPhysicalCobweb(bot) != null;
+        if (physicallyWebbed) {
+            if (bot.isUsingItem() && isFood(bot.getActiveItem())) bot.stopUsingItem();
+            brain.lowHealthSurvivalActive = false;
+            brain.lowHealthFoodActive = false;
+            brain.lowHealthFoodAdopted = false;
+            brain.lowHealthEscapeReady = true;
+            brain.waterWasWebbed = true;
+            brain.waterQuickAttemptDone = true;
+            brain.waterReactionTicks = 0;
+        } else if (!brain.lowHealthEscapeReady && !brain.webBubbleWaterPending
+            && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) {
+            return false;
+        }
+        handleWateringAway(bot, null, difficulty, tick,
             "medium".equals(difficulty) && mediumDurabilityAdvantage);
         if (brain.webBubbleWaterPending && (brain.waterPos != null || brain.waterReactionTicks < 0)) {
             brain.webBubbleWaterPending = false;
