@@ -341,7 +341,7 @@ public final class SmartMendingController {
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(true);
-        bot.setJumping(false);
+        bot.updateInput(0.0f, 1.0f, false, false);
         bot.setVelocity(direction.x * 0.22, bot.getVelocity().y, direction.z * 0.22);
     }
 
@@ -367,7 +367,7 @@ public final class SmartMendingController {
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
-        bot.setJumping(false);
+        bot.updateInput(0.0f, 1.0f, false, false);
         session.prepared = false;
     }
 }
