@@ -43,6 +43,7 @@ public final class SmartMendingController {
         boolean prepared;
         boolean interrupted;
         int nextTieBreak;
+        boolean rotatePiece = true;
     }
 
     private SmartMendingController() {}
@@ -75,6 +76,7 @@ public final class SmartMendingController {
             if (session.prepared) restore(bot, session);
             session.interrupted = true;
             session.activePiece = -1;
+            session.rotatePiece = true;
             // Keep the session: the next safe gap can resume even above 60 durability.
             retreatOrPearl(bot, target, tick);
             return true;
@@ -96,13 +98,15 @@ public final class SmartMendingController {
             }
         }
 
-        int next = chooseLowestPiece(bot, session, mending);
+        int next = session.activePiece >= 0 && !session.rotatePiece
+            ? session.activePiece : chooseLowestPiece(bot, session, mending);
         if (next < 0) {
             restore(bot, session);
             SESSIONS.remove(bot.getUuid());
             return false;
         }
         equipOnly(bot, session, next);
+        session.rotatePiece = false;
         faceAndMove(bot, target);
         session.useAccumulator += 13;
         if (session.useAccumulator >= 20 && tick != session.lastUseTick) {
@@ -111,7 +115,8 @@ public final class SmartMendingController {
             if (bot.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE)) {
                 var result = bot.interactionManager.interactItem(
                     bot, bot.getEntityWorld(), bot.getOffHandStack(), Hand.OFF_HAND);
-                if (!result.isAccepted()) session.useAccumulator = Math.min(session.useAccumulator, 19);
+                if (result.isAccepted()) session.rotatePiece = true;
+                else session.useAccumulator = Math.min(session.useAccumulator, 19);
             }
         }
         // If the offhand stack ran out, finish safely and return every stored item.
