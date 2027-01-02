@@ -2,7 +2,6 @@ package com.jerinex.bot.bot;
 
 import com.jerinex.bot.config.BotConfig;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.boss.dragon.EnderDragonEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
@@ -32,13 +31,6 @@ public final class MaceController {
     private static final Map<UUID, DragonMaceState> DRAGON_MACE = new HashMap<>();
     private static final Map<UUID, Long> NEXT_LOW_HEALTH_SCAN = new HashMap<>();
     private static final Map<UUID, LowHealthAssignment> LOW_HEALTH_ASSIGNMENTS = new HashMap<>();
-
-    private static final class DragonMaceState {
-        int phase;
-        long actionTick;
-        UUID dragon;
-        boolean axeEquipped;
-    }
 
     private record TargetChoice(UUID targetId, long checkedTick) {}
     private record LowHealthAssignment(UUID botId, long expiresAt) {}
@@ -114,96 +106,6 @@ public final class MaceController {
     private static boolean isMaceCoolingDown(ServerPlayerEntity bot) {
         return bot.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack())
             || isOnCooldown(bot.getUuid());
-    }
-
-    /**
-     * Dragon-only wind-charge mace setup. It may start only while the dragon is
-     * sitting/perching; an already-started launch is allowed to finish safely.
-     */
-    public static boolean tickDragonPerch(ServerPlayerEntity bot, EnderDragonEntity dragon,
-                                          long tick, MinecraftServer server, boolean perching) {
-        if (bot == null || dragon == null || !bot.isAlive()) return false;
-        DragonMaceState state = DRAGON_MACE.get(bot.getUuid());
-        if (state == null) {
-            if (!perching || bot.isUsingItem() || isMaceCoolingDown(bot)
-                || !has(bot, Items.MACE) || !has(bot, Items.WIND_CHARGE)
-                || bot.squaredDistanceTo(dragon) > 64.0 || !bot.isOnGround()) return false;
-            state = new DragonMaceState();
-            state.phase = 0;
-            state.actionTick = tick + 1;
-            state.dragon = dragon.getUuid();
-            DRAGON_MACE.put(bot.getUuid(), state);
-            faceDown(bot);
-            equip(bot, server, Items.WIND_CHARGE);
-            return true;
-        }
-
-        Entity found = bot.getEntityWorld().getEntity(state.dragon);
-        if (!(found instanceof EnderDragonEntity target) || !target.isAlive()) {
-            DRAGON_MACE.remove(bot.getUuid());
-            equipBestSword(bot, server);
-            return false;
-        }
-        if (state.phase == 0) {
-            if (tick < state.actionTick) return true;
-            if (!bot.isOnGround() || !bot.getMainHandStack().isOf(Items.WIND_CHARGE)) {
-                DRAGON_MACE.remove(bot.getUuid());
-                return false;
-            }
-            faceDown(bot);
-            bot.jump();
-            bot.interactionManager.interactItem(bot, bot.getEntityWorld(), bot.getMainHandStack(), Hand.MAIN_HAND);
-            state.phase = 1;
-            state.actionTick = tick + 1;
-            return true;
-        }
-        if (state.phase == 1) {
-            if (tick > state.actionTick + 50L) {
-                DRAGON_MACE.remove(bot.getUuid());
-                equipBestSword(bot, server);
-                return false;
-            }
-            if (!state.axeEquipped && tick >= state.actionTick) {
-                equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
-                    Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
-                state.axeEquipped = true;
-            }
-            if (!bot.isOnGround() && bot.getVelocity().y < 0.0
-                && bot.fallDistance >= 1.6f && bot.squaredDistanceTo(target) <= 9.0) {
-                face(bot, target);
-                heroAttack(bot, target, server);
-                state.phase = 2;
-                state.actionTick = tick + 1;
-            }
-            return true;
-        }
-        if (state.phase == 2) {
-            if (tick < state.actionTick) return true;
-            if (bot.isOnGround() || bot.getVelocity().y >= 0.0 || bot.squaredDistanceTo(target) > 9.0
-                || isMaceCoolingDown(bot)) {
-                DRAGON_MACE.remove(bot.getUuid());
-                equipBestSword(bot, server);
-                return false;
-            }
-            // The axe hit was issued on the previous tick. Switch to the mace
-            // and issue its attack now; do not add a second idle tick to the slam.
-            equip(bot, server, Items.MACE);
-            if (!bot.isOnGround() && bot.getVelocity().y < 0.0
-                && bot.squaredDistanceTo(target) <= 9.0 && bot.getMainHandStack().isOf(Items.MACE)
-                && !isMaceCoolingDown(bot) && bot.fallDistance > 1.5f) {
-                face(bot, target);
-                heroAttack(bot, target, server);
-            }
-            DRAGON_MACE.remove(bot.getUuid());
-            equipBestSword(bot, server);
-            return false;
-        }
-        return true;
-    }
-
-    public static void resetDragonPerch(ServerPlayerEntity bot, MinecraftServer server) {
-        if (bot == null) return;
-        if (DRAGON_MACE.remove(bot.getUuid()) != null) equipBestSword(bot, server);
     }
 
     public static boolean tick(ServerPlayerEntity bot, LivingEntity currentTarget, long tick, MinecraftServer server) {
