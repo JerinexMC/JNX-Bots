@@ -155,15 +155,12 @@ public final class MaceController {
                 equipBestSword(bot, server);
                 return false;
             }
+            // The axe hit was issued on the previous tick. Switch to the mace
+            // and issue its attack now; do not add a second idle tick to the slam.
             equip(bot, server, Items.MACE);
-            state.phase = 3;
-            state.actionTick = tick + 1;
-            return true;
-        }
-        if (state.phase == 3 && tick >= state.actionTick) {
             if (!bot.isOnGround() && bot.getVelocity().y < 0.0
                 && bot.squaredDistanceTo(target) <= 9.0 && bot.getMainHandStack().isOf(Items.MACE)
-                && !isMaceCoolingDown(bot)) {
+                && !isMaceCoolingDown(bot) && bot.fallDistance > 1.5f) {
                 face(bot, target);
                 heroAttack(bot, target, server);
             }
@@ -284,15 +281,13 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && !isMaceCoolingDown(bot) && has(bot, Items.MACE)
                         && bot.squaredDistanceTo(target) <= 9.0) {
+                        // Axe hit was the previous tick. Switch to the mace and
+                        // issue the second attack on this tick, matching the one-tick
+                        // axe-to-mace stun-slam window instead of waiting an extra tick.
                         if (!combo.maceSwitchStarted) {
                             equip(bot, Items.MACE, server);
                             combo.maceSwitchStarted = true;
-                            combo.actionAt = tick + 1L;
-                            return true;
                         }
-                        if (tick < combo.actionAt) return true;
-                        // The hotbar change has had one complete server tick to settle;
-                        // strike now, before the falling window closes.
                         if (bot.getMainHandStack().isOf(Items.MACE)
                             && !bot.isOnGround() && bot.getVelocity().y < 0.0
                             && bot.fallDistance > 1.5f) {
@@ -349,11 +344,11 @@ public final class MaceController {
                         if (!combo.maceSwitchStarted) {
                             equip(bot, Items.MACE, server);
                             combo.maceSwitchStarted = true;
-                            combo.actionAt = tick + 3L;
+                            combo.actionAt = tick + 1L;
                             return true;
                         }
                         if (tick < combo.actionAt) return true;
-                        // Three-tick equip settle before the falling-hit check.
+                        // One-tick equip settle before the falling-hit check.
                         if (!bot.getMainHandStack().isOf(Items.MACE)) return true;
                         if (!bot.isOnGround() && bot.getVelocity().y < 0.0
                             && bot.fallDistance > 1.5f) {

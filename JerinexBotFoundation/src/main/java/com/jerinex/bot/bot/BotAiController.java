@@ -3548,9 +3548,17 @@ public final class BotAiController {
             foodSlot = previous;
         }
         inventory.setSelectedSlot(foodSlot);
-        var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
-            inventory.getStack(foodSlot), Hand.MAIN_HAND);
-        if (!result.isAccepted()) {
+        // Preserve the normal item-use callback first, then verify that the
+        // player actually entered the matching eating state. If the interaction
+        // was accepted without starting use, explicitly start the held hand rather
+        // than leaving the bot visibly holding an inert golden apple.
+        ItemStack foodStack = inventory.getStack(foodSlot);
+        bot.interactionManager.interactItem(bot, bot.getEntityWorld(), foodStack, Hand.MAIN_HAND);
+        if (!bot.isUsingItem() || !bot.getActiveItem().isOf(foodStack.getItem())) {
+            if (bot.isUsingItem()) bot.clearActiveItem();
+            bot.setCurrentHand(Hand.MAIN_HAND);
+        }
+        if (!bot.isUsingItem() || !bot.getActiveItem().isOf(foodStack.getItem())) {
             if (swapped) inventory.swapSlotWithHotbar(source);
             inventory.setSelectedSlot(previous);
             return false;
