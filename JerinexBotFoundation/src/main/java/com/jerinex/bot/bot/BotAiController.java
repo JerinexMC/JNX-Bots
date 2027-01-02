@@ -3613,6 +3613,8 @@ public final class BotAiController {
             moveBackwardWhileEating(bot, target);
             return;
         }
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
         bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
     }
@@ -3883,6 +3885,11 @@ public final class BotAiController {
             away = new Vec3d(-facing.x, 0.0, -facing.z);
         }
         away = away.normalize().multiply(0.20);
+        if (target != null && target.isAlive()) {
+            float faceTargetYaw = yawToTarget(bot, target);
+            bot.setYaw(faceTargetYaw);
+            bot.setHeadYaw(faceTargetYaw);
+        }
         Vec3d safe = chooseSafeCombatVelocity(bot, away);
         if (safe == null || safe.lengthSquared() < 1.0E-5) {
             Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
