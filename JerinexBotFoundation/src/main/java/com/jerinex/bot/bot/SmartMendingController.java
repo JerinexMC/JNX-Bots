@@ -36,6 +36,7 @@ public final class SmartMendingController {
         ItemStack originalOffhand = ItemStack.EMPTY;
         ItemStack originalMainhand = ItemStack.EMPTY;
         int bottleSlot = -1;
+        int mainhandStoredSlot = -1;
         int originalSelectedSlot = -1;
         int activePiece = -1;
         int useAccumulator;
@@ -162,25 +163,54 @@ public final class SmartMendingController {
 
     private static boolean prepare(ServerPlayerEntity bot, Session session) {
         int bottle = findBottleSlot(bot);
-        if (bottle < 0 || bottle == bot.getInventory().getSelectedSlot()) return false;
+        if (bottle < 0) return false;
         session.originalSelectedSlot = bot.getInventory().getSelectedSlot();
         session.originalOffhand = bot.getOffHandStack().copy();
+        session.originalMainhand = bot.getMainHandStack().copy();
         session.bottleSlot = bottle;
         ItemStack bottleStack = bot.getInventory().getStack(bottle).copy();
-        bot.getInventory().setStack(bottle, session.originalOffhand.copy());
-        bot.equipStack(EquipmentSlot.OFFHAND, bottleStack);
-        session.prepared = true;
 
-        session.originalMainhand = bot.getMainHandStack().copy();
-        if (!session.originalMainhand.isEmpty() && hasMending(bot, session.originalMainhand)) {
+        if (bottle == session.originalSelectedSlot) {
+            int storage = findEmptyInventorySlot(bot, bottle);
+            if (storage < 0) return false;
+            session.mainhandStoredSlot = storage;
+            bot.getInventory().setStack(storage, session.originalMainhand.copy());
+            bot.getInventory().setStack(bottle, session.originalOffhand.copy());
+            bot.equipStack(EquipmentSlot.OFFHAND, bottleStack);
+            session.prepared = true;
+            bot.getInventory().setSelectedSlot(storage);
+        } else {
+            bot.getInventory().setStack(bottle, session.originalOffhand.copy());
+            bot.equipStack(EquipmentSlot.OFFHAND, bottleStack);
+            session.prepared = true;
+        }
+
+        if (hasMending(bot, bot.getMainHandStack())) {
             int safe = findNonMendingSlot(bot);
             if (safe < 0) return false;
             bot.getInventory().setSelectedSlot(safe);
         }
-        session.prepared = true;
         session.interrupted = false;
         session.activePiece = -1;
+        session.rotatePiece = true;
         return true;
+    }
+
+    private static int findBottleSlot(ServerPlayerEntity bot) {
+        int selected = bot.getInventory().getSelectedSlot();
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            if (i != selected && bot.getInventory().getStack(i).isOf(Items.EXPERIENCE_BOTTLE)) return i;
+        }
+        if (selected >= 0 && selected < Math.min(36, bot.getInventory().size())
+            && bot.getInventory().getStack(selected).isOf(Items.EXPERIENCE_BOTTLE)) return selected;
+        return -1;
+    }
+
+    private static int findEmptyInventorySlot(ServerPlayerEntity bot, int excluded) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            if (i != excluded && bot.getInventory().getStack(i).isEmpty()) return i;
+        }
+        return -1;
     }
 
     private static int findNonMendingSlot(ServerPlayerEntity bot) {
@@ -327,7 +357,8 @@ public final class SmartMendingController {
             if (session.bottleSlot >= 0 && session.bottleSlot < bot.getInventory().size()) {
                 bot.getInventory().setStack(session.bottleSlot, bottles);
             }
-            if (session.originalSelectedSlot >= 0) bot.getInventory().setSelectedSlot(session.originalSelectedSlot);
+            if (session.mainhandStoredSlot >= 0) bot.getInventory().setSelectedSlot(session.mainhandStoredSlot);
+            else if (session.originalSelectedSlot >= 0) bot.getInventory().setSelectedSlot(session.originalSelectedSlot);
         }
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
