@@ -138,7 +138,7 @@ public final class SmartMendingController {
         if (stack == null || stack.isEmpty()) return false;
         ServerWorld world = (ServerWorld) bot.getEntityWorld();
         var mending = world.getRegistryManager().getOrThrow(RegistryKeys.ENCHANTMENT)
-            .getEntry(Enchantments.MENDING).orElse(null);
+            .getEntry(Enchantments.MENDING.getValue()).orElse(null);
         return mending != null && EnchantmentHelper.getLevel(mending, stack) > 0;
     }
 
@@ -235,7 +235,6 @@ public final class SmartMendingController {
             bot.setPitch(55.0f);
         }
         bot.setJumping(false);
-        bot.velocityModified = true;
     }
 
     private static void restore(ServerPlayerEntity bot, Session session) {
