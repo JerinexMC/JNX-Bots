@@ -187,6 +187,7 @@ public final class BotAiController {
         double aimOffsetZ;
         final Deque<Long> hitsTaken = new ArrayDeque<>();
         int enemyShieldHoldTicks;
+        boolean dogpileShieldBreakRolled;
         int shieldPressureHits;
         int nextShieldTrapHit = 2 + RANDOM.nextInt(4);
         int axeBreakDelay = -1;
@@ -1095,7 +1096,12 @@ public final class BotAiController {
             String difficulty = combatDifficulty(bot);
             BotConfig botConfig = BotConfig.forBot(bot.getName().getString());
             double attackRange = botConfig.swordAutoAttackRange;
-            if (state.firstEncounterAxeActive) {
+            boolean dogpilePressure = countBotsTargeting(target) >= 2;
+            if (dogpilePressure && !difficulty.equals("hard")) {
+                // A jumper deliberately fights at short vanilla-like reach while
+                // teammates are already piling onto the same opponent.
+                attackRange = 2.4;
+            } else if (state.firstEncounterAxeActive) {
                 attackRange = 2.6;
             } else if (difficulty.equals("medium")) {
                 // Medium gets shorter reach only while its total remaining armor durability is higher.
@@ -1478,11 +1484,20 @@ public final class BotAiController {
         // immediate shield-break response as a web at the target's feet.
         boolean targetInCobweb = isCobwebbed(target);
         String difficulty = combatDifficulty(bot);
+        boolean dogpilePressure = countBotsTargeting(target) >= 2;
+        boolean dogpileElite = difficulty.equals("hard") || difficulty.equals("nn") || difficulty.equals("smart");
         boolean justFinishedEating = state.targetWasEating && !enemyEating;
         state.targetWasEating = enemyEating;
 
         if (enemyShielding) {
             state.enemyShieldHoldTicks++;
+            if (!dogpilePressure) state.dogpileShieldBreakRolled = false;
+            // In a dogpile, ordinary jumpers only commit to an axe/shield break
+            // 25% of the time. Roll once per shield-hold, not every tick.
+            if (dogpilePressure && !dogpileElite && !state.dogpileShieldBreakRolled) {
+                state.dogpileShieldBreakRolled = true;
+                if (RANDOM.nextFloat() < 0.75f) return;
+            }
             // A shielded opponent trapped in cobweb is a guaranteed axe-break opportunity.
             // Hard, NN and Medium skip the usual wait/flank randomness and break immediately.
             if (targetInCobweb && hasItem(bot, "_axe") && distance <= 4.0
@@ -1501,6 +1516,7 @@ public final class BotAiController {
                 equipBestAxe(bot);
             }
         } else {
+            state.dogpileShieldBreakRolled = false;
             boolean hadHeldShield = state.enemyShieldHoldTicks >= 1;
             if (state.shieldBreakWaitTicks >= 0 && distance <= 3.0) {
                 state.unshieldPunishReady = true;
@@ -1606,7 +1622,7 @@ public final class BotAiController {
             && RANDOM.nextFloat() < 0.025f) {
             shouldShield = true;
         }
-        if (distance > 4.0 || fallingCritRelease) shouldShield = false;
+        if (distance > 4.0 || fallingCritRelease || (dogpilePressure && !dogpileElite)) shouldShield = false;
         if (comboPressure || enemyEating || targetInCobweb || state.autoEating || state.shieldCounterReady) shouldShield = false;
         if (state.axeBreakReady || state.unshieldPunishReady) shouldShield = false;
         if (state.botShielding && (state.axeBreakReady || state.unshieldPunishReady || state.shieldCounterReady)) {
