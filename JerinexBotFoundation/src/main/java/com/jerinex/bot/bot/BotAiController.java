@@ -498,6 +498,7 @@ public final class BotAiController {
     public static void resetBotState(String botName) {
         ServerPlayerEntity bot = BotManager.get(botName);
         stop(bot);
+        SmartMendingController.reset(bot);
         CartPvpController.reset(bot);
         EmergencyTotemController.reset(bot);
         IncomingWindchargeController.reset(bot);
@@ -539,6 +540,7 @@ public final class BotAiController {
                     finishWindchargeHeal(bot, activeState);
                 }
                 stop(bot);
+                SmartMendingController.reset(bot);
                 STATES.remove(botId);
             }
             return;
@@ -568,6 +570,8 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
+            // Smart Mending owns the tick while repairing or creating safe distance.
+            if (SmartMendingController.tick(bot, target, serverTick)) continue;
             // A committed mine-chase owns the bot's movement and item use. Run it
             // before any cobweb utility so hitweb/web-bubble logic cannot place a web
             // under the miner or interrupt its tunnel route.

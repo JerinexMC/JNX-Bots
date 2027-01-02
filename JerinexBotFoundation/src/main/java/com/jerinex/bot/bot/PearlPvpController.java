@@ -47,6 +47,20 @@ public final class PearlPvpController {
 
     private PearlPvpController() {}
 
+    /** Escape toward a safe landing when Smart Mending needs to disengage. */
+    public static boolean throwMendingEscapePearl(ServerPlayerEntity bot, LivingEntity target, long tick) {
+        if (bot == null || target == null || !target.isAlive()) return false;
+        Brain brain = BRAINS.computeIfAbsent(bot.getUuid(), ignored -> new Brain());
+        if (tick < brain.cooldownUntil) return false;
+        Vec3d landing = findEscapeLanding(bot, target);
+        if (landing == null || !throwPearl(bot, landing, brain)) return false;
+        brain.cooldownUntil = tick + PEARL_COOLDOWN_TICKS;
+        brain.healing = false;
+        brain.waitingForTeleport = false;
+        brain.previousSlot = -1;
+        return true;
+    }
+
     /** Cancel pearl/healing ownership when a trapped opponent becomes a guaranteed combat target. */
     public static void cancelForTrappedTarget(ServerPlayerEntity bot) {
         if (bot == null) return;
