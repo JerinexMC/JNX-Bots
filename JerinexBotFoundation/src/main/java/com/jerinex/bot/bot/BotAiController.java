@@ -611,21 +611,22 @@ public final class BotAiController {
                         || (priorState != null && priorState.armorDisadvantageMode
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
+            // Own-web escape is unconditional, even when the opponent is trapped.
+            // Healing and offensive actions wait until the bot is physically free.
+            if (isCobwebbed(bot)) {
+                IncomingWindchargeController.cancelIfCobwebbed(bot);
+                if (CobwebController.tickWateringAway(bot, combatDifficulty(bot), serverTick,
+                    false, mediumDurabilityAdvantage)) continue;
+                if (trySmartNaturalWebEscape(bot)) continue;
+                if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                    && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath())) {
+                    bot.stopUsingItem();
+                }
+                stop(bot);
+                continue;
+            }
             if (!trappedTarget) {
                 IncomingWindchargeController.cancelIfCobwebbed(bot);
-                // Escape the bot's own cobweb before any healing attempt. Never start
-                // the low-health web-survival meal while the bot is still trapped.
-                if (isCobwebbed(bot)) {
-                    if (CobwebController.tickWateringAway(bot, combatDifficulty(bot), serverTick,
-                        false, mediumDurabilityAdvantage)) continue;
-                    if (trySmartNaturalWebEscape(bot)) continue;
-                    if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
-                        && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath())) {
-                        bot.stopUsingItem();
-                    }
-                    stop(bot);
-                    continue;
-                }
                 // Critical food takes priority over optional web bubbles and mining
                 // once the bot is free of cobwebs.
                 boolean criticalFoodPriority = needsFoodBeforeMining && hasFoodInInventory(bot);
