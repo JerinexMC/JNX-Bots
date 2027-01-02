@@ -737,6 +737,7 @@ public final class BotAiController {
                 bot.setSneaking(false);
             }
 
+            boolean smartMode = isSmart(bot);
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             boolean targetEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
