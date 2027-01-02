@@ -1,6 +1,7 @@
 package com.jerinex.bot.bot;
 
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.entity.Entity;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
@@ -36,7 +37,7 @@ public final class AudienceController {
 
         ServerPlayerEntity caller = source.getPlayer();
         ServerWorld world = (ServerWorld) caller.getEntityWorld();
-        Vec3d center = caller.getPos();
+        Vec3d center = position(caller);
         int spawned = 0;
         for (int i = 0; i < count; i++) {
             double[] offset = position(normalized, radius, i, count);
@@ -103,7 +104,7 @@ public final class AudienceController {
         long now = System.currentTimeMillis();
         for (Viewer viewer : VIEWERS.values()) {
             if (viewer.world() != victim.getEntityWorld()) continue;
-            if (viewer.center().squaredDistanceTo(victim.getPos()) <= (viewer.radius() + 5) * (viewer.radius() + 5))
+            if (viewer.center().squaredDistanceTo(position(victim)) <= (viewer.radius() + 5) * (viewer.radius() + 5))
                 RECENT_COMBAT.put(viewer.player().getUuid(), now + ThreadLocalRandom.current().nextLong(120, 1100));
         }
     }
@@ -122,7 +123,7 @@ public final class AudienceController {
             List<ServerPlayerEntity> fighters = server.getPlayerManager().getPlayerList().stream()
                 .filter(p -> p != spectator && p.isAlive() && p.getEntityWorld() == viewer.world())
                 .filter(p -> !VIEWERS.containsKey(p.getUuid()))
-                .filter(p -> viewer.center().squaredDistanceTo(p.getPos()) <=
+                .filter(p -> viewer.center().squaredDistanceTo(position(p)) <=
                     (viewer.radius() + 5) * (viewer.radius() + 5))
                 .toList();
             if (fighters.isEmpty()) continue;
@@ -148,7 +149,7 @@ public final class AudienceController {
                 .filter(p -> spectator.squaredDistanceTo(p) < 4.0)
                 .min(Comparator.comparingDouble(p -> spectator.squaredDistanceTo(p))).orElse(null);
             if (tooClose != null) {
-                Vec3d away = spectator.getPos().subtract(tooClose.getPos()).normalize();
+                Vec3d away = position(spectator).subtract(position(tooClose)).normalize();
                 spectator.setVelocity(away.x * 0.19, spectator.getVelocity().y, away.z * 0.19);
             }
 
@@ -159,7 +160,6 @@ public final class AudienceController {
                 && now - lastJump >= cooldownMs && spectator.isOnGround()
                 && ThreadLocalRandom.current().nextInt(100) < 18) {
                 spectator.setVelocity(spectator.getVelocity().x, 0.42, spectator.getVelocity().z);
-                spectator.velocityModified = true;
                 LAST_JUMP.put(spectator.getUuid(), now);
             }
         }
@@ -179,6 +179,10 @@ public final class AudienceController {
         RECENT_COMBAT.clear();
         LAST_JUMP.clear();
         return removed;
+    }
+
+    private static Vec3d position(Entity entity) {
+        return new Vec3d(entity.getX(), entity.getY(), entity.getZ());
     }
 
     private static float wrapDegrees(float value) {
