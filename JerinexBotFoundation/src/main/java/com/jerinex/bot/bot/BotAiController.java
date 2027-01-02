@@ -1001,23 +1001,30 @@ public final class BotAiController {
                 state.autoEatWasUsing = false;
                 state.autoEatUsesRemaining = 0;
             }
-            if (!trappedTarget && updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
+            boolean universalFoodEmergency = bot.getHungerManager().getFoodLevel() < 20
+                && bot.getHealth() <= 12.0f && hasFoodInInventory(bot);
+            if (!universalFoodEmergency && !trappedTarget
+                && updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
-            boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
+            boolean foodPriority = (bot.getHungerManager().getFoodLevel() < 20
                 && (bot.getHealth() <= 12.0f
                     || (bot.getHealth() <= 10.0f && countNearbyOpponents(bot, 4.0) >= 2)
                     || distance >= 6.0
                     || (target.isUsingItem() && !target.getActiveItem().isEmpty()
                         && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
-                        && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
+                        && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold))
+                || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot));
             if (!trappedTarget && !foodPriority && crowdedOpponents && !state.autoEating
                 && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
             boolean emergencyWebFood = trappedTarget && (isCobwebbed(target) || isCobwebbed(bot))
                 && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 8.0f
                 && hasFoodInInventory(bot);
-            if ((!trappedTarget || emergencyWebFood) && !MaceController.isComboActive(bot)
+            if (foodPriority && MaceController.isComboActive(bot)) {
+                MaceController.cancel(bot, server);
+            }
+            if ((!trappedTarget || emergencyWebFood) && (!MaceController.isComboActive(bot) || foodPriority)
                 && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
@@ -3394,10 +3401,11 @@ public final class BotAiController {
         // Shared eating rules across Easy, Medium, Hard and Smart. Difficulty
         // changes how the bot creates a safe eating window, never whether it
         // recognizes a survival need.
-        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
+        boolean goldenAppleReady = bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot);
+        boolean needsToEat = ((eatAtDistance || eatWithLowerHealth || emergencyEat
                 || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat
-                || bot.getHealth() <= 12.0f)
-            && bot.getHungerManager().getFoodLevel() < 20;
+                || bot.getHealth() <= 12.0f) && bot.getHungerManager().getFoodLevel() < 20)
+            || goldenAppleReady;
         // Smart's low-health gamble: when both fighters are at five hearts or less
         // and within one heart of each other, hold food until the opponent finishes
         // healing. If that opponent is eating from six blocks away, heal concurrently.
@@ -3458,7 +3466,8 @@ public final class BotAiController {
         }
 
         if (state.autoEating) {
-            if (state.autoEatUsesRemaining > 0 && bot.getHungerManager().getFoodLevel() < 20
+            if (state.autoEatUsesRemaining > 0
+                && (bot.getHungerManager().getFoodLevel() < 20 || goldenAppleReady)
                 && startAutoEatUse(bot, state)) {
                 bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
                 return;
@@ -3484,11 +3493,24 @@ public final class BotAiController {
     private static boolean startAutoEatUse(ServerPlayerEntity bot, State state) {
         var inventory = bot.getInventory();
         int foodSlot = -1;
-        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
-            ItemStack stack = inventory.getStack(slot);
-            if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
-                foodSlot = slot;
-                break;
+        // At full hunger, ordinary food cannot start. Prefer a golden apple when
+        // the health-based rule has explicitly requested a healing item.
+        if (bot.getHealth() <= 14.0f) {
+            for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+                ItemStack stack = inventory.getStack(slot);
+                if (stack.isOf(Items.ENCHANTED_GOLDEN_APPLE) || stack.isOf(Items.GOLDEN_APPLE)) {
+                    foodSlot = slot;
+                    break;
+                }
+            }
+        }
+        if (foodSlot < 0) {
+            for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+                ItemStack stack = inventory.getStack(slot);
+                if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
+                    foodSlot = slot;
+                    break;
+                }
             }
         }
         if (foodSlot < 0) return false;
@@ -3703,6 +3725,15 @@ public final class BotAiController {
         for (int slot = 0; slot < bot.getInventory().size(); slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasGoldenAppleInInventory(ServerPlayerEntity bot) {
+        for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (!stack.isEmpty() && (stack.isOf(Items.GOLDEN_APPLE)
+                || stack.isOf(Items.ENCHANTED_GOLDEN_APPLE))) return true;
         }
         return false;
     }
