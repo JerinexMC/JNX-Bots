@@ -157,43 +157,29 @@ public final class SmartMendingController {
 
     private static boolean prepare(ServerPlayerEntity bot, Session session) {
         var inventory = bot.getInventory();
-        // XP bottles may already be in the offhand. In that case, keep using
-        // that stack directly instead of requiring a second stack in inventory.
+        // Never unequip armor to mend it. Mending only repairs equipped gear,
+        // and stripping all four slots made the bot fight naked and repair only
+        // whichever single piece happened to be rotated back in.
         boolean bottlesAlreadyOffhand = session.originalOffhand.isOf(Items.EXPERIENCE_BOTTLE);
-        int needed = bottlesAlreadyOffhand ? 0 : 1;
-        for (ItemStack stack : session.originalArmor) if (!stack.isEmpty()) needed++;
-        if (isMending(bot, session.originalMainhand)) needed++;
-        int empty = 0;
-        for (int i = 0; i < 36; i++) if (inventory.getStack(i).isEmpty()) empty++;
-        if (empty < needed) return false;
-
-        // Reserve storage slots before moving anything, so no item can be dropped.
-        for (int i = 0; i < session.originalArmor.length; i++) {
-            if (session.originalArmor[i].isEmpty()) continue;
-            int slot = findEmpty(inventory);
-            if (slot < 0) return false;
-            session.storedSlots[i] = slot;
-            inventory.setStack(slot, session.originalArmor[i].copy());
-            bot.equipStack(ARMOR[i], ItemStack.EMPTY);
-        }
-
-        if (isMending(bot, session.originalMainhand)) {
-            session.mainhandStorageSlot = findEmpty(inventory);
-            if (session.mainhandStorageSlot < 0) { restore(bot, session); return false; }
-            inventory.setStack(session.mainhandStorageSlot, session.originalMainhand.copy());
-            bot.equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-        }
-
         if (!bottlesAlreadyOffhand) {
             int bottleSlot = -1;
             for (int i = 0; i < 36; i++) {
                 if (inventory.getStack(i).isOf(Items.EXPERIENCE_BOTTLE)) { bottleSlot = i; break; }
             }
-            if (bottleSlot < 0) { restore(bot, session); return false; }
+            if (bottleSlot < 0) return false;
             session.offhandBottleSlot = bottleSlot;
             ItemStack bottles = inventory.getStack(bottleSlot).copy();
             inventory.setStack(bottleSlot, session.originalOffhand.copy());
             bot.equipStack(EquipmentSlot.OFFHAND, bottles);
+        }
+
+        // Keep the main hand free of Mending gear while throwing from offhand.
+        if (isMending(bot, session.originalMainhand)) {
+            int slot = findEmpty(inventory);
+            if (slot < 0) { restore(bot, session); return false; }
+            session.mainhandStorageSlot = slot;
+            inventory.setStack(slot, session.originalMainhand.copy());
+            bot.equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         }
         inventory.markDirty();
         bot.playerScreenHandler.sendContentUpdates();
@@ -217,37 +203,21 @@ public final class SmartMendingController {
     private static boolean allMendingArmorAtTarget(ServerPlayerEntity bot, Session session) {
         int target = repairTarget(bot, session);
         if (target <= 0) return true;
-        for (int i = 0; i < ARMOR.length; i++) {
-            ItemStack stored = session.storedSlots[i] >= 0 ? bot.getInventory().getStack(session.storedSlots[i]) : ItemStack.EMPTY;
-            ItemStack stack = stored.isEmpty() ? bot.getEquippedStack(ARMOR[i]) : stored;
-            if (!stack.isEmpty() && isMending(bot, stack) && stack.getMaxDamage() - stack.getDamage() < target) return false;
+        boolean found = false;
+        for (EquipmentSlot slot : ARMOR) {
+            ItemStack stack = bot.getEquippedStack(slot);
+            if (!stack.isEmpty() && isMending(bot, stack)) {
+                found = true;
+                if (stack.getMaxDamage() - stack.getDamage() < target) return false;
+            }
         }
-        return true;
+        return found;
     }
 
     private static void focusLowestDurabilityArmor(ServerPlayerEntity bot, Session session) {
-        for (int i = 0; i < ARMOR.length; i++) {
-            ItemStack worn = bot.getEquippedStack(ARMOR[i]);
-            if (!worn.isEmpty() && isMending(bot, worn) && session.storedSlots[i] >= 0) {
-                bot.getInventory().setStack(session.storedSlots[i], worn.copy());
-                bot.equipStack(ARMOR[i], ItemStack.EMPTY);
-            }
-        }
-        double min = Double.MAX_VALUE;
-        for (int i = 0; i < ARMOR.length; i++) {
-            int slot = session.storedSlots[i]; if (slot < 0) continue;
-            ItemStack stack = bot.getInventory().getStack(slot);
-            if (!stack.isEmpty() && isMending(bot, stack) && stack.getDamage() > 0) min = Math.min(min, (double)(stack.getMaxDamage() - stack.getDamage()) / stack.getMaxDamage());
-        }
-        if (min == Double.MAX_VALUE) return;
-        for (int i = 0; i < ARMOR.length; i++) {
-            int slot = session.storedSlots[i]; if (slot < 0) continue;
-            ItemStack stack = bot.getInventory().getStack(slot);
-            if (stack.isEmpty() || !isMending(bot, stack) || stack.getDamage() <= 0) continue;
-            double ratio = (double)(stack.getMaxDamage() - stack.getDamage()) / stack.getMaxDamage();
-            if (ratio <= min + 0.05) { bot.equipStack(ARMOR[i], stack.copy()); bot.getInventory().setStack(slot, ItemStack.EMPTY);  }
-        }
-        bot.playerScreenHandler.sendContentUpdates();
+        // All Mending armor stays equipped together. Vanilla Mending can then
+        // distribute collected XP across helmet, chestplate, leggings and boots
+        // instead of leaving the bot with only one armor piece equipped.
     }
 
     private static void pullNearbyExperienceOrbs(ServerPlayerEntity bot) {
