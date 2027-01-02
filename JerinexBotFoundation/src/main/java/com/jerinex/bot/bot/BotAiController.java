@@ -4007,8 +4007,25 @@ public final class BotAiController {
     }
 
     private static LivingEntity getCachedTarget(ServerPlayerEntity bot, String id) {
-        // A command-assigned duel target is authoritative. Do not let revenge scans,
-        // team distribution, or periodic retargeting steal the bot's opponent.
+        // Two consecutive hits from the same opponent are an explicit revenge
+        // override, including when this bot was given a command-assigned duel target.
+        // Keep the attacker locked until that opponent is invalid or has disengaged.
+        UUID revengeId = REVENGE_TARGETS.get(id);
+        if (revengeId != null) {
+            Entity revengeEntity = bot.getEntityWorld().getEntity(revengeId);
+            if (revengeEntity instanceof LivingEntity revenge && revenge.isAlive()
+                && revenge != bot && !isFriendly(bot, revenge) && isCombatTargetAllowed(revenge)) {
+                if (!(revenge instanceof PlayerEntity) || bot.squaredDistanceTo(revenge) <= 144.0) {
+                    TARGET_CACHE.put(id, revengeId);
+                    TARGETS.remove(id);
+                    BASE_TARGETS.remove(id);
+                    return revenge;
+                }
+            }
+            REVENGE_TARGETS.remove(id);
+        }
+        // A command-assigned duel target remains authoritative unless the two-hit
+        // revenge rule above has explicitly taken ownership.
         UUID assignedId = TARGETS.get(id);
         if (assignedId != null) {
             Entity assignedEntity = bot.getEntityWorld().getEntity(assignedId);
