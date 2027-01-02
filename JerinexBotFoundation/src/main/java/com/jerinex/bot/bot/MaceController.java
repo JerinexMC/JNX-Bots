@@ -252,7 +252,7 @@ public final class MaceController {
                 // Axe hit first while falling within 3 blocks; mace follows on separate ticks.
                 if (combo.windChargeUsed && target != null && tick >= combo.startedAt + 3
                     && !bot.isOnGround() && bot.getVelocity().y < 0.0
-                    && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0) {
+                    && bot.fallDistance > 1.5f && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
                     if (isShielding(target)) {
                         // Only use the axe-first shield-break sequence against a real active shield.
@@ -295,7 +295,7 @@ public final class MaceController {
                         // swap to settle before attempting the mace strike.
                         if (bot.getMainHandStack().isOf(Items.MACE)
                             && !bot.isOnGround() && bot.getVelocity().y < 0.0
-                            && bot.fallDistance >= 2.0f) {
+                            && bot.fallDistance > 1.5f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
                             combo.phase = 3;
@@ -356,7 +356,7 @@ public final class MaceController {
                         // Three-tick equip settle before the falling-hit check.
                         if (!bot.getMainHandStack().isOf(Items.MACE)) return true;
                         if (!bot.isOnGround() && bot.getVelocity().y < 0.0
-                            && bot.fallDistance >= 2.0f) {
+                            && bot.fallDistance > 1.5f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
                             equipBestSword(bot, server);
