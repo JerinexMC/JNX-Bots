@@ -2290,6 +2290,9 @@ public final class BotAiController {
             && bot.isOnGround() && !bot.isTouchingWater() && !bot.isClimbing()) {
             bot.jump();
             state.smartWebJumpCooldown = 12;
+            bot.setVelocity(toward.x * 0.24, bot.getVelocity().y, toward.z * 0.24);
+            bot.setSprinting(true);
+            return;
         }
         if (bestWebScore > 0 || scores[0] > 0) {
             Vec3d chosen = lanes[bestIndex].multiply(0.28);
