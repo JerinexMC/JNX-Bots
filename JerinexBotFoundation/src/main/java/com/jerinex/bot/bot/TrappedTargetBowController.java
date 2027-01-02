@@ -31,6 +31,7 @@ public final class TrappedTargetBowController {
         int cooldown;
         int shotsInBurst;
         boolean charging;
+        boolean opportunisticShot;
     }
 
     private TrappedTargetBowController() {}
@@ -56,6 +57,7 @@ public final class TrappedTargetBowController {
         if (state == null || !target.getUuid().equals(state.target)) {
             state = new ShotState();
             state.target = target.getUuid();
+            state.opportunisticShot = horizontal >= 10.0 && RANDOM.nextFloat() < 0.18f;
             STATES.put(bot.getUuid(), state);
         }
 
@@ -63,12 +65,11 @@ public final class TrappedTargetBowController {
         double estimatedDamage = estimateFullChargeDamage(target);
         boolean lethalShot = estimatedDamage >= target.getHealth() + 0.01;
         boolean botNeedsDistance = bot.getHealth() <= 8.0f && horizontal >= 12.0;
-        boolean sameTargetState = state != null && target.getUuid().equals(state.target);
-        boolean alreadyCommitted = sameTargetState && (state.charging || state.cooldown > 0);
+        boolean alreadyCommitted = state.charging || state.cooldown > 0;
         boolean worthwhile = (targetLow && lethalShot)
             || (botNeedsDistance && estimatedDamage >= 2.0)
             || (horizontal >= 10.0 && estimatedDamage >= 3.0
-                && (alreadyCommitted || (state == null && RANDOM.nextFloat() < 0.18f)));
+                && (alreadyCommitted || state.opportunisticShot));
 
         if (!worthwhile) {
             reset(bot);
@@ -76,7 +77,7 @@ public final class TrappedTargetBowController {
         }
 
         HitResult sight = bot.getEntityWorld().raycast(new RaycastContext(
-            bot.getEyePos(), target.getEyePos(), RaycastContext.ShapeType.COLLIDER,
+            bot.getEyePos(), target.getBoundingBox().getCenter(), RaycastContext.ShapeType.COLLIDER,
             RaycastContext.FluidHandling.NONE, bot));
         if (sight.getType() != HitResult.Type.MISS) {
             reset(bot);
@@ -117,6 +118,7 @@ public final class TrappedTargetBowController {
             state.charging = false;
             state.chargeTicks = 0;
             state.shotsInBurst++;
+            state.opportunisticShot = false;
             // One shot, then close distance. Low-health lethal opportunities can get
             // a second shot, but the bot never camps at range firing endlessly.
             state.cooldown = 5 + RANDOM.nextInt(5);
@@ -183,15 +185,44 @@ public final class TrappedTargetBowController {
 
     private static void aim(ServerPlayerEntity bot, LivingEntity target) {
         Vec3d from = bot.getEyePos();
-        Vec3d lead = target.getEyePos().add(target.getVelocity().multiply(0.12));
-        double dx = lead.x - from.x;
-        double dy = lead.y - from.y;
-        double dz = lead.z - from.z;
+        // Aim at the target's hitbox centre, not its eye point. Predict target
+        // motion over the arrow's flight and solve the low ballistic arc instead
+        // of adding a fixed pitch offset (which sends arrows over/under at range).
+        Vec3d targetPoint = target.getBoundingBox().getCenter();
+        Vec3d targetVelocity = target.getVelocity();
+        double arrowSpeed = 3.0;
+        double gravity = 0.05;
+        double flightTicks = Math.sqrt(from.squaredDistanceTo(targetPoint)) / arrowSpeed;
+        double dx = targetPoint.x - from.x;
+        double dy = targetPoint.y - from.y;
+        double dz = targetPoint.z - from.z;
         double horizontal = Math.sqrt(dx * dx + dz * dz);
+        double angle = 0.0;
+
+        for (int i = 0; i < 4; i++) {
+            Vec3d predicted = targetPoint.add(targetVelocity.multiply(flightTicks));
+            dx = predicted.x - from.x;
+            dy = predicted.y - from.y;
+            dz = predicted.z - from.z;
+            horizontal = Math.sqrt(dx * dx + dz * dz);
+            if (horizontal < 1.0E-4) break;
+
+            double speedSquared = arrowSpeed * arrowSpeed;
+            double discriminant = speedSquared * speedSquared
+                - gravity * (gravity * horizontal * horizontal + 2.0 * dy * speedSquared);
+            if (discriminant <= 0.0) {
+                angle = Math.atan2(dy, horizontal);
+            } else {
+                double tangent = (speedSquared - Math.sqrt(discriminant))
+                    / (gravity * horizontal);
+                angle = Math.atan(tangent);
+            }
+            double horizontalSpeed = arrowSpeed * Math.cos(angle);
+            flightTicks = horizontal / Math.max(0.25, horizontalSpeed);
+        }
+
         float yaw = (float)(Math.atan2(dz, dx) * 180.0 / Math.PI) - 90.0f;
-        // A small upward compensation helps the arrow arc at medium/long range.
-        double compensatedY = dy + Math.min(1.2, horizontal * 0.018);
-        float pitch = (float)(-Math.atan2(compensatedY, horizontal) * 180.0 / Math.PI);
+        float pitch = (float)(-angle * 180.0 / Math.PI);
         bot.setYaw(MathHelper.wrapDegrees(yaw));
         bot.setHeadYaw(bot.getYaw());
         bot.setPitch(MathHelper.clamp(pitch, -80.0f, 80.0f));
