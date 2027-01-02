@@ -2930,6 +2930,9 @@ public final class BotAiController {
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
         // Never start or continue a healing launch while an offensive mace combo is committed.
         if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) return false;
+        // A prior temporary aim miss must never suppress reacquiring the opponent
+        // after a wind-charge-away launch.
+        state.aimDisabledTicks = 0;
         // Wind charges are never used while the bot is trapped in a cobweb.
         if (isCobwebbed(bot)) {
             if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
