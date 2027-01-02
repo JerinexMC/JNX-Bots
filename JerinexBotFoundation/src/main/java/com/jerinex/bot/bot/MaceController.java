@@ -28,7 +28,6 @@ public final class MaceController {
     private static final Map<UUID, TargetChoice> TARGET_CHOICES = new HashMap<>();
     private static final Map<UUID, Long> NEXT_RANDOM_OPPORTUNITY = new HashMap<>();
     private static final Map<UUID, Long> MACE_COOLDOWN_UNTIL_MS = new HashMap<>();
-    private static final Map<UUID, DragonMaceState> DRAGON_MACE = new HashMap<>();
     private static final Map<UUID, Long> NEXT_LOW_HEALTH_SCAN = new HashMap<>();
     private static final Map<UUID, LowHealthAssignment> LOW_HEALTH_ASSIGNMENTS = new HashMap<>();
 
