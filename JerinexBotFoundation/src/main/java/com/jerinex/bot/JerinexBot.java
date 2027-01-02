@@ -80,11 +80,16 @@ public final class JerinexBot implements ModInitializer {
         });
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
             if (entity instanceof ServerPlayerEntity player
-                && BotManager.get(player.getName().getString()) == null
                 && player.getScoreboardTeam() != null
                 && ("TeamPlayer".equals(player.getScoreboardTeam().getName())
                     || "TeamBot".equals(player.getScoreboardTeam().getName()))) {
-                BotSpawnCommands.clearTeamColors(((ServerWorld) player.getEntityWorld()).getServer());
+                // Detach only the player who died. Keep both scoreboard teams and
+                // their colors intact for every surviving teammate.
+                try {
+                    var server = ((ServerWorld) player.getEntityWorld()).getServer();
+                    server.getCommandManager().getDispatcher().execute(
+                        "team leave " + player.getName().getString(), server.getCommandSource());
+                } catch (Exception ignored) { }
             }
         });
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
