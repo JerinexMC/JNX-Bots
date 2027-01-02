@@ -3411,10 +3411,14 @@ public final class BotAiController {
         int opponentsWithinFive = countNearbyOpponents(bot, 5.0);
         int opponentsWithinFour = countNearbyOpponents(bot, 4.0);
         boolean crowded = opponentsWithinFive >= 2;
-        boolean eatAtDistance = distance >= 6.0;
+        boolean botOrTargetWebbed = isCobwebbed(target) || isCobwebbed(bot);
+        // Six blocks was not a reliable safe window: a sprinting opponent could
+        // close the gap while the bot stood still eating. Start ordinary meals
+        // farther out, unless the opponent is also eating or the bot is critical.
+        boolean eatAtDistance = distance >= 8.0;
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
-        boolean webbedTargetEmergencyEat = (isCobwebbed(target) || isCobwebbed(bot))
+        boolean webbedTargetEmergencyEat = botOrTargetWebbed
             && bot.getHealth() <= 8.0f && hasFoodInInventory(bot);
         boolean crowdedEmergencyEat = bot.getHealth() <= 10.0f && opponentsWithinFour >= 2;
         boolean armorDisadvantageEat = state.armorDisadvantageMode
@@ -3423,10 +3427,11 @@ public final class BotAiController {
         // Shared eating rules across Easy, Medium, Hard and Smart. Difficulty
         // changes how the bot creates a safe eating window, never whether it
         // recognizes a survival need.
-        boolean goldenAppleReady = bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot);
+        boolean goldenAppleReady = bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)
+            && (distance >= 6.0 || opponentEating || botOrTargetWebbed || bot.getHealth() <= 8.0f);
         boolean needsToEat = ((eatAtDistance || eatWithLowerHealth || emergencyEat
-                || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat
-                || bot.getHealth() <= 12.0f) && bot.getHungerManager().getFoodLevel() < 20)
+                || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
+                && bot.getHungerManager().getFoodLevel() < 20)
             || goldenAppleReady;
         // Smart's low-health gamble: when both fighters are at five hearts or less
         // and within one heart of each other, hold food until the opponent finishes
@@ -3434,7 +3439,8 @@ public final class BotAiController {
         // Smart must not sit on food while critically injured waiting for a
         // speculative equal-health gamble. Survival takes priority over that feint.
         if (isSmart(bot) && bot.getHungerManager().getFoodLevel() < 20
-            && bot.getHealth() <= 14.0f && hasFoodInInventory(bot)) {
+            && bot.getHealth() <= 14.0f && hasFoodInInventory(bot)
+            && (distance >= 6.0 || opponentEating || botOrTargetWebbed || bot.getHealth() <= 8.0f)) {
             needsToEat = true;
         }
 
