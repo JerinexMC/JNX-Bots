@@ -155,7 +155,10 @@ public final class SmartMendingController {
 
     private static boolean prepare(ServerPlayerEntity bot, Session session) {
         var inventory = bot.getInventory();
-        int needed = 1;
+        // XP bottles may already be in the offhand. In that case, keep using
+        // that stack directly instead of requiring a second stack in inventory.
+        boolean bottlesAlreadyOffhand = session.originalOffhand.isOf(Items.EXPERIENCE_BOTTLE);
+        int needed = bottlesAlreadyOffhand ? 0 : 1;
         for (ItemStack stack : session.originalArmor) if (!stack.isEmpty()) needed++;
         if (isMending(bot, session.originalMainhand)) needed++;
         int empty = 0;
@@ -179,15 +182,17 @@ public final class SmartMendingController {
             bot.equipStack(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         }
 
-        int bottleSlot = -1;
-        for (int i = 0; i < 36; i++) {
-            if (inventory.getStack(i).isOf(Items.EXPERIENCE_BOTTLE)) { bottleSlot = i; break; }
+        if (!bottlesAlreadyOffhand) {
+            int bottleSlot = -1;
+            for (int i = 0; i < 36; i++) {
+                if (inventory.getStack(i).isOf(Items.EXPERIENCE_BOTTLE)) { bottleSlot = i; break; }
+            }
+            if (bottleSlot < 0) { restore(bot, session); return false; }
+            session.offhandBottleSlot = bottleSlot;
+            ItemStack bottles = inventory.getStack(bottleSlot).copy();
+            inventory.setStack(bottleSlot, session.originalOffhand.copy());
+            bot.equipStack(EquipmentSlot.OFFHAND, bottles);
         }
-        if (bottleSlot < 0) { restore(bot, session); return false; }
-        session.offhandBottleSlot = bottleSlot;
-        ItemStack bottles = inventory.getStack(bottleSlot).copy();
-        inventory.setStack(bottleSlot, session.originalOffhand.copy());
-        bot.equipStack(EquipmentSlot.OFFHAND, bottles);
         inventory.markDirty();
         bot.playerScreenHandler.sendContentUpdates();
         session.prepared = true;
