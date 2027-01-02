@@ -875,14 +875,14 @@ public final class BotAiController {
 
             boolean smartMode = isSmart(bot);
             if ((combatDifficulty(bot).equals("hard") || smartMode) && state.firstEncounter
-                && hasAxeInHands(target) && distance >= 4.0) {
+                && hasAxeInHands(target)) {
                 state.targetAxeHoldTicks++;
             } else {
                 state.targetAxeHoldTicks = 0;
             }
             if ((combatDifficulty(bot).equals("hard") || smartMode) && state.firstEncounter
                 && hasItem(bot, "_axe")
-                && (smartMode ? (distance >= 5.0 || (hasAxeInHands(target) && state.targetAxeHoldTicks >= 4))
+                && (smartMode ? (distance >= 5.0 || state.targetAxeHoldTicks >= 4)
                     : (distance >= 5.0 || (distance >= 4.0 && state.targetAxeHoldTicks > 5)))) {
                 state.firstEncounterAxeActive = true;
                 state.firstEncounterAxeUsed = true;
@@ -1621,6 +1621,10 @@ public final class BotAiController {
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
         boolean lowTarget = target.getHealth() <= 6.0f;
         boolean lockIn = eating || lowTarget || state.smartLockInTicks > 0;
+        if (state.smartAnnoyingTicks > 0 && state.botShieldDisabledTicks > 0
+            && state.smartLongSpinTicks <= 0 && state.smartSpinTicks <= 0) {
+            state.smartLongSpinTicks = 40;
+        }
         if (lockIn || distance > 3.5 || state.botShieldDisabledTicks > 0
             || bot.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack())) {
             if (state.botShielding || bot.isUsingItem()) bot.clearActiveItem();
