@@ -558,7 +558,21 @@ public final class CobwebController {
 
         // Finish an already-running placement before considering another trigger.
         if (brain.waterPos != null) {
-            if (tick - brain.waterPlacedTick < Math.max(1, brain.waterReturnTicks)) return;
+            if (tick - brain.waterPlacedTick < Math.max(1, brain.waterReturnTicks)) {
+                // Keep moving out of the web while the temporary water source is
+                // active. Merely placing water and standing still left bots trapped.
+                Vec3d escape = new Vec3d(bot.getX() - (brain.waterPos.getX() + 0.5), 0.0,
+                    bot.getZ() - (brain.waterPos.getZ() + 0.5));
+                if (escape.lengthSquared() < 1.0E-4) {
+                    double yaw = Math.toRadians(bot.getYaw());
+                    escape = new Vec3d(Math.sin(yaw), 0.0, -Math.cos(yaw));
+                }
+                escape = escape.normalize().multiply(0.18);
+                bot.setVelocity(escape.x, bot.getVelocity().y, escape.z);
+                bot.setSprinting(true);
+                if (bot.isOnGround()) bot.jump();
+                return;
+            }
 
             boolean sourceStillThere = world.getBlockState(brain.waterPos).isOf(Blocks.WATER);
             if (sourceStillThere) {
