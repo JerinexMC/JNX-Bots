@@ -284,6 +284,7 @@ public final class BotAiController {
         int smartWebHealCooldown;
         boolean smartWasCobwebbed;
         int smartStrafeTicks;
+        int smartHitStrafeTicks;
         int smartShieldTicks;
         int smartShieldCooldown;
         int smartHitsSinceShield;
@@ -601,6 +602,13 @@ public final class BotAiController {
                     if (CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
                     if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
                     if (isSmart(bot) && isCobwebbed(bot) && trySmartNaturalWebEscape(bot)) continue;
+                    if (isSmart(bot) && priorState != null) {
+                        if (isCobwebbed(bot)) priorState.smartWasCobwebbed = true;
+                        else if (priorState.smartWasCobwebbed) {
+                            priorState.smartWasCobwebbed = false;
+                            if (tickSmartWebPunish(bot, target, priorState)) continue;
+                        }
+                    }
                     if (CobwebController.tickWateringAway(bot, combatDifficulty(bot),
                         serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
                     if (IncomingWindchargeController.tick(bot, serverTick)) continue;
@@ -1133,6 +1141,7 @@ public final class BotAiController {
                     if (smartMode && target.getHealth() < targetHealthBeforeAttack) {
                         state.smartEncounterHits++;
                         state.smartHitsSinceShield++;
+                        state.smartHitStrafeTicks = 4;
                         if (state.smartAnnoyingTicks > 0) {
                             state.smartAnnoyingHits++;
                             if (state.smartAnnoyingHits >= state.smartAnnoyingHitsRequired) {
@@ -1520,12 +1529,26 @@ public final class BotAiController {
 
     private static boolean tickSmartWebHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
         if (isCobwebbed(bot) || isCobwebbed(target) || target.distanceTo(bot) > 7.0f) return false;
+        int placed = placeSmartPredictedWebs(bot, target, state, 3);
+        if (placed == 0) return false;
+        state.smartWebHealCooldown = 100;
+        state.windChargeAttackPending = true;
+        state.smartPostHitRetreatTicks = 20;
+        return true;
+    }
+
+    private static boolean tickSmartWebPunish(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (target == null || !target.isAlive() || target.distanceTo(bot) > 7.0f) return false;
+        return placeSmartPredictedWebs(bot, target, state, 1) > 0;
+    }
+
+    private static int placeSmartPredictedWebs(ServerPlayerEntity bot, LivingEntity target, State state, int maximum) {
         int slot = -1;
         for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
             if (bot.getInventory().getStack(i).isOf(Items.COBWEB)
-                && bot.getInventory().getStack(i).getCount() >= 3) { slot = i; break; }
+                && bot.getInventory().getStack(i).getCount() >= maximum) { slot = i; break; }
         }
-        if (slot < 0) return false;
+        if (slot < 0) return 0;
         Vec3d velocity = target.getVelocity();
         Vec3d acceleration = velocity.subtract(state.smartPreviousTargetVelocity);
         java.util.LinkedHashSet<BlockPos> predictions = new java.util.LinkedHashSet<>();
@@ -1536,7 +1559,7 @@ public final class BotAiController {
         }
         int placed = 0;
         for (BlockPos pos : predictions) {
-            if (placed >= 3) break;
+            if (placed >= maximum) break;
             if (!bot.getEntityWorld().getBlockState(pos).isReplaceable()
                 || !bot.getEntityWorld().getBlockState(pos.up()).isAir()) continue;
             if (bot.getEntityWorld().setBlockState(pos, Blocks.COBWEB.getDefaultState(), 3)) {
@@ -1544,13 +1567,11 @@ public final class BotAiController {
                 placed++;
             }
         }
-        if (placed == 0) return false;
-        bot.getInventory().markDirty();
-        bot.playerScreenHandler.sendContentUpdates();
-        state.smartWebHealCooldown = 100;
-        state.windChargeAttackPending = true;
-        state.smartPostHitRetreatTicks = 20;
-        return true;
+        if (placed > 0) {
+            bot.getInventory().markDirty();
+            bot.playerScreenHandler.sendContentUpdates();
+        }
+        return placed;
     }
 
     private static int countEquippedArmorPieces(LivingEntity entity) {
@@ -1621,14 +1642,14 @@ public final class BotAiController {
         boolean highHealthTarget = target.getHealth() / Math.max(1.0f, target.getMaxHealth()) >= 0.85f;
         boolean closeShieldDrop = distance <= 3.3 && state.smartShieldCooldown <= 0;
         boolean highHealthCycle = ((highHealthTarget && state.smartHitsSinceShield >= state.smartShieldHitsRequired)
-                || state.smartArmorBreakTicks > 0)
+                || state.smartArmorBreakTicks > 0 || state.smartAnnoyingTicks > 0)
             && distance <= 3.5 && state.smartShieldCooldown <= 0;
         if (closeShieldDrop || highHealthCycle) {
             if (!bot.getOffHandStack().isOf(Items.SHIELD)) equipOffhandFromInventory(bot, "shield");
             if (bot.getOffHandStack().isOf(Items.SHIELD)) {
                 bot.setCurrentHand(Hand.OFF_HAND);
                 state.botShielding = true;
-                state.smartShieldTicks = highHealthCycle ? 12 : 10;
+                state.smartShieldTicks = (highHealthCycle || state.smartAnnoyingTicks > 0) ? 12 : 10;
                 state.smartHitsSinceShield = 0;
                 state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
             }
@@ -2234,6 +2255,21 @@ public final class BotAiController {
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()&&!state.positioningForBackstab){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = combatDifficulty(bot);
         if (isSmart(bot)) {
+            if (state.smartHitStrafeTicks > 0) {
+                Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+                if (toward.lengthSquared() > 1.0E-5) {
+                    toward = toward.normalize();
+                    Vec3d side = new Vec3d(-toward.z, 0.0, toward.x)
+                        .multiply(state.preferredStrafeSign * 0.18);
+                    Vec3d move = state.smartHitStrafeTicks > 2
+                        ? toward.multiply(-0.10).add(side) : toward.multiply(0.10).subtract(side);
+                    Vec3d safe = chooseSafeCombatVelocity(bot, move);
+                    if (safe != null) bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+                }
+                state.smartHitStrafeTicks--;
+                bot.setSprinting(true);
+                return;
+            }
             if (state.smartStrafeTicks > 0) {
                 Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
                 if (toward.lengthSquared() > 1.0E-5) {
