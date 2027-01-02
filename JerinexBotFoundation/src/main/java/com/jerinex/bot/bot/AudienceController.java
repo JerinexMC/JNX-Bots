@@ -130,7 +130,7 @@ public final class AudienceController {
                 .min(Comparator.comparingDouble(p -> spectator.squaredDistanceTo(p))).orElse(null);
             if (target == null) continue;
 
-            Vec3d delta = target.getPos().add(0, target.getStandingEyeHeight() * 0.85, 0)
+            Vec3d delta = target.getEyePos()
                 .subtract(spectator.getEyePos());
             double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
             float targetYaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
