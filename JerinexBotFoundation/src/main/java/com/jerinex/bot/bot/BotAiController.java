@@ -695,8 +695,10 @@ public final class BotAiController {
             if (isSmart(bot) && state.smartWebHealCooldown > 0) state.smartWebHealCooldown--;
             if (isSmart(bot) && bot.getHealth() <= 4.0f && target.getHealth() > bot.getHealth()
                 && state.smartWebHealCooldown <= 0 && tickSmartWebHeal(bot, target, state)) continue;
-            if (!trappedTarget && (!isSmart(bot) || bot.getHealth() > 8.0f || state.windChargeAttackPending)
-                && !MaceController.isComboActive(bot) && tickWindchargeHeal(bot, target, state)) continue;
+            // Let every difficulty use a defensive wind-charge launch before eating
+            // when tickWindchargeHeal has identified a safe pre-eat opportunity.
+            if (!trappedTarget && !MaceController.isComboActive(bot)
+                && tickWindchargeHeal(bot, target, state)) continue;
             // Always tick the mace controller: gating this call on already holding a
             // mace meant bots with a mace in their inventory could never start a combo.
             if (MaceController.tick(bot, target, serverTick, server)) continue;
@@ -1006,27 +1008,38 @@ public final class BotAiController {
             if (!universalFoodEmergency && !trappedTarget
                 && updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
+            boolean targetCurrentlyEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
             boolean foodPriority = (bot.getHungerManager().getFoodLevel() < 20
-                && (bot.getHealth() <= 14.0f
-                    || distance >= 6.0
-                    || (target.isUsingItem() && !target.getActiveItem().isEmpty()
-                        && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
+                && (bot.getHealth() <= 8.0f
+                    || distance >= 8.0
+                    || targetCurrentlyEatingFood
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold)))
-                || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot));
-            if (!trappedTarget && !foodPriority && crowdedOpponents && !state.autoEating
-                && !isStandingOnPressurePlate(target)
+                || (bot.getHealth() <= 8.0f && hasGoldenAppleInInventory(bot));
+            // When food is needed at close range, give the existing opponent-web
+            // controller one chance to create space before starting the meal.
+            if (!trappedTarget && !state.autoEating && !isStandingOnPressurePlate(target)
+                && ((foodPriority && distance <= 3.5 && hasCobwebItem(bot))
+                    || (!foodPriority && crowdedOpponents))
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
             boolean emergencyWebFood = trappedTarget && (isCobwebbed(target) || isCobwebbed(bot))
                 && ((bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f)
                     || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)))
                 && hasFoodInInventory(bot);
-            if (foodPriority && MaceController.isComboActive(bot)) {
+            // Do not abort a committed wind-charge/mace fall merely because the
+            // bot is hungry or has reached ordinary food range. Let the combo land;
+            // only a genuinely critical health state may interrupt it.
+            boolean criticalFoodInterrupt = bot.getHealth() <= 4.0f
+                || (bot.getHungerManager().getFoodLevel() <= 3 && bot.getHealth() <= 8.0f);
+            boolean maceComboActive = MaceController.isComboActive(bot);
+            if (criticalFoodInterrupt && maceComboActive) {
                 MaceController.cancel(bot, server);
+                maceComboActive = false;
             }
             if ((!trappedTarget || emergencyWebFood || foodPriority)
-                && (!MaceController.isComboActive(bot) || foodPriority)
-                && (!bot.getMainHandStack().isOf(Items.MACE) || foodPriority)
+                && (!maceComboActive || criticalFoodInterrupt)
+                && (!bot.getMainHandStack().isOf(Items.MACE) || criticalFoodInterrupt)
                 && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
@@ -3396,10 +3409,14 @@ public final class BotAiController {
         int opponentsWithinFive = countNearbyOpponents(bot, 5.0);
         int opponentsWithinFour = countNearbyOpponents(bot, 4.0);
         boolean crowded = opponentsWithinFive >= 2;
-        boolean eatAtDistance = distance >= 6.0;
+        boolean botOrTargetWebbed = isCobwebbed(target) || isCobwebbed(bot);
+        // Six blocks was not a reliable safe window: a sprinting opponent could
+        // close the gap while the bot stood still eating. Start ordinary meals
+        // farther out, unless the opponent is also eating or the bot is critical.
+        boolean eatAtDistance = distance >= 8.0;
         boolean eatWithLowerHealth = opponentEating && bot.getHealth() < target.getHealth();
         boolean emergencyEat = bot.getHealth() <= 8.0f;
-        boolean webbedTargetEmergencyEat = (isCobwebbed(target) || isCobwebbed(bot))
+        boolean webbedTargetEmergencyEat = botOrTargetWebbed
             && bot.getHealth() <= 8.0f && hasFoodInInventory(bot);
         boolean crowdedEmergencyEat = bot.getHealth() <= 10.0f && opponentsWithinFour >= 2;
         boolean armorDisadvantageEat = state.armorDisadvantageMode
@@ -3408,10 +3425,11 @@ public final class BotAiController {
         // Shared eating rules across Easy, Medium, Hard and Smart. Difficulty
         // changes how the bot creates a safe eating window, never whether it
         // recognizes a survival need.
-        boolean goldenAppleReady = bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot);
+        boolean goldenAppleReady = bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)
+            && (distance >= 6.0 || opponentEating || botOrTargetWebbed || bot.getHealth() <= 8.0f);
         boolean needsToEat = ((eatAtDistance || eatWithLowerHealth || emergencyEat
-                || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat
-                || bot.getHealth() <= 12.0f) && bot.getHungerManager().getFoodLevel() < 20)
+                || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
+                && bot.getHungerManager().getFoodLevel() < 20)
             || goldenAppleReady;
         // Smart's low-health gamble: when both fighters are at five hearts or less
         // and within one heart of each other, hold food until the opponent finishes
@@ -3419,7 +3437,8 @@ public final class BotAiController {
         // Smart must not sit on food while critically injured waiting for a
         // speculative equal-health gamble. Survival takes priority over that feint.
         if (isSmart(bot) && bot.getHungerManager().getFoodLevel() < 20
-            && bot.getHealth() <= 14.0f && hasFoodInInventory(bot)) {
+            && bot.getHealth() <= 14.0f && hasFoodInInventory(bot)
+            && (distance >= 6.0 || opponentEating || botOrTargetWebbed || bot.getHealth() <= 8.0f)) {
             needsToEat = true;
         }
 
