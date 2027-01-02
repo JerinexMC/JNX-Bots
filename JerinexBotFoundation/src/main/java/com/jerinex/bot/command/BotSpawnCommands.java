@@ -469,6 +469,21 @@ public final class BotSpawnCommands {
                     + " tracked player-, bot-, setblock-, and fill-placed block(s)."), false);
                 return removed;
             })));
+        // Hidden optional FUN suffix: intentionally has no suggestions, so normal command autocomplete stays unchanged.
+        for (int size = 1; size <= 20; size++) {
+            final int teamSize = size;
+            dispatcher.register(literal("nexbot").then(literal(size + "v" + size)
+                .then(argument("kit", StringArgumentType.word())
+                    .suggests((ctx, builder) -> { suggestKits(builder); return builder.buildFuture(); })
+                    .then(literal("FUN").executes(ctx -> startNvN(ctx.getSource(), teamSize,
+                        StringArgumentType.getString(ctx, "kit"), "default", true)))
+                    .then(argument("mode", StringArgumentType.word())
+                        .suggests((ctx, builder) -> { suggestModes(builder); return builder.buildFuture(); })
+                        .executes(ctx -> startNvN(ctx.getSource(), teamSize,
+                            StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode"), false))
+                        .then(literal("FUN").executes(ctx -> startNvN(ctx.getSource(), teamSize,
+                            StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode"), true)))))));
+        }
         dispatcher.register(literal("nexbot")
             .then(literal("audience")
                 .then(literal("clear").executes(ctx -> {
@@ -551,7 +566,9 @@ public final class BotSpawnCommands {
         botTeam.setColor(pair.get(reverse ? 0 : 1));
     }
 
-    private static int startNvN(ServerCommandSource source, int teamSize, String kit, String mode) {
+    private static int startNvN(ServerCommandSource source, int teamSize, String kit, String mode) { return startNvN(source, teamSize, kit, mode, false); }
+
+    private static int startNvN(ServerCommandSource source, int teamSize, String kit, String mode, boolean fun) {
         ServerPlayerEntity player = source.getPlayer();
         if (player == null) {
             source.sendError(Text.literal("Run /nexbot " + teamSize + "v" + teamSize + " as a player."));
@@ -589,6 +606,9 @@ public final class BotSpawnCommands {
             int spawned = 0;
             int kitsGiven = 0;
             int joined = 0;
+            List<String> playerRoster = new ArrayList<>();
+            List<String> botRoster = new ArrayList<>();
+            playerRoster.add(player.getName().getString());
 
             for (int i = 0; i < (teamSize * 2 - 1); i++) {
                 boolean ally = i < teamSize - 1;
@@ -618,6 +638,7 @@ public final class BotSpawnCommands {
                     spawned++;
                     Team team = ally ? playerTeam : botTeam;
                     source.getServer().getScoreboard().addScoreHolderToTeam(name, team);
+                    (ally ? playerRoster : botRoster).add(name);
                     String selectedKit = kit.equalsIgnoreCase("random") ? BotKitManager.randomKit() : kit;
                     if (selectedKit != null && BotManager.giveKitWhenRegistered(name, selectedKit, source.getServer())) kitsGiven++;
                     if (bot != null) joined++;
@@ -629,10 +650,12 @@ public final class BotSpawnCommands {
             int totalSpawned = spawned;
             int totalKits = kitsGiven;
             int immediatelyRegistered = joined;
+            com.jerinex.bot.bot.NvNFunController.start(source.getServer(), playerRoster, botRoster, fun);
             source.sendFeedback(() -> Text.literal(teamSize + "v" + teamSize + " started: you + "
                 + (teamSize - 1) + " TeamPlayer bots versus " + teamSize + " TeamBot bots. "
                 + "Spawn requests: " + totalSpawned + ", bots registered immediately: " + immediatelyRegistered
-                + ", kits applied or queued: " + totalKits + ". TeamPlayer and TeamBot are ready."), false);
+                + ", kits applied or queued: " + totalKits + ". TeamPlayer and TeamBot are ready."
+                + (fun ? " FUN leaderboard + victory effects enabled!" : "")), false);
             return totalSpawned;
         } catch (Exception exception) {
             source.sendError(Text.literal("Could not start " + teamSize + "v" + teamSize + ": " + exception.getMessage()));
