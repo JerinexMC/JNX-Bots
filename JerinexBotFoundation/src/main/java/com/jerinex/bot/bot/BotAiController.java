@@ -3548,20 +3548,20 @@ public final class BotAiController {
             foodSlot = previous;
         }
         inventory.setSelectedSlot(foodSlot);
-        // Start the actual held item's use state directly. Relying only on the
-        // interaction result can leave a bot visibly holding food without entering
-        // the eating animation on some server-player paths.
+        // Preserve the normal item-use callback first, then verify that the
+        // player actually entered the matching eating state. If the interaction
+        // was accepted without starting use, explicitly start the held hand rather
+        // than leaving the bot visibly holding an inert golden apple.
         ItemStack foodStack = inventory.getStack(foodSlot);
-        bot.setCurrentHand(Hand.MAIN_HAND);
+        bot.interactionManager.interactItem(bot, bot.getEntityWorld(), foodStack, Hand.MAIN_HAND);
         if (!bot.isUsingItem() || !bot.getActiveItem().isOf(foodStack.getItem())) {
-            var result = bot.interactionManager.interactItem(bot, bot.getEntityWorld(),
-                foodStack, Hand.MAIN_HAND);
-            if (!result.isAccepted() || !bot.isUsingItem()
-                || !bot.getActiveItem().isOf(foodStack.getItem())) {
-                if (swapped) inventory.swapSlotWithHotbar(source);
-                inventory.setSelectedSlot(previous);
-                return false;
-            }
+            if (bot.isUsingItem()) bot.clearActiveItem();
+            bot.setCurrentHand(Hand.MAIN_HAND);
+        }
+        if (!bot.isUsingItem() || !bot.getActiveItem().isOf(foodStack.getItem())) {
+            if (swapped) inventory.swapSlotWithHotbar(source);
+            inventory.setSelectedSlot(previous);
+            return false;
         }
         state.autoEatPreviousSlot = previous;
         state.autoEatSourceSlot = source;
