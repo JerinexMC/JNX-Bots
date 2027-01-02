@@ -548,6 +548,16 @@ public final class BotAiController {
             // JumpController owns position, rotation, gliding and rockets during
             // the Elytra event. Running combat AI here overwrites its flight input.
             if (JumpController.isElytraActive(bot)) continue;
+            // Keep the swimming movement state active for server-side bots; otherwise
+            // their normal ground locomotion input is ignored when they enter water.
+            if (bot.isTouchingWater()) {
+                bot.setSwimming(true);
+                if (bot.getVelocity().horizontalLengthSquared() < 0.0025) {
+                    Vec3d swim = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())), 0.0,
+                        Math.cos(Math.toRadians(bot.getYaw()))).multiply(0.12);
+                    bot.setVelocity(swim.x, Math.max(0.04, bot.getVelocity().y), swim.z);
+                }
+            }
 
             // Smart Mending owns the tick while repairing armor; it is limited to Hard/Smart/NN.
             if (SmartMendingController.tick(bot, getCachedTarget(bot, key(bot.getName().getString())), serverTick)) continue;
