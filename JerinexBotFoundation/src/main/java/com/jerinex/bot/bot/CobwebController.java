@@ -524,6 +524,10 @@ public final class CobwebController {
             && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) {
             return false;
         }
+        if (physicallyWebbed && !CobwebConfig.forDifficulty(difficulty).wateringAway) {
+            brain.waterReactionTicks = -1;
+            return false;
+        }
         handleWateringAway(bot, null, difficulty, tick,
             "medium".equals(difficulty) && mediumDurabilityAdvantage);
         if (brain.webBubbleWaterPending && (brain.waterPos != null || brain.waterReactionTicks < 0)) {
