@@ -161,7 +161,7 @@ public final class BotManager {
         if (!BOTS.containsKey(key)) return false;
         String value = difficulty == null ? "" : difficulty.toLowerCase(Locale.ROOT);
         if (value.equals("normal")) value = "easy";
-        if (!java.util.Set.of("default", "easy", "medium", "hard", "nn").contains(value)) return false;
+        if (!java.util.Set.of("default", "easy", "medium", "hard", "smart", "nn").contains(value)) return false;
         DIFFICULTIES.put(key, value);
         com.jerinex.bot.bot.BotAiController.resetBotState(name);
         return true;
