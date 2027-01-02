@@ -54,7 +54,7 @@ public final class SmartMendingController {
     public static boolean tick(ServerPlayerEntity bot, LivingEntity target, long tick) {
         if (bot == null || !bot.isAlive() || !eligibleDifficulty(bot)) return false;
         RegistryEntry<Enchantment> mending = bot.getEntityWorld().getRegistryManager()
-            .getOrThrow(RegistryKeys.ENCHANTMENT).getEntry(Enchantments.MENDING).orElse(null);
+            .getOrThrow(RegistryKeys.ENCHANTMENT).getOrThrow(Enchantments.MENDING);
         if (mending == null) return false;
 
         Session session = SESSIONS.get(bot.getUuid());
@@ -233,7 +233,7 @@ public final class SmartMendingController {
 
     private static int findNonMendingSlot(ServerPlayerEntity bot, Session session) {
         RegistryEntry<Enchantment> mending = bot.getEntityWorld().getRegistryManager()
-            .getOrThrow(RegistryKeys.ENCHANTMENT).getEntry(Enchantments.MENDING).orElse(null);
+            .getOrThrow(RegistryKeys.ENCHANTMENT).getOrThrow(Enchantments.MENDING);
         if (mending == null) return -1;
         for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
             ItemStack stack = bot.getInventory().getStack(i);
@@ -251,7 +251,7 @@ public final class SmartMendingController {
 
     private static boolean hasMending(ServerPlayerEntity bot, ItemStack stack) {
         RegistryEntry<Enchantment> mending = bot.getEntityWorld().getRegistryManager()
-            .getOrThrow(RegistryKeys.ENCHANTMENT).getEntry(Enchantments.MENDING).orElse(null);
+            .getOrThrow(RegistryKeys.ENCHANTMENT).getOrThrow(Enchantments.MENDING);
         return mending != null && EnchantmentHelper.getLevel(mending, stack) > 0;
     }
 
@@ -323,7 +323,6 @@ public final class SmartMendingController {
         if (PearlPvpController.throwMendingEscapePearl(bot, target, tick)) {
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
-            bot.updateInput(0.0f, 0.0f, false, false);
             return;
         }
         Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
@@ -337,7 +336,6 @@ public final class SmartMendingController {
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(true);
-        bot.updateInput(0.0f, 1.0f, false, false);
         bot.setVelocity(away.x * 0.28, bot.getVelocity().y, away.z * 0.28);
     }
 
@@ -359,7 +357,6 @@ public final class SmartMendingController {
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(true);
-        bot.updateInput(0.0f, 1.0f, false, false);
         bot.setVelocity(direction.x * 0.22, bot.getVelocity().y, direction.z * 0.22);
     }
 
@@ -386,7 +383,6 @@ public final class SmartMendingController {
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
-        bot.updateInput(0.0f, 1.0f, false, false);
         session.prepared = false;
     }
 }
