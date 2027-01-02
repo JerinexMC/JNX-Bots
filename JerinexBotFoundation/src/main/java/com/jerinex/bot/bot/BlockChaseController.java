@@ -56,7 +56,9 @@ public final class BlockChaseController {
             && !bot.hasVehicle() && !isCobwebbed(bot);
 
         ChaseState state = STATES.get(bot.getUuid());
-        if (!healthEligible || (state == null && distance < 3.0)
+        // Start the elevated-target block chase only when the opponent is
+        // meaningfully separated; once committed, keep the chase until close range.
+        if (!healthEligible || (state == null && distance < 4.0)
             || (state != null && distance <= 3.0)) {
             reset(bot);
             return false;
