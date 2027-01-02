@@ -674,7 +674,9 @@ public final class MaceController {
     }
 
     private static void faceDown(ServerPlayerEntity bot) {
-        bot.setPitch(90.0f);
+        // Nearly straight down, with a tiny forward component so the charge
+        // launches just ahead of the bot instead of wasting the throw directly below.
+        bot.setPitch(85.0f);
         bot.setHeadYaw(bot.getYaw());
     }
 
