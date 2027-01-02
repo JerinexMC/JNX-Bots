@@ -67,6 +67,7 @@ public final class JerinexBot implements ModInitializer {
                 && source.getAttacker() instanceof LivingEntity attacker) {
                 BotAiController.recordDamage(bot, attacker, blocked);
             }
+            com.jerinex.bot.bot.NvNFunController.recordDamage(entity, source.getAttacker() instanceof LivingEntity living ? living : null, damageTaken);
             if (entity instanceof ServerPlayerEntity victim && source.getAttacker() instanceof LivingEntity attacker) {
                 AudienceController.onCombat(victim, attacker);
             }
@@ -79,6 +80,7 @@ public final class JerinexBot implements ModInitializer {
             }
         });
         ServerLivingEntityEvents.AFTER_DEATH.register((entity, damageSource) -> {
+            com.jerinex.bot.bot.NvNFunController.recordDeath(entity, damageSource.getAttacker() instanceof LivingEntity living ? living : null);
             if (entity instanceof ServerPlayerEntity player
                 && player.getScoreboardTeam() != null
                 && ("TeamPlayer".equals(player.getScoreboardTeam().getName())
