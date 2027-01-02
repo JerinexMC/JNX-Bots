@@ -23,7 +23,6 @@ import com.jerinex.bot.bot.IncomingWindchargeController;
 import com.jerinex.bot.bot.AdvancedChaseController;
 import com.jerinex.bot.bot.JumpController;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
-import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.util.ActionResult;
 import net.minecraft.server.network.ServerPlayerEntity;
@@ -45,19 +44,6 @@ public final class JerinexBot implements ModInitializer {
             (dispatcher, registryAccess, environment) ->
                 BotCommands.register(dispatcher)
         );
-
-        // Enforce mace cooldown on the actual attack event. The visual item cooldown alone
-        // does not prevent melee damage; FAIL cancels the attempted hit server-side.
-        AttackEntityCallback.EVENT.register((player, world, hand, target, hitResult) -> {
-            if (!world.isClient() && player.getStackInHand(hand).isOf(Items.MACE)) {
-                if (MaceController.isOnCooldown(player.getUuid())
-                    || player.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack())) {
-                    return ActionResult.FAIL;
-                }
-                MaceController.recordAttack(player);
-            }
-            return ActionResult.PASS;
-        });
 
         // Track actual player block-placement positions without treating ordinary clicks
         // as placements. Both clicked and adjacent positions are candidates because
