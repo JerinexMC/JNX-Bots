@@ -695,8 +695,10 @@ public final class BotAiController {
             if (isSmart(bot) && state.smartWebHealCooldown > 0) state.smartWebHealCooldown--;
             if (isSmart(bot) && bot.getHealth() <= 4.0f && target.getHealth() > bot.getHealth()
                 && state.smartWebHealCooldown <= 0 && tickSmartWebHeal(bot, target, state)) continue;
-            if (!trappedTarget && (!isSmart(bot) || bot.getHealth() > 8.0f || state.windChargeAttackPending)
-                && !MaceController.isComboActive(bot) && tickWindchargeHeal(bot, target, state)) continue;
+            // Let every difficulty use a defensive wind-charge launch before eating
+            // when tickWindchargeHeal has identified a safe pre-eat opportunity.
+            if (!trappedTarget && !MaceController.isComboActive(bot)
+                && tickWindchargeHeal(bot, target, state)) continue;
             // Always tick the mace controller: gating this call on already holding a
             // mace meant bots with a mace in their inventory could never start a combo.
             if (MaceController.tick(bot, target, serverTick, server)) continue;
