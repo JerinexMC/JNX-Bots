@@ -513,9 +513,13 @@ public final class CobwebController {
         boolean physicallyWebbed = findPhysicalCobweb(bot) != null;
         if (physicallyWebbed) {
             if (bot.isUsingItem() && isFood(bot.getActiveItem())) bot.stopUsingItem();
+            restoreLowHealthFoodSlot(bot, brain);
             brain.lowHealthSurvivalActive = false;
             brain.lowHealthFoodActive = false;
             brain.lowHealthFoodAdopted = false;
+            brain.lowHealthFoodSequenceInitialized = false;
+            brain.lowHealthFoodUsesRemaining = 0;
+            brain.lowHealthFoodStartTick = -1;
             brain.lowHealthEscapeReady = true;
             brain.waterWasWebbed = true;
             brain.waterQuickAttemptDone = true;
