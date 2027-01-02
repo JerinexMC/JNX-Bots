@@ -2944,7 +2944,10 @@ public final class BotAiController {
                 // Land healing retreat: body faces the escape lane, head looks back at
                 // the opponent, and ordinary combat aim never runs during this sequence.
                 moveForwardLookingBack(bot, target);
-                bot.setPitch(pitchToTarget(bot, target));
+                // Healing windcharges must launch vertically to boost the bot;
+                // aiming at the opponent here made the charge fly forward and miss.
+                bot.setPitch(90.0f);
+                bot.setHeadYaw(bot.getYaw());
                 if (--state.windHealTicks <= 0) {
                     if (bot.isOnGround()) bot.jump();
                     runBotPlayerCommand(bot, "use once");
