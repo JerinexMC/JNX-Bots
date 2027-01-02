@@ -12,6 +12,10 @@ import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.util.Hand;
+import net.minecraft.sound.SoundCategory;
+import net.minecraft.sound.SoundEvents;
+import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.Vec3d;
 
@@ -59,6 +63,30 @@ public final class MaceController {
             return;
         }
         MACE_COOLDOWN_UNTIL_MS.put(attacker.getUuid(), System.currentTimeMillis() + cooldownMs);
+        // Mirror the configured server-side cooldown into Minecraft's native item
+        // cooldown manager so the normal white hotbar sweep is visible to clients.
+        if (attacker instanceof PlayerEntity player) {
+            player.getItemCooldownManager().set(Items.MACE.getDefaultStack(), Math.max(1, (int)Math.ceil(cooldownMs / 50.0)));
+        }
+    }
+
+    /**
+     * Announces the end of long mace cooldowns for real players and clears the
+     * custom cooldown entry exactly once. Called from the server tick loop.
+     */
+    public static void tickCooldownFeedback(MinecraftServer server) {
+        if (server == null) return;
+        long now = System.currentTimeMillis();
+        boolean announce = BotConfig.getMaceCooldownSeconds() >= 20;
+        for (ServerPlayerEntity player : server.getPlayerManager().getPlayerList()) {
+            Long until = MACE_COOLDOWN_UNTIL_MS.get(player.getUuid());
+            if (until == null || now < until) continue;
+            MACE_COOLDOWN_UNTIL_MS.remove(player.getUuid());
+            if (!announce || BotManager.get(player.getName().getString()) != null) continue;
+            player.sendMessage(Text.literal("⚒ ᴍᴀᴄᴇ ʀᴇᴀᴅʏ").formatted(Formatting.GRAY), false);
+            player.getEntityWorld().playSound(null, player.getX(), player.getY(), player.getZ(),
+                SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, SoundCategory.PLAYERS, 0.65f, 1.35f);
+        }
     }
 
     public static boolean isComboActive(ServerPlayerEntity bot) {
@@ -74,10 +102,9 @@ public final class MaceController {
     public static boolean isOnCooldown(UUID attacker) {
         if (attacker == null) return false;
         long until = MACE_COOLDOWN_UNTIL_MS.getOrDefault(attacker, 0L);
-        if (until <= System.currentTimeMillis()) {
-            MACE_COOLDOWN_UNTIL_MS.remove(attacker);
-            return false;
-        }
+        // Keep expired entries until the server-tick feedback handler consumes
+        // them, otherwise an attack on the first ready tick could suppress the alert.
+        if (until <= System.currentTimeMillis()) return false;
         return true;
     }
 
