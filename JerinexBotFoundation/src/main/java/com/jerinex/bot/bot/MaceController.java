@@ -159,7 +159,6 @@ public final class MaceController {
                 && !isMaceCoolingDown(bot)) {
                 face(bot, target);
                 heroAttack(bot, target, server);
-                recordAttack(bot);
             }
             DRAGON_MACE.remove(bot.getUuid());
             equipBestSword(bot, server);
@@ -276,17 +275,19 @@ public final class MaceController {
                 if (tick >= combo.actionAt) {
                     Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
-                        && target.isAlive() && !isMaceCoolingDown(bot) && has(bot, Items.MACE)) {
+                        && target.isAlive() && !isMaceCoolingDown(bot) && has(bot, Items.MACE)
+                        && bot.squaredDistanceTo(target) <= 9.0) {
                         equip(bot, Items.MACE, server);
+                        // Do not spend the configured cooldown on a grounded/ascending
+                        // swing. Keep the combo alive until a real falling-hit window.
                         if (bot.getMainHandStack().isOf(Items.MACE)
                             && !bot.isOnGround() && bot.getVelocity().y < 0.0
-                            && bot.squaredDistanceTo(target) <= 9.0) {
-                            // One tick after the axe strike: switch to mace and strike once.
+                            && bot.fallDistance >= 2.0f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
-                            recordAttack(bot);
                             combo.phase = 3;
-                        } else {
+                        } else if (bot.isOnGround() || tick - combo.startedAt > 18L
+                            || bot.squaredDistanceTo(target) > 9.0) {
                             combo.phase = 3;
                         }
                     } else {
@@ -305,7 +306,6 @@ public final class MaceController {
                         && !bot.isOnGround() && bot.getVelocity().y < 0.0) {
                         face(bot, target);
                         heroAttack(bot, target, server);
-                        recordAttack(bot);
                     }
                     combo.phase = 3;
                 }
@@ -332,14 +332,26 @@ public final class MaceController {
                     Entity entity = combo.target == null ? null : bot.getEntityWorld().getEntity(combo.target);
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && bot.squaredDistanceTo(target) <= 9.0
-                        && !isMaceCoolingDown(bot)) {
+                        && !isMaceCoolingDown(bot) && has(bot, Items.MACE)) {
                         equip(bot, Items.MACE, server);
-                        face(bot, target);
-                        heroAttack(bot, target, server);
-                        recordAttack(bot);
+                        // The sword-first route can reach this phase before the bot
+                        // is actually descending. Wait briefly instead of wasting the mace.
+                        if (!bot.getMainHandStack().isOf(Items.MACE)) return true;
+                        if (!bot.isOnGround() && bot.getVelocity().y < 0.0
+                            && bot.fallDistance >= 2.0f) {
+                            face(bot, target);
+                            heroAttack(bot, target, server);
+                            equipBestSword(bot, server);
+                            combo.phase = 3;
+                        } else if (bot.isOnGround() || tick - combo.startedAt > 18L
+                            || bot.squaredDistanceTo(target) > 9.0) {
+                            equipBestSword(bot, server);
+                            combo.phase = 3;
+                        }
+                    } else {
+                        equipBestSword(bot, server);
+                        combo.phase = 3;
                     }
-                    equipBestSword(bot, server);
-                    combo.phase = 3;
                 }
                 return true;
             }
@@ -373,7 +385,6 @@ public final class MaceController {
                         if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && bot.fallDistance >= 3.0f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
-                            recordAttack(bot);
                         } else if (!bot.isOnGround() && bot.getVelocity().y < 0.0) {
                             face(bot, target);
                             return true;
@@ -391,7 +402,6 @@ public final class MaceController {
                         && !isMaceCoolingDown(bot)) {
                         face(bot, target);
                         heroAttack(bot, target, server);
-                        recordAttack(bot);
                     }
                     finish(bot, server);
                 }

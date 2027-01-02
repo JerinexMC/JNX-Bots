@@ -286,6 +286,8 @@ public final class BotAiController {
         boolean smartWasCobwebbed;
         int smartStrafeTicks;
         int smartHitStrafeTicks;
+        int smartPreSwingFeintCooldown;
+        int smartWebJumpCooldown;
         int smartShieldTicks;
         int smartShieldCooldown;
         int smartHitsSinceShield;
@@ -735,6 +737,7 @@ public final class BotAiController {
                 bot.setSneaking(false);
             }
 
+            boolean smartMode = isSmart(bot);
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             boolean targetEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
@@ -780,6 +783,17 @@ public final class BotAiController {
                 }
             }
             float cooldown = bot.getAttackCooldownProgress(0.5f);
+            if (smartMode && state.smartPreSwingFeintCooldown > 0) state.smartPreSwingFeintCooldown--;
+            if (smartMode && target instanceof PlayerEntity attackingPlayer
+                && attackingPlayer.getAttackCooldownProgress(0.5f) >= 0.85f
+                && distance >= 2.2 && distance <= 5.5
+                && state.smartStrafeTicks <= 0 && state.smartHitStrafeTicks <= 0
+                && state.smartPreSwingFeintCooldown <= 0 && !targetEatingFood
+                && !state.autoEating && RANDOM.nextFloat() < 0.38f) {
+                state.preferredStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
+                state.smartStrafeTicks = 6;
+                state.smartPreSwingFeintCooldown = 14 + RANDOM.nextInt(9);
+            }
             if (cooldown < 0.90f || state.closeMissCooldown <= 0) {
                 state.closeMissRolled = false;
                 state.antiStrafeRolled = false;
@@ -891,7 +905,7 @@ public final class BotAiController {
             }
             boolean priorityAction = hasExternalPriorityAction(bot);
 
-            boolean smartMode = isSmart(bot);
+
             if ((combatDifficulty(bot).equals("hard") || smartMode) && state.firstEncounter
                 && hasAxeInHands(target)) {
                 state.targetAxeHoldTicks++;
@@ -917,7 +931,8 @@ public final class BotAiController {
             boolean nethSmpKit = isNethSmpKit(bot);
             boolean diamondSmpKit = isDiamondSmpKit(bot);
             updateMovement(bot, target, state, distance);
-            dodgeNearbyCobweb(bot, state);
+            if (smartMode) dodgeSmartCobwebs(bot, target, state);
+            else dodgeNearbyCobweb(bot, state);
             if (smartMode) {
                 if (state.smartShieldCooldown > 0) state.smartShieldCooldown--;
                 if (state.smartAnnoyingTicks > 0) state.smartAnnoyingTicks--;
@@ -2237,6 +2252,96 @@ public final class BotAiController {
     }
 
     /** Nearby-web avoidance: side hazards cause lateral movement only; front hazards cause a jump across. */
+    /**
+     * Smart chooses a low-web-density lane before committing to a chase. If every
+     * nearby lane is webbed, it makes a timed forward jump to try to cross the
+     * immediate web instead of repeatedly walking into it.
+     */
+    private static void dodgeSmartCobwebs(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (state.smartWebJumpCooldown > 0) state.smartWebJumpCooldown--;
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        if (toward.lengthSquared() < 1.0E-5) return;
+        toward = toward.normalize();
+        Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
+        Vec3d[] lanes = new Vec3d[] {
+            toward, toward.add(side.multiply(0.65)).normalize(),
+            toward.subtract(side.multiply(0.65)).normalize(),
+            side, side.multiply(-1.0),
+            toward.multiply(-1.0).add(side.multiply(0.65)).normalize(),
+            toward.multiply(-1.0).subtract(side.multiply(0.65)).normalize(),
+            toward.multiply(-1.0)
+        };
+        double[] deviation = new double[] {0.0, 0.35, 0.35, 0.9, 0.9, 1.2, 1.2, 1.5};
+        int bestIndex = 0;
+        int bestWebScore = Integer.MAX_VALUE;
+        double bestScore = Double.MAX_VALUE;
+        int[] scores = new int[lanes.length];
+        for (int i = 0; i < lanes.length; i++) {
+            scores[i] = smartWebLaneScore(bot, lanes[i]);
+            double score = scores[i] * 8.0 + deviation[i];
+            if (score < bestScore) {
+                bestScore = score;
+                bestWebScore = scores[i];
+                bestIndex = i;
+            }
+        }
+        boolean directWebAhead = hasSmartWebAtDistance(bot, toward, 0.85, 1.45);
+        boolean everyLaneBlocked = bestWebScore > 0;
+        if (directWebAhead && everyLaneBlocked && state.smartWebJumpCooldown <= 0
+            && bot.isOnGround() && !bot.isTouchingWater() && !bot.isClimbing()) {
+            bot.jump();
+            state.smartWebJumpCooldown = 12;
+            bot.setVelocity(toward.x * 0.24, bot.getVelocity().y, toward.z * 0.24);
+            bot.setSprinting(true);
+            return;
+        }
+        if (bestWebScore > 0 || scores[0] > 0) {
+            Vec3d chosen = lanes[bestIndex].multiply(0.28);
+            Vec3d safe = chooseSafeCombatVelocity(bot, chosen);
+            if (safe != null && smartWebLaneScore(bot, safe.normalize()) == 0) {
+                bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+                bot.setSprinting(true);
+            } else if (directWebAhead && everyLaneBlocked && bot.isOnGround()
+                && state.smartWebJumpCooldown <= 0) {
+                bot.jump();
+                state.smartWebJumpCooldown = 12;
+                bot.setVelocity(toward.x * 0.24, bot.getVelocity().y, toward.z * 0.24);
+            } else {
+                bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
+                bot.setSprinting(false);
+            }
+        }
+    }
+
+    private static int smartWebLaneScore(ServerPlayerEntity bot, Vec3d direction) {
+        var world = bot.getEntityWorld();
+        int score = 0;
+        for (double distance : new double[] {0.45, 0.9, 1.35, 1.8, 2.25}) {
+            BlockPos feet = BlockPos.ofFloored(bot.getX() + direction.x * distance,
+                bot.getY(), bot.getZ() + direction.z * distance);
+            for (int y = 0; y <= 1; y++) {
+                if (world.getBlockState(feet.up(y)).isOf(Blocks.COBWEB)) score += 2;
+                for (int[] side : new int[][] {{1,0},{-1,0},{0,1},{0,-1}}) {
+                    BlockPos adjacent = feet.add(side[0], y, side[1]);
+                    if (world.getBlockState(adjacent).isOf(Blocks.COBWEB)) score++;
+                }
+            }
+        }
+        return score;
+    }
+
+    private static boolean hasSmartWebAtDistance(ServerPlayerEntity bot, Vec3d direction,
+                                                  double minimum, double maximum) {
+        var world = bot.getEntityWorld();
+        for (double distance = minimum; distance <= maximum; distance += 0.2) {
+            BlockPos feet = BlockPos.ofFloored(bot.getX() + direction.x * distance,
+                bot.getY(), bot.getZ() + direction.z * distance);
+            if (world.getBlockState(feet).isOf(Blocks.COBWEB)
+                || world.getBlockState(feet.up()).isOf(Blocks.COBWEB)) return true;
+        }
+        return false;
+    }
+
     private static void dodgeNearbyCobweb(ServerPlayerEntity bot, State state) {
         if (state.cobwebDodgeCooldown > 0) {
             state.cobwebDodgeCooldown--;
