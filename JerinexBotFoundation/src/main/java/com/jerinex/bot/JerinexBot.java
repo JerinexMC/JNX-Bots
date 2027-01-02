@@ -1,6 +1,7 @@
 package com.jerinex.bot;
 
 import com.jerinex.bot.bot.BotManager;
+import com.jerinex.bot.bot.AudienceController;
 import com.jerinex.bot.bot.BotPlacedBlockTracker;
 import com.jerinex.bot.bot.MaceController;
 import com.jerinex.bot.bot.MaceThreatController;
@@ -80,6 +81,9 @@ public final class JerinexBot implements ModInitializer {
                 && source.getAttacker() instanceof LivingEntity attacker) {
                 BotAiController.recordDamage(bot, attacker, blocked);
             }
+            if (entity instanceof ServerPlayerEntity victim && source.getAttacker() instanceof LivingEntity attacker) {
+                AudienceController.onCombat(victim, attacker);
+            }
         });
         ServerEntityEvents.ENTITY_LOAD.register((entity, world) -> {
             if (entity instanceof WindChargeEntity windCharge) {
@@ -100,6 +104,7 @@ public final class JerinexBot implements ModInitializer {
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> BotManager.removeAll());
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             BotManager.tick(server);
+            AudienceController.tick(server);
             JumpController.tick(server);
             BotAiController.tick(server);
         });
