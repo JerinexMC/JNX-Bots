@@ -53,8 +53,8 @@ public final class BotManager {
         String key = normalize(name);
         String normalizedDifficulty = difficulty == null ? "default" : difficulty.toLowerCase(Locale.ROOT);
         if (normalizedDifficulty.equals("normal")) normalizedDifficulty = "easy";
-        if (!java.util.Set.of("default", "easy", "normal", "medium", "hard", "nn").contains(normalizedDifficulty)) {
-            throw new IllegalArgumentException("Difficulty must be easy, medium, or hard.");
+        if (!java.util.Set.of("default", "easy", "normal", "medium", "hard", "smart", "nn").contains(normalizedDifficulty)) {
+            throw new IllegalArgumentException("Difficulty must be easy, medium, hard, smart, or default.");
         }
         if (BOTS.containsKey(key) || PENDING.containsKey(key)) {
             throw new IllegalArgumentException("A JNX bot with that name is already registered.");
