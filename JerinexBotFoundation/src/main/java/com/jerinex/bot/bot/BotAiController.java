@@ -1159,6 +1159,7 @@ public final class BotAiController {
                         state.smartLastHitDistance = distance;
                         state.smartEncounterHits++;
                         state.smartHitsSinceShield++;
+                        state.smartStrafeTicks = 0;
                         state.smartHitStrafeTicks = 4;
                         if (state.smartAnnoyingTicks > 0) {
                             state.smartAnnoyingHits++;
@@ -2309,6 +2310,10 @@ public final class BotAiController {
                 state.smartStrafeTicks--;
                 return;
             }
+            if (state.smartArmorBreakTicks > 0 && distance >= 3.5
+                && state.smartBackTicks <= 0 && RANDOM.nextFloat() < 0.12f) {
+                state.smartBackTicks = 5 + RANDOM.nextInt(4);
+            }
             Vec3d targetVelocity = target.getVelocity();
             Vec3d awayDirection = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
             if (awayDirection.lengthSquared() > 1.0E-5) {
@@ -2345,7 +2350,7 @@ public final class BotAiController {
             if (distance <= 4.0 && state.smartSpinTicks == 0 && state.smartLongSpinTicks == 0
                 && !state.botShielding && !state.autoEating && RANDOM.nextFloat() < 0.0035f) {
                 state.smartSpinTicks = 10;
-                if (RANDOM.nextFloat() < 0.20f) state.smartLongSpinTicks = 40;
+                if (RANDOM.nextFloat() < 0.20f) state.smartLongSpinTicks = 30;
                 equipBestAxe(bot);
                 moveForwardLookingBack(bot, target);
                 return;
