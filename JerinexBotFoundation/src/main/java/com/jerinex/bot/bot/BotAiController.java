@@ -297,6 +297,8 @@ public final class BotAiController {
         float smartPreviousTargetHealth = -1.0f;
         int smartEncounterHits;
         int smartPostHitRetreatTicks;
+        boolean smartForceWindHealEat;
+        boolean smartWindHealCloseRange;
         long smartLastHitTick = -1000;
         double smartLastHitDistance;
     }
@@ -1171,6 +1173,7 @@ public final class BotAiController {
                         if (bot.getHealth() <= 8.0f || bot.getHealth() <= target.getHealth() - 2.0f) {
                             state.smartPostHitRetreatTicks = 20;
                             state.windChargeAttackPending = true;
+                            state.smartForceWindHealEat = true;
                         }
                         if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks = 0;
                     }
@@ -1549,6 +1552,8 @@ public final class BotAiController {
         if (placed == 0) return false;
         state.smartWebHealCooldown = 100;
         state.windChargeAttackPending = true;
+        state.smartForceWindHealEat = true;
+        state.smartWindHealCloseRange = Math.sqrt(bot.squaredDistanceTo(target)) <= 3.0;
         state.smartPostHitRetreatTicks = 20;
         return true;
     }
@@ -2736,7 +2741,9 @@ public final class BotAiController {
             boolean lowArmor = hasArmorPieceAtOrBelowDurability(bot, 0.20);
             // Healing launches are a separate, more reliable action than offensive
             // wind-charge-away attacks. If food is needed, prefer a vertical launch.
-            boolean preEatCharge = needsFood && hasWindChargeInInventory(bot)
+            boolean smartForceEat = isSmart(bot) && state.smartForceWindHealEat
+                && hasFoodInInventory(bot);
+            boolean preEatCharge = (needsFood || smartForceEat) && hasWindChargeInInventory(bot)
                 && serverTick >= state.nextWindchargeHealTick;
             boolean comboCharge = state.windChargeAttackPending && distance <= 4.0
                 && !isCobwebbed(target) && target.getHealth() > bot.getHealth()
@@ -2760,6 +2767,10 @@ public final class BotAiController {
             }
             state.windHealSlot = chargeSlot;
             state.windHealThenEat = preEatCharge;
+            if (preEatCharge && isSmart(bot)) {
+                state.smartWindHealCloseRange = distance <= 3.0;
+                state.smartForceWindHealEat = false;
+            }
             state.windHealGroundEatUsed = false;
             state.windChargeAttackPending = false;
             if (preEatCharge && bot.isTouchingWater()) {
@@ -2851,7 +2862,7 @@ public final class BotAiController {
         if (state.windHealPhase == 6) {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
             if (--state.windHealTicks > 0) return true;
-            state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(3);
+            state.windHealFoodUsesRemaining = isSmart(bot) ? 1 + RANDOM.nextInt(4) : 1 + RANDOM.nextInt(3);
             state.windHealPhase = 3;
             return true;
         }
@@ -2865,12 +2876,17 @@ public final class BotAiController {
                 finishWindchargeHeal(bot, state);
                 return false;
             }
-            state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+            state.windHealFoodUsesRemaining = isSmart(bot) ? 1 + RANDOM.nextInt(4) : 1 + RANDOM.nextInt(2);
             state.windHealPhase = 3;
             return true;
         }
 
         if (state.windHealPhase == 3) {
+            if (isSmart(bot) && state.smartWindHealCloseRange
+                && (bot.getHealth() >= 17.0f || bot.getHungerManager().getFoodLevel() >= 20)) {
+                finishWindchargeHeal(bot, state);
+                return false;
+            }
             if (bot.isUsingItem()) {
                 if (bot.isTouchingWater()) moveUnderwaterForwardDown(bot);
                 else moveForwardLookingBack(bot, target);
