@@ -277,6 +277,12 @@ public final class BotAiController {
         long goldenAppleAggroUntil;
         int smartBackTicks;
         int smartSpinTicks;
+        int smartLongSpinTicks;
+        int smartAnnoyingTicks;
+        int smartAnnoyingHits;
+        int smartAnnoyingHitsRequired = 2 + RANDOM.nextInt(2);
+        int smartWebHealCooldown;
+        boolean smartWasCobwebbed;
         int smartStrafeTicks;
         int smartShieldTicks;
         int smartShieldCooldown;
@@ -644,6 +650,9 @@ public final class BotAiController {
             // Give survival healing first refusal. Otherwise a shield/cobweb mace
             // opportunity can repeatedly take ownership before the wind-charge heal
             // ever gets a chance to start or finish.
+            if (isSmart(bot) && state.smartWebHealCooldown > 0) state.smartWebHealCooldown--;
+            if (isSmart(bot) && bot.getHealth() <= 4.0f && target.getHealth() > bot.getHealth()
+                && state.smartWebHealCooldown <= 0 && tickSmartWebHeal(bot, target, state)) continue;
             if (!trappedTarget && (!isSmart(bot) || bot.getHealth() > 8.0f || state.windChargeAttackPending)
                 && !MaceController.isComboActive(bot) && tickWindchargeHeal(bot, target, state)) continue;
             // Always tick the mace controller: gating this call on already holding a
@@ -885,6 +894,8 @@ public final class BotAiController {
             dodgeNearbyCobweb(bot, state);
             if (smartMode) {
                 if (state.smartShieldCooldown > 0) state.smartShieldCooldown--;
+                if (state.smartAnnoyingTicks > 0) state.smartAnnoyingTicks--;
+                if (state.smartLongSpinTicks > 0) state.smartLongSpinTicks--;
                 if (state.smartLockInTicks > 0) state.smartLockInTicks--;
                 if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks--;
                 int armorPieces = countEquippedArmorPieces(target);
@@ -904,6 +915,7 @@ public final class BotAiController {
                 }
             }
             equipCombatWeapon(bot, target, state);
+            if (smartMode && state.smartAnnoyingTicks > 0) equipBestAxe(bot);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             // A trapped opponent is a damage opportunity, not a utility/shielding window.
             // Clear any active use and force a real sword after all defensive item logic.
@@ -1121,6 +1133,14 @@ public final class BotAiController {
                     if (smartMode && target.getHealth() < targetHealthBeforeAttack) {
                         state.smartEncounterHits++;
                         state.smartHitsSinceShield++;
+                        if (state.smartAnnoyingTicks > 0) {
+                            state.smartAnnoyingHits++;
+                            if (state.smartAnnoyingHits >= state.smartAnnoyingHitsRequired) {
+                                state.smartAnnoyingTicks = 0;
+                                state.smartAnnoyingHits = 0;
+                                equipBestSword(bot);
+                            }
+                        }
                         state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
                         if (target.getHealth() <= 6.0f || targetEatingFood) state.smartLockInTicks = 30;
                         if (bot.getHealth() <= 8.0f || bot.getHealth() <= target.getHealth() - 2.0f) {
@@ -1496,6 +1516,41 @@ public final class BotAiController {
             bot.setCurrentHand(Hand.OFF_HAND);
         }
         if (state.botShielding) state.botShieldTicks++;
+    }
+
+    private static boolean tickSmartWebHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (isCobwebbed(bot) || isCobwebbed(target) || target.distanceTo(bot) > 7.0f) return false;
+        int slot = -1;
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            if (bot.getInventory().getStack(i).isOf(Items.COBWEB)
+                && bot.getInventory().getStack(i).getCount() >= 3) { slot = i; break; }
+        }
+        if (slot < 0) return false;
+        Vec3d velocity = target.getVelocity();
+        Vec3d acceleration = velocity.subtract(state.smartPreviousTargetVelocity);
+        java.util.LinkedHashSet<BlockPos> predictions = new java.util.LinkedHashSet<>();
+        for (int ticks : new int[] {2, 4, 6}) {
+            Vec3d predicted = target.getPos().add(velocity.multiply(ticks))
+                .add(acceleration.multiply(0.5 * ticks * ticks));
+            predictions.add(BlockPos.ofFloored(predicted.x, predicted.y, predicted.z));
+        }
+        int placed = 0;
+        for (BlockPos pos : predictions) {
+            if (placed >= 3) break;
+            if (!bot.getEntityWorld().getBlockState(pos).isReplaceable()
+                || !bot.getEntityWorld().getBlockState(pos.up()).isAir()) continue;
+            if (bot.getEntityWorld().setBlockState(pos, Blocks.COBWEB.getDefaultState(), 3)) {
+                bot.getInventory().getStack(slot).decrement(1);
+                placed++;
+            }
+        }
+        if (placed == 0) return false;
+        bot.getInventory().markDirty();
+        bot.playerScreenHandler.sendContentUpdates();
+        state.smartWebHealCooldown = 100;
+        state.windChargeAttackPending = true;
+        state.smartPostHitRetreatTicks = 20;
+        return true;
     }
 
     private static int countEquippedArmorPieces(LivingEntity entity) {
@@ -2212,12 +2267,13 @@ public final class BotAiController {
                 state.smartBackTicks--;
                 return;
             }
-            if (state.smartSpinTicks > 0) {
-                bot.setYaw(bot.getYaw() + 18.0f);
-                bot.setHeadYaw(yawToTarget(bot, target));
+            if (state.smartSpinTicks > 0 || state.smartLongSpinTicks > 0) {
                 moveForwardLookingBack(bot, target);
-                state.smartSpinTicks--;
-                if (state.smartSpinTicks == 0) equipBestAxe(bot);
+                bot.setYaw(bot.getYaw() + (state.smartLongSpinTicks > 0 ? 18.0f : 36.0f));
+                bot.setHeadYaw(yawToTarget(bot, target));
+                if (state.smartSpinTicks > 0) state.smartSpinTicks--;
+                else state.smartLongSpinTicks--;
+                if (state.smartSpinTicks == 0 && state.smartLongSpinTicks == 0) equipBestAxe(bot);
                 return;
             }
             if (state.smartPostHitRetreatTicks > 0) {
@@ -2225,12 +2281,20 @@ public final class BotAiController {
                 state.smartPostHitRetreatTicks--;
                 return;
             }
-            if (distance <= 4.0 && state.smartSpinTicks == 0 && !state.botShielding
-                && !state.autoEating && RANDOM.nextFloat() < 0.0035f) {
+            if (distance <= 4.0 && state.smartSpinTicks == 0 && state.smartLongSpinTicks == 0
+                && !state.botShielding && !state.autoEating && RANDOM.nextFloat() < 0.0035f) {
                 state.smartSpinTicks = 10;
+                if (RANDOM.nextFloat() < 0.20f) state.smartLongSpinTicks = 40;
                 equipBestAxe(bot);
                 moveForwardLookingBack(bot, target);
                 return;
+            }
+            if (distance <= 3.3 && state.smartAnnoyingTicks <= 0 && !state.autoEating
+                && !state.botShielding && RANDOM.nextFloat() < 0.0015f) {
+                state.smartAnnoyingTicks = 100;
+                state.smartAnnoyingHits = 0;
+                state.smartAnnoyingHitsRequired = 2 + RANDOM.nextInt(2);
+                equipBestAxe(bot);
             }
         }
         boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
