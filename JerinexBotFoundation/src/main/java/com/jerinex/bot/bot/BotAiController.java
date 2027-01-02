@@ -905,7 +905,7 @@ public final class BotAiController {
             }
             boolean priorityAction = hasExternalPriorityAction(bot);
 
-            boolean smartMode = isSmart(bot);
+
             if ((combatDifficulty(bot).equals("hard") || smartMode) && state.firstEncounter
                 && hasAxeInHands(target)) {
                 state.targetAxeHoldTicks++;
