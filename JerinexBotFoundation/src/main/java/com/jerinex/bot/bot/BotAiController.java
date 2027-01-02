@@ -1008,16 +1008,22 @@ public final class BotAiController {
             if (!universalFoodEmergency && !trappedTarget
                 && updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
+            boolean targetCurrentlyEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+            boolean safeFoodWindow = distance >= 8.0 || targetCurrentlyEatingFood
+                || isCobwebbed(target) || isCobwebbed(bot) || bot.getHealth() <= 8.0f;
             boolean foodPriority = (bot.getHungerManager().getFoodLevel() < 20
-                && (bot.getHealth() <= 14.0f
-                    || distance >= 6.0
-                    || (target.isUsingItem() && !target.getActiveItem().isEmpty()
-                        && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
+                && (bot.getHealth() <= 8.0f
+                    || distance >= 8.0
+                    || targetCurrentlyEatingFood
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
                         && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold)))
-                || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot));
-            if (!trappedTarget && !foodPriority && crowdedOpponents && !state.autoEating
-                && !isStandingOnPressurePlate(target)
+                || (bot.getHealth() <= 8.0f && hasGoldenAppleInInventory(bot));
+            // When food is needed at close range, give the existing opponent-web
+            // controller one chance to create space before starting the meal.
+            if (!trappedTarget && !state.autoEating && !isStandingOnPressurePlate(target)
+                && ((foodPriority && distance <= 3.5 && hasCobwebItem(bot))
+                    || (!foodPriority && crowdedOpponents))
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
             boolean emergencyWebFood = trappedTarget && (isCobwebbed(target) || isCobwebbed(bot))
                 && ((bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f)
