@@ -66,7 +66,7 @@ public final class MaceController {
         // Mirror the configured server-side cooldown into Minecraft's native item
         // cooldown manager so the normal white hotbar sweep is visible to clients.
         if (attacker instanceof PlayerEntity player) {
-            player.getItemCooldownManager().set(Items.MACE, Math.max(1, (int)Math.ceil(cooldownMs / 50.0)));
+            player.getItemCooldownManager().set(Items.MACE.getDefaultStack(), Math.max(1, (int)Math.ceil(cooldownMs / 50.0)));
         }
     }
 
@@ -84,8 +84,8 @@ public final class MaceController {
             MACE_COOLDOWN_UNTIL_MS.remove(player.getUuid());
             if (!announce || BotManager.get(player.getName().getString()) != null) continue;
             player.sendMessage(Text.literal("⚒ ᴍᴀᴄᴇ ʀᴇᴀᴅʏ").formatted(Formatting.GRAY), false);
-            player.playSoundToPlayer(SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP,
-                SoundCategory.PLAYERS, 0.65f, 1.35f);
+            player.getEntityWorld().playSound(null, player.getX(), player.getY(), player.getZ(),
+                SoundEvents.ENTITY_EXPERIENCE_ORB_PICKUP, SoundCategory.PLAYERS, 0.65f, 1.35f);
         }
     }
 
