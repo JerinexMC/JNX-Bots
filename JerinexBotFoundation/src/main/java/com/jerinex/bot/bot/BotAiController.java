@@ -549,6 +549,8 @@ public final class BotAiController {
             // the Elytra event. Running combat AI here overwrites its flight input.
             if (JumpController.isElytraActive(bot)) continue;
 
+            // Smart Mending owns the tick while repairing armor; it is limited to Hard/Smart/NN.
+            if (SmartMendingController.tick(bot, getCachedTarget(bot, key(bot.getName().getString())), serverTick)) continue;
             // Keep reusable combat supplies in the hotbar as stacks run low or empty.
             if (serverTick % 5 == 0) InventoryRefillController.tick(bot);
             // End encounters own the entire combat tick: crystal phase, dragon phase,
