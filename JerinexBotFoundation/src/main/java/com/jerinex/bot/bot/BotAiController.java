@@ -3520,14 +3520,11 @@ public final class BotAiController {
                 || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
                 && bot.getHungerManager().getFoodLevel() < 20)
             || goldenAppleReady);
-        // Smart's low-health gamble: when both fighters are at five hearts or less
-        // and within one heart of each other, hold food until the opponent finishes
-        // healing. If that opponent is eating from six blocks away, heal concurrently.
-        // Smart must not sit on food while critically injured waiting for a
-        // speculative equal-health gamble. Survival takes priority over that feint.
+        // Never gamble on an equal-health duel instead of healing. Smart bots
+        // should take a meal as soon as they are at seven hearts or lower and
+        // have food, even when the opponent is nearby or has similar health.
         if (isSmart(bot) && !isCobwebbed(bot) && bot.getHungerManager().getFoodLevel() < 20
-            && bot.getHealth() <= 14.0f && hasFoodInInventory(bot)
-            && (distance >= 6.0 || opponentEating || botOrTargetWebbed || bot.getHealth() <= 8.0f)) {
+            && bot.getHealth() <= 14.0f && hasFoodInInventory(bot)) {
             needsToEat = true;
         }
 
