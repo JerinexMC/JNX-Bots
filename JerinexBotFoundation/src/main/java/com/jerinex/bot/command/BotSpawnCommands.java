@@ -745,6 +745,21 @@ public final class BotSpawnCommands {
         return null;
     }
 
+    /** Select an unused name from the exact username pools used by normal bot spawns. */
+    public static String randomAudienceName(MinecraftServer server) {
+        List<String> available = new ArrayList<>();
+        for (String name : ALL_NAMES) {
+            if (server.getPlayerManager().getPlayer(name) != null) continue;
+            if (BotManager.get(name) != null) continue;
+            if (BotManager.pendingNames().stream().anyMatch(pending -> pending.equalsIgnoreCase(name))) continue;
+            available.add(name);
+        }
+        if (available.isEmpty()) {
+            throw new IllegalStateException("No unused names remain in the configured bot username pools.");
+        }
+        return available.get(ThreadLocalRandom.current().nextInt(available.size()));
+    }
+
     private static List<String> pickNames(int count, String mode, Set<String> alreadyPicked) {
         List<String> preferred = new ArrayList<>();
         switch (mode.toLowerCase(Locale.ROOT)) {
