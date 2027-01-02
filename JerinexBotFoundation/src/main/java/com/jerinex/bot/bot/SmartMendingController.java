@@ -4,6 +4,7 @@ import net.minecraft.enchantment.EnchantmentHelper;
 import net.minecraft.enchantment.Enchantments;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.ExperienceOrbEntity;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.registry.RegistryKeys;
@@ -98,7 +99,8 @@ public final class SmartMendingController {
             }
         }
 
-        if (!hasAnyDamagedMendingArmor(bot)) {
+        if (tick % 2L == 0L) pullNearbyExperienceOrbs(bot);
+        if (allMendingArmorAtTarget(bot, session)) {
             restore(bot, session);
             SESSIONS.remove(id);
             return false;
@@ -204,25 +206,55 @@ public final class SmartMendingController {
         return -1;
     }
 
-    private static void focusLowestDurabilityArmor(ServerPlayerEntity bot, Session session) {
-        double min = Double.MAX_VALUE;
+    private static int repairTarget(Session session) {
+        int smallestMax = Integer.MAX_VALUE;
         for (ItemStack stack : session.originalArmor) {
-            if (!stack.isEmpty() && isMending(bot, stack) && stack.getMaxDamage() > 0 && stack.getDamage() > 0) {
-                min = Math.min(min, (double) (stack.getMaxDamage() - stack.getDamage()) / stack.getMaxDamage());
+            if (!stack.isEmpty() && stack.getMaxDamage() > 0 && EnchantmentHelper.getLevel(net.minecraft.enchantment.Enchantments.MENDING, stack) > 0) smallestMax = Math.min(smallestMax, stack.getMaxDamage());
+        }
+        return smallestMax == Integer.MAX_VALUE ? 0 : Math.min(300, smallestMax);
+    }
+
+    private static boolean allMendingArmorAtTarget(ServerPlayerEntity bot, Session session) {
+        int target = repairTarget(session);
+        if (target <= 0) return true;
+        for (int i = 0; i < ARMOR.length; i++) {
+            ItemStack stack = session.storedSlots[i] >= 0 ? bot.getInventory().getStack(session.storedSlots[i]) : bot.getEquippedStack(ARMOR[i]);
+            if (!stack.isEmpty() && isMending(bot, stack) && stack.getMaxDamage() - stack.getDamage() < target) return false;
+        }
+        return true;
+    }
+
+    private static void focusLowestDurabilityArmor(ServerPlayerEntity bot, Session session) {
+        for (int i = 0; i < ARMOR.length; i++) {
+            ItemStack worn = bot.getEquippedStack(ARMOR[i]);
+            if (!worn.isEmpty() && isMending(bot, worn) && session.storedSlots[i] >= 0) {
+                bot.getInventory().setStack(session.storedSlots[i], worn.copy());
+                bot.equipStack(ARMOR[i], ItemStack.EMPTY);
             }
         }
+        double min = Double.MAX_VALUE;
         for (int i = 0; i < ARMOR.length; i++) {
-            ItemStack stored = session.storedSlots[i] < 0 ? ItemStack.EMPTY
-                : bot.getInventory().getStack(session.storedSlots[i]);
-            if (stored.isEmpty()) continue;
-            double ratio = (double) (stored.getMaxDamage() - stored.getDamage()) / Math.max(1, stored.getMaxDamage());
-            if (isMending(bot, stored) && stored.getDamage() > 0 && ratio <= min + 0.05) {
-                bot.equipStack(ARMOR[i], stored.copy());
-                bot.getInventory().setStack(session.storedSlots[i], ItemStack.EMPTY);
-                session.storedSlots[i] = -1;
-            }
+            int slot = session.storedSlots[i]; if (slot < 0) continue;
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (!stack.isEmpty() && isMending(bot, stack) && stack.getDamage() > 0) min = Math.min(min, (double)(stack.getMaxDamage() - stack.getDamage()) / stack.getMaxDamage());
+        }
+        if (min == Double.MAX_VALUE) return;
+        for (int i = 0; i < ARMOR.length; i++) {
+            int slot = session.storedSlots[i]; if (slot < 0) continue;
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (stack.isEmpty() || !isMending(bot, stack) || stack.getDamage() <= 0) continue;
+            double ratio = (double)(stack.getMaxDamage() - stack.getDamage()) / stack.getMaxDamage();
+            if (ratio <= min + 0.05) { bot.equipStack(ARMOR[i], stack.copy()); bot.getInventory().setStack(slot, ItemStack.EMPTY); session.storedSlots[i] = -1; }
         }
         bot.playerScreenHandler.sendContentUpdates();
+    }
+
+    private static void pullNearbyExperienceOrbs(ServerPlayerEntity bot) {
+        var box = bot.getBoundingBox().expand(4.0);
+        for (ExperienceOrbEntity orb : bot.getEntityWorld().getEntitiesByClass(ExperienceOrbEntity.class, box, ExperienceOrbEntity::isAlive)) {
+            orb.setPosition(bot.getX(), bot.getY() + 0.35, bot.getZ());
+            orb.setVelocity(Vec3d.ZERO);
+        }
     }
 
     private static void moveAndAim(ServerPlayerEntity bot, LivingEntity target) {
