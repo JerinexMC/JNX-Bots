@@ -147,11 +147,10 @@ public final class AdvancedChaseController {
         }
         state.nextRouteCheck = tick + 3;
 
-        if (shouldSelfWaterCrawl(bot, target, state)) {
-            moveAlongMiningRoute(bot, target, state);
-            return true;
-        }
-        if (state.waterCrawlActive && !hasLowCeilingAhead(bot, target)) cleanupSelfWaterCrawl(bot, state);
+        // Do not create a stationary water source to crawl through low ceilings.
+        // That source can keep the bot's swim state active after the route changes
+        // and make it circle the placed water instead of resuming combat.
+        if (state.waterCrawlActive) cleanupSelfWaterCrawl(bot, state);
 
         if (target.getY() > bot.getY() + 1.4) {
             if (state.upwardJumpTick < 0L && bot.isOnGround()
