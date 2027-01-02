@@ -593,6 +593,7 @@ public final class BotAiController {
                 if (!criticalFoodPriority) {
                     if (CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
                     if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
+                    if (isSmart(bot) && isCobwebbed(bot) && trySmartNaturalWebEscape(bot)) continue;
                     if (CobwebController.tickWateringAway(bot, combatDifficulty(bot),
                         serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
                     if (IncomingWindchargeController.tick(bot, serverTick)) continue;
@@ -1114,6 +1115,10 @@ public final class BotAiController {
                         state.smartHitsSinceShield++;
                         state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
                         if (target.getHealth() <= 6.0f || targetEatingFood) state.smartLockInTicks = 30;
+                        if (bot.getHealth() <= 8.0f || bot.getHealth() <= target.getHealth() - 2.0f) {
+                            state.smartPostHitRetreatTicks = 20;
+                            state.windChargeAttackPending = true;
+                        }
                         if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks = 0;
                     }
                     if (target.getHealth() < targetHealthBeforeAttack && state.backstabPositioned) {
@@ -1483,6 +1488,30 @@ public final class BotAiController {
             bot.setCurrentHand(Hand.OFF_HAND);
         }
         if (state.botShielding) state.botShieldTicks++;
+    }
+
+    private static boolean trySmartNaturalWebEscape(ServerPlayerEntity bot) {
+        var world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        Vec3d[] directions = new Vec3d[] {
+            new Vec3d(1, 0, 0), new Vec3d(-1, 0, 0),
+            new Vec3d(0, 0, 1), new Vec3d(0, 0, -1)
+        };
+        for (Vec3d direction : directions) {
+            BlockPos next = feet.add((int) direction.x, 0, (int) direction.z);
+            BlockPos nextHead = next.up();
+            if (world.getBlockState(next).isOf(Blocks.COBWEB)
+                || world.getBlockState(nextHead).isOf(Blocks.COBWEB)
+                || !world.getBlockState(next).getCollisionShape(world, next).isEmpty()
+                || !world.getBlockState(nextHead).getCollisionShape(world, nextHead).isEmpty()) continue;
+            Vec3d movement = direction.multiply(0.16);
+            Vec3d safe = chooseSafeCombatVelocity(bot, movement);
+            if (safe == null) continue;
+            bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+            bot.setSprinting(true);
+            return true;
+        }
+        return false;
     }
 
     private static void updateSmartShielding(ServerPlayerEntity bot, LivingEntity target, State state,
@@ -3052,6 +3081,13 @@ public final class BotAiController {
         boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
                 || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
             && bot.getHungerManager().getFoodLevel() < 20;
+        // Smart's low-health gamble: when both fighters are at five hearts or less
+        // and within one heart of each other, hold food until the opponent finishes
+        // healing. If that opponent is eating from six blocks away, heal concurrently.
+        boolean smartGamble = isSmart(bot) && bot.getHealth() <= 10.0f && target.getHealth() <= 10.0f
+            && Math.abs(bot.getHealth() - target.getHealth()) <= 2.0f;
+        if (smartGamble && !(opponentEating && distance >= 6.0)
+            && target.getHealth() < target.getMaxHealth()) needsToEat = false;
 
         if (bot.isTouchingWater() && needsToEat && hasFoodInInventory(bot) && !bot.isUsingItem()) {
             if (!state.underwaterEatPreparing) {
