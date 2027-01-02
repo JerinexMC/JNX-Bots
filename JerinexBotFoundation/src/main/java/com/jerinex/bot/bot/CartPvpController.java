@@ -3,7 +3,6 @@ package com.jerinex.bot.bot;
 import net.minecraft.block.Blocks;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.entity.Entity;
-import net.minecraft.entity.boss.dragon.EnderDragonEntity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.vehicle.TntMinecartEntity;
 import net.minecraft.item.ItemStack;
@@ -249,7 +248,7 @@ public final class CartPvpController {
         int baseZ = MathHelper.floor(predicted.z);
         BlockPos best = null;
         double bestDistance = Double.MAX_VALUE;
-        int maxDown = target instanceof EnderDragonEntity ? 12 : 3;
+        int maxDown = 3;
         for (int x = -1; x <= 1; x++) {
             for (int z = -1; z <= 1; z++) {
                 for (int down = 1; down <= maxDown; down++) {
