@@ -155,15 +155,12 @@ public final class MaceController {
                 equipBestSword(bot, server);
                 return false;
             }
+            // The axe hit was issued on the previous tick. Switch to the mace
+            // and issue its attack now; do not add a second idle tick to the slam.
             equip(bot, server, Items.MACE);
-            state.phase = 3;
-            state.actionTick = tick + 1;
-            return true;
-        }
-        if (state.phase == 3 && tick >= state.actionTick) {
             if (!bot.isOnGround() && bot.getVelocity().y < 0.0
                 && bot.squaredDistanceTo(target) <= 9.0 && bot.getMainHandStack().isOf(Items.MACE)
-                && !isMaceCoolingDown(bot)) {
+                && !isMaceCoolingDown(bot) && bot.fallDistance > 1.5f) {
                 face(bot, target);
                 heroAttack(bot, target, server);
             }
