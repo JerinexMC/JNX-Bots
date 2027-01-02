@@ -1010,8 +1010,6 @@ public final class BotAiController {
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
             boolean targetCurrentlyEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
-            boolean safeFoodWindow = distance >= 8.0 || targetCurrentlyEatingFood
-                || isCobwebbed(target) || isCobwebbed(bot) || bot.getHealth() <= 8.0f;
             boolean foodPriority = (bot.getHungerManager().getFoodLevel() < 20
                 && (bot.getHealth() <= 8.0f
                     || distance >= 8.0
