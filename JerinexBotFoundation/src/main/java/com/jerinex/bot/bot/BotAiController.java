@@ -297,6 +297,8 @@ public final class BotAiController {
         float smartPreviousTargetHealth = -1.0f;
         int smartEncounterHits;
         int smartPostHitRetreatTicks;
+        long smartLastHitTick = -1000;
+        double smartLastHitDistance;
     }
 
     public static boolean isCombatTargetAllowed(LivingEntity target) {
@@ -609,7 +611,19 @@ public final class BotAiController {
                             if (tickSmartWebPunish(bot, target, priorState)) continue;
                         }
                     }
-                    if (CobwebController.tickWateringAway(bot, combatDifficulty(bot),
+                    boolean smartWateringAllowed = true;
+                    if (isSmart(bot)) {
+                        boolean bothWebbedClose = target != null && isCobwebbed(bot) && isCobwebbed(target)
+                            && priorDistance <= 3.0;
+                        boolean justLandedLongHit = priorState != null
+                            && serverTick - priorState.smartLastHitTick <= 2
+                            && priorState.smartLastHitDistance >= 2.6;
+                        boolean closeShielding = target != null && priorDistance <= 3.0
+                            && target.isBlocking() && RANDOM.nextFloat() < 0.35f;
+                        smartWateringAllowed = !bothWebbedClose && !justLandedLongHit
+                            && (priorDistance >= 3.1 || closeShielding);
+                    }
+                    if (smartWateringAllowed && CobwebController.tickWateringAway(bot, combatDifficulty(bot),
                         serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
                     if (IncomingWindchargeController.tick(bot, serverTick)) continue;
                 }
@@ -1139,6 +1153,8 @@ public final class BotAiController {
                         state.botShielding = false;
                     }
                     if (smartMode && target.getHealth() < targetHealthBeforeAttack) {
+                        state.smartLastHitTick = serverTick;
+                        state.smartLastHitDistance = distance;
                         state.smartEncounterHits++;
                         state.smartHitsSinceShield++;
                         state.smartHitStrafeTicks = 4;
