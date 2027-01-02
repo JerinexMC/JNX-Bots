@@ -608,7 +608,7 @@ public final class BotAiController {
                     if (isSmart(bot) && isCobwebbed(bot) && trySmartNaturalWebEscape(bot)) continue;
                     if (isSmart(bot) && priorState != null) {
                         if (isCobwebbed(bot)) priorState.smartWasCobwebbed = true;
-                        else if (priorState.smartWasCobwebbed) {
+                        else if (priorState.smartWasCobwebbed && hasItem(bot, "water_bucket")) {
                             priorState.smartWasCobwebbed = false;
                             if (tickSmartWebPunish(bot, target, priorState)) continue;
                         }
