@@ -19,6 +19,7 @@ public final class AudienceController {
                           int jumpCooldown) {}
     private static final Map<UUID, Viewer> VIEWERS = new HashMap<>();
     private static final Map<UUID, Long> RECENT_COMBAT = new HashMap<>();
+    private static final Map<UUID, Long> LAST_JUMP = new HashMap<>();
     private static final String ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
 
     private AudienceController() {}
@@ -103,7 +104,7 @@ public final class AudienceController {
         for (Viewer viewer : VIEWERS.values()) {
             if (viewer.world() != victim.getEntityWorld()) continue;
             if (viewer.center().squaredDistanceTo(victim.getPos()) <= (viewer.radius() + 5) * (viewer.radius() + 5))
-                RECENT_COMBAT.put(viewer.player().getUuid(), now);
+                RECENT_COMBAT.put(viewer.player().getUuid(), now + ThreadLocalRandom.current().nextLong(120, 1100));
         }
     }
 
@@ -115,6 +116,7 @@ public final class AudienceController {
             if (online != spectator || !spectator.isAlive()) {
                 VIEWERS.remove(spectator.getUuid());
                 RECENT_COMBAT.remove(spectator.getUuid());
+                LAST_JUMP.remove(spectator.getUuid());
                 continue;
             }
             List<ServerPlayerEntity> fighters = server.getPlayerManager().getPlayerList().stream()
@@ -151,11 +153,14 @@ public final class AudienceController {
             }
 
             Long combatAt = RECENT_COMBAT.get(spectator.getUuid());
-            int cooldown = viewer.jumpCooldown();
-            if (combatAt != null && now - combatAt < 1700 && spectator.isOnGround()
-                && ThreadLocalRandom.current().nextInt(100) < 14) {
+            long lastJump = LAST_JUMP.getOrDefault(spectator.getUuid(), 0L);
+            long cooldownMs = viewer.jumpCooldown() * 50L;
+            if (combatAt != null && now >= combatAt && now - combatAt < 1700
+                && now - lastJump >= cooldownMs && spectator.isOnGround()
+                && ThreadLocalRandom.current().nextInt(100) < 18) {
                 spectator.setVelocity(spectator.getVelocity().x, 0.42, spectator.getVelocity().z);
                 spectator.velocityModified = true;
+                LAST_JUMP.put(spectator.getUuid(), now);
             }
         }
         RECENT_COMBAT.entrySet().removeIf(e -> now - e.getValue() > 2500);
@@ -172,6 +177,7 @@ public final class AudienceController {
         }
         VIEWERS.clear();
         RECENT_COMBAT.clear();
+        LAST_JUMP.clear();
         return removed;
     }
 
