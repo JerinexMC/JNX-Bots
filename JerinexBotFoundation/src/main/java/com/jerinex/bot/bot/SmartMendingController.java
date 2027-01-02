@@ -125,10 +125,21 @@ public final class SmartMendingController {
                 else session.useAccumulator = Math.min(session.useAccumulator, 19);
             }
         }
-        // If the offhand stack ran out, finish safely and return every stored item.
+        // Refill from another inventory stack before ending the repair session.
         if (!bot.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE) || bot.getOffHandStack().isEmpty()) {
-            restore(bot, session);
-            SESSIONS.remove(bot.getUuid());
+            int nextBottleSlot = findBottleSlot(bot);
+            if (nextBottleSlot >= 0 && nextBottleSlot != bot.getInventory().getSelectedSlot()) {
+                ItemStack nextBottles = bot.getInventory().getStack(nextBottleSlot).copy();
+                bot.getInventory().setStack(nextBottleSlot, ItemStack.EMPTY);
+                if (session.bottleSlot >= 0 && session.bottleSlot < bot.getInventory().size()) {
+                    bot.getInventory().setStack(session.bottleSlot, ItemStack.EMPTY);
+                }
+                session.bottleSlot = nextBottleSlot;
+                bot.equipStack(EquipmentSlot.OFFHAND, nextBottles);
+            } else {
+                restore(bot, session);
+                SESSIONS.remove(bot.getUuid());
+            }
         }
         return true;
     }
