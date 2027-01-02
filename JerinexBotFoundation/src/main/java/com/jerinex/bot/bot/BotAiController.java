@@ -979,7 +979,8 @@ public final class BotAiController {
                 // Keep emergency eating available while the opponent is webbed.
                 // Otherwise the bot still commits to the trapped-target punish.
                 boolean emergencyWebFood = (isCobwebbed(target) || isCobwebbed(bot))
-                    && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 8.0f
+                    && ((bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f)
+                        || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)))
                     && hasFoodInInventory(bot);
                 boolean activeFood = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
                     && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
@@ -1007,25 +1008,27 @@ public final class BotAiController {
                 && updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
             boolean foodPriority = (bot.getHungerManager().getFoodLevel() < 20
-                && (bot.getHealth() <= 12.0f
-                    || (bot.getHealth() <= 10.0f && countNearbyOpponents(bot, 4.0) >= 2)
+                && (bot.getHealth() <= 14.0f
                     || distance >= 6.0
                     || (target.isUsingItem() && !target.getActiveItem().isEmpty()
                         && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
-                        && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold))
+                        && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold)))
                 || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot));
             if (!trappedTarget && !foodPriority && crowdedOpponents && !state.autoEating
                 && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
             boolean emergencyWebFood = trappedTarget && (isCobwebbed(target) || isCobwebbed(bot))
-                && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 8.0f
+                && ((bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f)
+                    || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)))
                 && hasFoodInInventory(bot);
             if (foodPriority && MaceController.isComboActive(bot)) {
                 MaceController.cancel(bot, server);
             }
-            if ((!trappedTarget || emergencyWebFood) && (!MaceController.isComboActive(bot) || foodPriority)
-                && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
+            if ((!trappedTarget || emergencyWebFood || foodPriority)
+                && (!MaceController.isComboActive(bot) || foodPriority)
+                && (!bot.getMainHandStack().isOf(Items.MACE) || foodPriority)
+                && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
             if (!trappedTarget && !foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
