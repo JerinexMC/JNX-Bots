@@ -169,7 +169,10 @@ public final class CobwebController {
                 && world.setBlockState(pending.pos(), Blocks.COBWEB.getDefaultState())) {
                 BotPlacedBlockTracker.record(world, pending.pos());
                 ItemStack web = inventory.getStack(pending.hotbarSlot());
-                if (!web.isEmpty() && Registries.ITEM.getId(web.getItem()).getPath().equals("cobweb")) web.decrement(1);
+                if (!web.isEmpty() && Registries.ITEM.getId(web.getItem()).getPath().equals("cobweb")) {
+                    web.decrement(1);
+                    inventory.markDirty();
+                }
                 world.playSound(null, pending.pos(), SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 0.9f, 0.92f + RANDOM.nextFloat() * 0.16f);
             }
             inventory.setSelectedSlot(pending.previousSlot());
@@ -1113,6 +1116,7 @@ public final class CobwebController {
             stack.decrement(used);
             amount -= used;
         }
+        bot.getInventory().markDirty();
     }
 
     private static void moveBackwardAndJump(ServerPlayerEntity bot) {
