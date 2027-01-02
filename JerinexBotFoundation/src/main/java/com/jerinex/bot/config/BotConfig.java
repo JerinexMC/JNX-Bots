@@ -105,13 +105,19 @@ public final class BotConfig {
                 profile.swordAutoAttackRange = 2.5;
                 profile.firstEncounterDelayMinMs = 285; profile.firstEncounterDelayMaxMs = 315;
             }
-            case "hard" -> {
+            case "hard", "smart" -> {
                 profile.strafing = true; profile.uppercut = true; profile.sideHits = true;
                 profile.jukes = true; profile.backawayJuke = true; profile.hitSelect = true;
                 profile.jumpReset = true; profile.fallingSprintHitTech = true;
                 profile.disengaging = true; profile.sneakHit = true;
                 profile.swordAutoAttackRange = 3.0;
                 profile.firstEncounterDelayMinMs = 270; profile.firstEncounterDelayMaxMs = 270;
+                if (difficulty.equals("smart")) {
+                    profile.pCrit = true;
+                    profile.uppercut = false;
+                    profile.backawayJuke = true;
+                    profile.strafing = true;
+                }
             }
             default -> { return INSTANCE; }
         }
