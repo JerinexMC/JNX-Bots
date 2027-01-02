@@ -227,12 +227,20 @@ public final class SmartMendingController {
             Vec3d motion = away.multiply(0.20).add(side).normalize().multiply(0.22);
             bot.setVelocity(motion.x, bot.getVelocity().y, motion.z);
             bot.setSprinting(true);
-            bot.setYaw(bot.getYaw());
+
+            // Keep visual contact with the opponent while moving away/sideways.
+            // Do not force the camera toward the ground during mending.
+            Vec3d look = target.getEyePos().subtract(bot.getEyePos());
+            double horizontal = Math.sqrt(look.x * look.x + look.z * look.z);
+            float yaw = (float) (Math.toDegrees(Math.atan2(look.z, look.x)) - 90.0);
+            float pitch = (float) -Math.toDegrees(Math.atan2(look.y, horizontal));
+            bot.setYaw(yaw);
+            bot.setHeadYaw(yaw);
+            bot.setPitch(pitch);
         } else {
             bot.setSprinting(true);
         }
         bot.setJumping(false);
-        bot.setPitch(82.0f);
         bot.velocityModified = true;
     }
 
