@@ -1569,7 +1569,7 @@ public final class BotAiController {
         Vec3d acceleration = velocity.subtract(state.smartPreviousTargetVelocity);
         java.util.LinkedHashSet<BlockPos> predictions = new java.util.LinkedHashSet<>();
         for (int ticks : new int[] {2, 4, 6}) {
-            Vec3d predicted = target.getPos().add(velocity.multiply(ticks))
+            Vec3d predicted = new Vec3d(target.getX(), target.getY(), target.getZ()).add(velocity.multiply(ticks))
                 .add(acceleration.multiply(0.5 * ticks * ticks));
             predictions.add(BlockPos.ofFloored(predicted.x, predicted.y, predicted.z));
         }
