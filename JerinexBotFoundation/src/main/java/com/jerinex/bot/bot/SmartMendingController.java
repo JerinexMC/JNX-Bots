@@ -71,6 +71,7 @@ public final class SmartMendingController {
             SESSIONS.put(bot.getUuid(), session);
         }
 
+        boolean justCreated = session == null;
         double distance = target == null || !target.isAlive()
             ? Double.POSITIVE_INFINITY : Math.sqrt(bot.squaredDistanceTo(target));
         if (target != null && target.isAlive() && distance <= 3.0) {
@@ -84,13 +85,17 @@ public final class SmartMendingController {
         }
 
         if (session.interrupted && target != null && target.isAlive()
-            && opponentHasLowerMendingArmor(target, mending, lowestRemaining(session.armor))) {
+            && opponentHasLowerMendingArmor(target, lowestRemaining(session.armor))) {
             restore(bot, session);
             SESSIONS.remove(bot.getUuid());
             return false;
         }
 
-        if (target != null && target.isAlive() && distance <= 3.0) return false;
+        if (target != null && target.isAlive() && distance < 4.0
+            && (justCreated || session.interrupted)) {
+            retreatOrPearl(bot, target, tick);
+            return true;
+        }
         if (!session.prepared) {
             if (!prepare(bot, session)) {
                 restore(bot, session);
@@ -164,6 +169,7 @@ public final class SmartMendingController {
     private static boolean prepare(ServerPlayerEntity bot, Session session) {
         int bottle = findBottleSlot(bot);
         if (bottle < 0) return false;
+        session.mainhandStoredSlot = -1;
         session.originalSelectedSlot = bot.getInventory().getSelectedSlot();
         session.originalOffhand = bot.getOffHandStack().copy();
         session.originalMainhand = bot.getMainHandStack().copy();
@@ -286,8 +292,7 @@ public final class SmartMendingController {
         return lowest == Integer.MAX_VALUE ? -1 : lowest;
     }
 
-    private static boolean opponentHasLowerMendingArmor(LivingEntity target,
-            RegistryEntry<Enchantment> mending, int botLowest) {
+    private static boolean opponentHasLowerMendingArmor(LivingEntity target, int botLowest) {
         if (botLowest < 0) return false;
         for (EquipmentSlot slot : ARMOR_SLOTS) {
             ItemStack stack = target.getEquippedStack(slot);
