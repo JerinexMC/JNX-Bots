@@ -291,8 +291,8 @@ public final class MaceController {
                             return true;
                         }
                         if (tick < combo.actionAt) return true;
-                        // Allow three complete server ticks for the inventory/hotbar
-                        // swap to settle before attempting the mace strike.
+                        // The hotbar change has had one complete server tick to settle;
+                        // strike now, before the falling window closes.
                         if (bot.getMainHandStack().isOf(Items.MACE)
                             && !bot.isOnGround() && bot.getVelocity().y < 0.0
                             && bot.fallDistance > 1.5f) {
