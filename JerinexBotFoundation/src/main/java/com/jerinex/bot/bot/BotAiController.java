@@ -278,6 +278,7 @@ public final class BotAiController {
         int smartBackTicks;
         int smartSpinTicks;
         int smartLongSpinTicks;
+        boolean smartSpinAxePending;
         int smartAnnoyingTicks;
         int smartAnnoyingHits;
         int smartAnnoyingHitsRequired = 2 + RANDOM.nextInt(2);
@@ -940,7 +941,7 @@ public final class BotAiController {
                 }
             }
             equipCombatWeapon(bot, target, state);
-            if (smartMode && state.smartAnnoyingTicks > 0) equipBestAxe(bot);
+            if (smartMode && (state.smartAnnoyingTicks > 0 || state.smartSpinAxePending)) equipBestAxe(bot);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             // A trapped opponent is a damage opportunity, not a utility/shielding window.
             // Clear any active use and force a real sword after all defensive item logic.
@@ -1156,6 +1157,10 @@ public final class BotAiController {
                         state.botShielding = false;
                     }
                     if (smartMode && target.getHealth() < targetHealthBeforeAttack) {
+                        if (state.smartSpinAxePending) {
+                            state.smartSpinAxePending = false;
+                            equipBestSword(bot);
+                        }
                         state.smartLastHitTick = serverTick;
                         state.smartLastHitDistance = distance;
                         state.smartEncounterHits++;
@@ -2342,7 +2347,10 @@ public final class BotAiController {
                 bot.setHeadYaw(yawToTarget(bot, target));
                 if (state.smartSpinTicks > 0) state.smartSpinTicks--;
                 else state.smartLongSpinTicks--;
-                if (state.smartSpinTicks == 0 && state.smartLongSpinTicks == 0) equipBestAxe(bot);
+                if (state.smartSpinTicks == 0 && state.smartLongSpinTicks == 0) {
+                    state.smartSpinAxePending = true;
+                    equipBestAxe(bot);
+                }
                 return;
             }
             if (state.smartPostHitRetreatTicks > 0) {
