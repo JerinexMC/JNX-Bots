@@ -75,7 +75,7 @@ public final class SmartMendingController {
 
         double distance = target == null || !target.isAlive()
             ? Double.POSITIVE_INFINITY : Math.sqrt(bot.squaredDistanceTo(target));
-        if (target != null && target.isAlive() && distance <= 3.0) {
+        if (target != null && target.isAlive() && distance <= 4.0) {
             if (session.prepared) restore(bot, session);
             session.interrupted = true;
             session.activePiece = -1;
@@ -377,8 +377,20 @@ public final class SmartMendingController {
             if (session.bottleSlot >= 0 && session.bottleSlot < bot.getInventory().size()) {
                 bot.getInventory().setStack(session.bottleSlot, bottles);
             }
-            if (session.mainhandStoredSlot >= 0) bot.getInventory().setSelectedSlot(session.mainhandStoredSlot);
-            else if (session.originalSelectedSlot >= 0) bot.getInventory().setSelectedSlot(session.originalSelectedSlot);
+            if (session.mainhandStoredSlot >= 0 && session.originalSelectedSlot >= 0) {
+                // The selected slot originally held the sword/tool. Put that exact
+                // stack back instead of leaving it in an arbitrary empty storage slot.
+                ItemStack storedMainhand = bot.getInventory().getStack(session.mainhandStoredSlot).copy();
+                if (!storedMainhand.isEmpty()) {
+                    bot.getInventory().setStack(session.originalSelectedSlot, storedMainhand);
+                    bot.getInventory().setStack(session.mainhandStoredSlot, ItemStack.EMPTY);
+                }
+                bot.getInventory().setSelectedSlot(session.originalSelectedSlot);
+            } else if (session.originalSelectedSlot >= 0) {
+                bot.getInventory().setSelectedSlot(session.originalSelectedSlot);
+            }
+            bot.getInventory().markDirty();
+            bot.playerScreenHandler.sendContentUpdates();
         }
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
