@@ -24,6 +24,7 @@ public final class MaceController {
     private static final Map<UUID, Combo> COMBOS = new HashMap<>();
     private static final Map<UUID, TargetChoice> TARGET_CHOICES = new HashMap<>();
     private static final Map<UUID, Long> NEXT_RANDOM_OPPORTUNITY = new HashMap<>();
+    private static final Map<UUID, Long> MACE_COOLDOWN_UNTIL_MS = new HashMap<>();
     private static final Map<UUID, DragonMaceState> DRAGON_MACE = new HashMap<>();
 
     private static final class DragonMaceState {
@@ -51,8 +52,12 @@ public final class MaceController {
 
     public static void recordAttack(LivingEntity attacker) {
         if (attacker == null || !attacker.getMainHandStack().isOf(Items.MACE)) return;
-        // Deliberately do not add a mod-side mace cooldown. Minecraft's own
-        // attack/item cooldown handling remains authoritative.
+        long cooldownMs = BotConfig.getMaceCooldownSeconds() * 1000L;
+        if (cooldownMs <= 0L) {
+            MACE_COOLDOWN_UNTIL_MS.remove(attacker.getUuid());
+            return;
+        }
+        MACE_COOLDOWN_UNTIL_MS.put(attacker.getUuid(), System.currentTimeMillis() + cooldownMs);
     }
 
     public static boolean isComboActive(ServerPlayerEntity bot) {
@@ -60,12 +65,18 @@ public final class MaceController {
     }
 
     public static boolean isOnCooldown(UUID attacker) {
-        return false;
+        if (attacker == null) return false;
+        long until = MACE_COOLDOWN_UNTIL_MS.getOrDefault(attacker, 0L);
+        if (until <= System.currentTimeMillis()) {
+            MACE_COOLDOWN_UNTIL_MS.remove(attacker);
+            return false;
+        }
+        return true;
     }
 
     private static boolean isMaceCoolingDown(ServerPlayerEntity bot) {
-        // Only respect Minecraft's native item cooldown; never impose macecd.
-        return bot.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack());
+        return bot.getItemCooldownManager().isCoolingDown(Items.MACE.getDefaultStack())
+            || isOnCooldown(bot.getUuid());
     }
 
     /**
@@ -235,17 +246,24 @@ public final class MaceController {
                 // Axe hit first while falling within 3 blocks; mace follows on separate ticks.
                 if (combo.windChargeUsed && target != null && tick >= combo.startedAt + 3
                     && !bot.isOnGround() && bot.getVelocity().y < 0.0
-                    && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0
-                    && isShielding(target)) {
-                    // The axe is selected and swung on this exact falling tick.
+                    && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0) {
                     face(bot, target);
-                    equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
-                        Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
-                    if (!Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath().endsWith("_axe")) {
+                    if (isShielding(target)) {
+                        // Only use the axe-first shield-break sequence against a real active shield.
+                        equip(bot, server, Items.IRON_AXE, Items.DIAMOND_AXE, Items.NETHERITE_AXE,
+                            Items.WOODEN_AXE, Items.STONE_AXE, Items.GOLDEN_AXE);
+                        if (!Registries.ITEM.getId(bot.getMainHandStack().getItem()).getPath().endsWith("_axe")) {
+                            equipBestSword(bot, server);
+                        }
+                        heroAttack(bot, target, server);
+                        combo.phase = 2;
+                    } else {
+                        // Against an unshielded target, land a normal weapon hit first,
+                        // then switch to mace on the following tick for the second strike.
                         equipBestSword(bot, server);
+                        heroAttack(bot, target, server);
+                        combo.phase = 5;
                     }
-                    heroAttack(bot, target, server);
-                    combo.phase = 2;
                     combo.actionAt = tick + 1;
                 } else if (bot.isOnGround() && tick > combo.startedAt + 2) {
                     finish(bot, server);

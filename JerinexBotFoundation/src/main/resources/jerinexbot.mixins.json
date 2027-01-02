@@ -8,7 +8,8 @@
     "PlayerEntityShieldDelayMixin",
     "ServerPlayerEntityAccessor",
     "SetBlockCommandMixin",
-    "FillCommandMixin"
+    "FillCommandMixin",
+    "PlayerEntityMaceCooldownMixin"
   ],
   "injectors": {
     "defaultRequire": 1
