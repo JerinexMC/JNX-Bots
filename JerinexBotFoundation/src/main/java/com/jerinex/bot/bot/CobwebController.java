@@ -532,7 +532,7 @@ public final class CobwebController {
             brain.waterReactionTicks = -1;
             return false;
         }
-        handleWateringAway(bot, null, difficulty, tick,
+        handleWateringAway(bot, null, difficulty, tick, brain,
             "medium".equals(difficulty) && mediumDurabilityAdvantage);
         if (brain.webBubbleWaterPending && (brain.waterPos != null || brain.waterReactionTicks < 0)) {
             brain.webBubbleWaterPending = false;
