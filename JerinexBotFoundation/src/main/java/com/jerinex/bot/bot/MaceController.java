@@ -30,6 +30,8 @@ public final class MaceController {
     private static final Map<UUID, Long> NEXT_RANDOM_OPPORTUNITY = new HashMap<>();
     private static final Map<UUID, Long> MACE_COOLDOWN_UNTIL_MS = new HashMap<>();
     private static final Map<UUID, DragonMaceState> DRAGON_MACE = new HashMap<>();
+    private static final Map<UUID, Long> NEXT_LOW_HEALTH_SCAN = new HashMap<>();
+    private static final Map<UUID, LowHealthAssignment> LOW_HEALTH_ASSIGNMENTS = new HashMap<>();
 
     private static final class DragonMaceState {
         int phase;
@@ -39,6 +41,7 @@ public final class MaceController {
     }
 
     private record TargetChoice(UUID targetId, long checkedTick) {}
+    private record LowHealthAssignment(UUID botId, long expiresAt) {}
 
     private static final class Combo {
         int phase;
@@ -462,7 +465,14 @@ public final class MaceController {
         }
 
         if (!isCombatTargetAllowed(currentTarget) || !has(bot, Items.MACE)) return false;
-        LivingEntity target = chooseTarget(bot, currentTarget, tick);
+
+        // Occasionally abandon the assigned opponent for a nearby vulnerable enemy.
+        // Only scan while this bot's mace is ready; a cooldown makes the detour pointless.
+        LivingEntity thirdPartyTarget = !isMaceCoolingDown(bot)
+            ? chooseLowHealthThirdPartyTarget(bot, currentTarget, tick) : null;
+        boolean thirdPartyLowHealthTarget = thirdPartyTarget != null;
+        LivingEntity target = thirdPartyLowHealthTarget
+            ? thirdPartyTarget : chooseTarget(bot, currentTarget, tick);
         if (target == null) return false;
 
         // Opportunistic falling hit: if the bot is already dropping into melee range,
@@ -494,7 +504,7 @@ public final class MaceController {
                 + java.util.concurrent.ThreadLocalRandom.current().nextInt(41));
         }
         boolean noCooldownSpam = randomWindow;
-        if (!isMaceOpportunity(target) && !noCooldownSpam) return false;
+        if (!isMaceOpportunity(target) && !thirdPartyLowHealthTarget && !noCooldownSpam) return false;
         if (!has(bot, Items.WIND_CHARGE)) return false;
 
         // No bluffing through cooldown: once a mace has been used, a new combo is forbidden.
@@ -512,6 +522,45 @@ public final class MaceController {
         next.actionAt = tick + reactionDelay;
         COMBOS.put(id, next);
         return true;
+    }
+
+    private static LivingEntity chooseLowHealthThirdPartyTarget(ServerPlayerEntity bot,
+                                                                      LivingEntity currentTarget, long tick) {
+        UUID botId = bot.getUuid();
+        long nextScan = NEXT_LOW_HEALTH_SCAN.getOrDefault(botId, 0L);
+        if (tick < nextScan) return null;
+        NEXT_LOW_HEALTH_SCAN.put(botId, tick + 20L);
+
+        // Make this a sometimes-play rather than a guaranteed target switch.
+        if (java.util.concurrent.ThreadLocalRandom.current().nextFloat() >= 0.25f) return null;
+
+        for (var iterator = LOW_HEALTH_ASSIGNMENTS.entrySet().iterator(); iterator.hasNext();) {
+            var entry = iterator.next();
+            LowHealthAssignment assignment = entry.getValue();
+            Entity assignedBot = bot.getEntityWorld().getEntity(assignment.botId());
+            if (tick >= assignment.expiresAt() || !(assignedBot instanceof ServerPlayerEntity player)
+                || !player.isAlive()) iterator.remove();
+        }
+
+        PlayerEntity candidate = bot.getEntityWorld().getPlayers().stream()
+            .filter(player -> player != bot && player != currentTarget)
+            .filter(MaceController::isCombatTargetAllowed)
+            .filter(player -> !bot.isTeammate(player))
+            .filter(player -> player.getHealth() <= 14.0f)
+            .filter(player -> bot.squaredDistanceTo(player) <= 64.0)
+            // Do not commit to a mace detour through walls or other solid obstacles.
+            .filter(bot::canSee)
+            .filter(player -> {
+                LowHealthAssignment assignment = LOW_HEALTH_ASSIGNMENTS.get(player.getUuid());
+                return assignment == null || assignment.botId().equals(botId);
+            })
+            .min(java.util.Comparator.comparingDouble(player ->
+                bot.squaredDistanceTo(player) + player.getHealth() * 0.25))
+            .orElse(null);
+
+        if (candidate == null) return null;
+        LOW_HEALTH_ASSIGNMENTS.put(candidate.getUuid(), new LowHealthAssignment(botId, tick + 60L));
+        return candidate;
     }
 
     private static int countNearbyPlayers(ServerPlayerEntity bot) {
