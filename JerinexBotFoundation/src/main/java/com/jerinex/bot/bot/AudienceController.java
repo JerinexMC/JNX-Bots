@@ -5,6 +5,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.server.command.ServerCommandSource;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
+import com.jerinex.bot.command.BotSpawnCommands;
 import net.minecraft.util.math.Vec3d;
 
 import java.util.*;
@@ -21,7 +22,10 @@ public final class AudienceController {
     private static final Map<UUID, Viewer> VIEWERS = new HashMap<>();
     private static final Map<UUID, Long> RECENT_COMBAT = new HashMap<>();
     private static final Map<UUID, Long> LAST_JUMP = new HashMap<>();
-    private static final String ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789";
+    private static final Map<UUID, Long> NEXT_LOOK_TICK = new HashMap<>();
+    private static final Map<UUID, Long> NEXT_STEP_TICK = new HashMap<>();
+    private static final Map<UUID, Long> ACTIVE_FIGHTERS = new HashMap<>();
+    private static long tickCounter;
 
     private AudienceController() {}
 
@@ -42,7 +46,7 @@ public final class AudienceController {
         for (int i = 0; i < count; i++) {
             double[] offset = position(normalized, radius, i, count);
             Vec3d pos = center.add(offset[0], 0, offset[1]);
-            String name = uniqueName(source.getServer());
+            String name = BotSpawnCommands.randomAudienceName(source.getServer());
             String command = String.format(Locale.US,
                 "playerspawn %s at %.2f %.2f %.2f facing %.2f %.2f in survival",
                 name, pos.x, pos.y, pos.z, caller.getYaw(), caller.getPitch());
@@ -65,15 +69,6 @@ public final class AudienceController {
             }
         }
         return spawned;
-    }
-
-    private static String uniqueName(MinecraftServer server) {
-        for (int attempt = 0; attempt < 100; attempt++) {
-            StringBuilder name = new StringBuilder("JNXView");
-            for (int i = 0; i < 5; i++) name.append(ALPHABET.charAt(ThreadLocalRandom.current().nextInt(ALPHABET.length())));
-            if (server.getPlayerManager().getPlayer(name.toString()) == null) return name.toString();
-        }
-        throw new IllegalStateException("Could not find an available audience player name.");
     }
 
     private static double[] position(String shape, int radius, int index, int count) {
@@ -100,17 +95,26 @@ public final class AudienceController {
     }
 
     public static void onCombat(ServerPlayerEntity victim, net.minecraft.entity.Entity attacker) {
-        if (victim == null || attacker == null) return;
+        if (victim == null || !(attacker instanceof ServerPlayerEntity fighter) || victim == fighter) return;
+        if (VIEWERS.containsKey(victim.getUuid()) || VIEWERS.containsKey(fighter.getUuid())) return;
         long now = System.currentTimeMillis();
+        ACTIVE_FIGHTERS.put(victim.getUuid(), now);
+        ACTIVE_FIGHTERS.put(fighter.getUuid(), now);
         for (Viewer viewer : VIEWERS.values()) {
             if (viewer.world() != victim.getEntityWorld()) continue;
-            if (viewer.center().squaredDistanceTo(position(victim)) <= (viewer.radius() + 5) * (viewer.radius() + 5))
-                RECENT_COMBAT.put(viewer.player().getUuid(), now + ThreadLocalRandom.current().nextLong(120, 1100));
+            double limit = viewer.radius() * viewer.radius();
+            if (viewer.center().squaredDistanceTo(position(victim)) <= limit
+                && viewer.center().squaredDistanceTo(position(fighter)) <= limit) {
+                RECENT_COMBAT.put(viewer.player().getUuid(),
+                    now + ThreadLocalRandom.current().nextLong(120, 1100));
+            }
         }
     }
 
     public static void tick(MinecraftServer server) {
         long now = System.currentTimeMillis();
+        tickCounter++;
+        ACTIVE_FIGHTERS.entrySet().removeIf(entry -> now - entry.getValue() > 6000L);
         for (Viewer viewer : List.copyOf(VIEWERS.values())) {
             ServerPlayerEntity spectator = viewer.player();
             ServerPlayerEntity online = server.getPlayerManager().getPlayer(spectator.getName().getString());
@@ -118,31 +122,36 @@ public final class AudienceController {
                 VIEWERS.remove(spectator.getUuid());
                 RECENT_COMBAT.remove(spectator.getUuid());
                 LAST_JUMP.remove(spectator.getUuid());
+                NEXT_LOOK_TICK.remove(spectator.getUuid());
+                NEXT_STEP_TICK.remove(spectator.getUuid());
                 continue;
             }
             List<ServerPlayerEntity> fighters = server.getPlayerManager().getPlayerList().stream()
                 .filter(p -> p != spectator && p.isAlive() && p.getEntityWorld() == viewer.world())
                 .filter(p -> !VIEWERS.containsKey(p.getUuid()))
+                .filter(p -> ACTIVE_FIGHTERS.containsKey(p.getUuid())
+                    && now - ACTIVE_FIGHTERS.get(p.getUuid()) <= 6000L)
                 .filter(p -> viewer.center().squaredDistanceTo(position(p)) <=
-                    (viewer.radius() + 5) * (viewer.radius() + 5))
+                    viewer.radius() * viewer.radius())
                 .toList();
             if (fighters.isEmpty()) continue;
-            ServerPlayerEntity target = fighters.stream()
-                .min(Comparator.comparingDouble(p -> spectator.squaredDistanceTo(p))).orElse(null);
-            if (target == null) continue;
 
-            Vec3d delta = position(target).add(0, 1.45, 0)
-                .subtract(position(spectator).add(0, 1.62, 0));
-            double horizontal = Math.sqrt(delta.x * delta.x + delta.z * delta.z);
-            float targetYaw = (float) (Math.toDegrees(Math.atan2(delta.z, delta.x)) - 90.0);
-            float targetPitch = (float) -Math.toDegrees(Math.atan2(delta.y, Math.max(0.001, horizontal)));
-            float yawDiff = wrapDegrees(targetYaw - spectator.getYaw());
-            float pitchDiff = targetPitch - spectator.getPitch();
-            float maxTurn = viewer.aimSpeed();
-            spectator.setYaw(spectator.getYaw() + clamp(yawDiff, -maxTurn, maxTurn));
-            spectator.setHeadYaw(spectator.getYaw());
-            spectator.setBodyYaw(spectator.getYaw());
-            spectator.setPitch(spectator.getPitch() + clamp(pitchDiff, -maxTurn * 0.7f, maxTurn * 0.7f));
+            List<ServerPlayerEntity> centered = fighters.stream()
+                .sorted(Comparator.comparingDouble(p -> viewer.center().squaredDistanceTo(position(p))))
+                .limit(Math.min(3, fighters.size())).toList();
+            ServerPlayerEntity target = centered.get(ThreadLocalRandom.current().nextInt(centered.size()));
+
+            long nextLook = NEXT_LOOK_TICK.getOrDefault(spectator.getUuid(), 0L);
+            if (tickCounter >= nextLook) {
+                try {
+                    server.getCommandManager().getDispatcher().execute(
+                        "player " + spectator.getName().getString() + " look upon "
+                            + target.getName().getString() + " eyes,feet,closest",
+                        server.getCommandSource());
+                } catch (Exception ignored) { }
+                NEXT_LOOK_TICK.put(spectator.getUuid(),
+                    tickCounter + ThreadLocalRandom.current().nextLong(2, 5));
+            }
 
             // Back away from either fighter if they crowd the viewer; keep a real gap.
             ServerPlayerEntity tooClose = fighters.stream()
@@ -150,7 +159,17 @@ public final class AudienceController {
                 .min(Comparator.comparingDouble(p -> spectator.squaredDistanceTo(p))).orElse(null);
             if (tooClose != null) {
                 Vec3d away = position(spectator).subtract(position(tooClose)).normalize();
-                spectator.setVelocity(away.x * 0.19, spectator.getVelocity().y, away.z * 0.19);
+                spectator.setVelocity(away.x * 0.24, spectator.getVelocity().y, away.z * 0.24);
+            } else {
+                long nextStep = NEXT_STEP_TICK.getOrDefault(spectator.getUuid(), 0L);
+                if (tickCounter >= nextStep && spectator.isOnGround()) {
+                    double angle = ThreadLocalRandom.current().nextDouble(Math.PI * 2.0);
+                    double speed = ThreadLocalRandom.current().nextDouble(0.025, 0.075);
+                    spectator.setVelocity(Math.cos(angle) * speed, spectator.getVelocity().y,
+                        Math.sin(angle) * speed);
+                    NEXT_STEP_TICK.put(spectator.getUuid(),
+                        tickCounter + ThreadLocalRandom.current().nextLong(45, 125));
+                }
             }
 
             Long combatAt = RECENT_COMBAT.get(spectator.getUuid());
@@ -178,6 +197,9 @@ public final class AudienceController {
         VIEWERS.clear();
         RECENT_COMBAT.clear();
         LAST_JUMP.clear();
+        NEXT_LOOK_TICK.clear();
+        NEXT_STEP_TICK.clear();
+        ACTIVE_FIGHTERS.clear();
         return removed;
     }
 
