@@ -298,6 +298,7 @@ public final class BotAiController {
         int smartEncounterHits;
         int smartPostHitRetreatTicks;
         boolean smartForceWindHealEat;
+        boolean smartOffensiveDisengage;
         boolean smartWindHealCloseRange;
         long smartLastHitTick = -1000;
         double smartLastHitDistance;
@@ -1174,7 +1175,9 @@ public final class BotAiController {
                         if (bot.getHealth() <= 8.0f || bot.getHealth() <= target.getHealth() - 2.0f) {
                             state.smartPostHitRetreatTicks = 20;
                             state.windChargeAttackPending = true;
-                            state.smartForceWindHealEat = true;
+                            state.smartOffensiveDisengage = bot.getHealth() <= 4.0f
+                                || bot.getHealth() < target.getHealth();
+                            state.smartForceWindHealEat = !state.smartOffensiveDisengage;
                         }
                         if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks = 0;
                     }
@@ -2747,10 +2750,11 @@ public final class BotAiController {
             // Healing launches are a separate, more reliable action than offensive
             // wind-charge-away attacks. If food is needed, prefer a vertical launch.
             boolean smartForceEat = isSmart(bot) && state.smartForceWindHealEat
-                && hasFoodInInventory(bot);
+                && hasFoodInInventory(bot) && !state.smartOffensiveDisengage;
             boolean preEatCharge = (needsFood || smartForceEat) && hasWindChargeInInventory(bot)
-                && serverTick >= state.nextWindchargeHealTick;
-            boolean comboCharge = state.windChargeAttackPending && distance <= 4.0
+                && serverTick >= state.nextWindchargeHealTick && !state.smartOffensiveDisengage;
+            boolean comboCharge = state.windChargeAttackPending
+                && distance <= (isSmart(bot) && state.smartOffensiveDisengage ? 6.0 : 4.0)
                 && !isCobwebbed(target) && target.getHealth() > bot.getHealth()
                 && hasWindChargeInInventory(bot);
             boolean spacingCharge = !needsFood && distance >= 3.1 && distance <= 4.0
@@ -2878,7 +2882,13 @@ public final class BotAiController {
             if (--state.windHealTicks > 0) return true;
             bot.setPitch(state.windHealPreviousPitch);
             if (!state.windHealThenEat) {
+                boolean followWithSmartHeal = isSmart(bot) && state.smartOffensiveDisengage;
                 finishWindchargeHeal(bot, state);
+                if (followWithSmartHeal) {
+                    state.smartOffensiveDisengage = false;
+                    state.smartForceWindHealEat = true;
+                    state.windChargeAttackPending = true;
+                }
                 return false;
             }
             state.windHealFoodUsesRemaining = isSmart(bot) ? 1 + RANDOM.nextInt(4) : 1 + RANDOM.nextInt(2);
