@@ -3,6 +3,7 @@ package com.jerinex.bot.bot;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.block.BlockState;
 import net.minecraft.block.Blocks;
+import net.minecraft.registry.tag.BlockTags;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.projectile.WindChargeEntity;
 import net.minecraft.item.ItemStack;
@@ -68,6 +69,16 @@ public final class AdvancedChaseController {
         if (bot == null || target == null || !bot.isAlive() || !target.isAlive()) {
             reset(bot);
             return false;
+        }
+
+        // Prefer a short lateral route around tree trunks before committing to a
+        // mining tunnel, mountain tower, or block-chase jump. Logs are obstacles,
+        // not automatic mining targets when there is room to walk around them.
+        if (tryAvoidTreeObstruction(bot, target)) {
+            MiningState interrupted = MINING.remove(bot.getUuid());
+            cleanupSelfWaterCrawl(bot, interrupted);
+            stopMining(bot, interrupted);
+            return true;
         }
 
         MiningState activeMining = MINING.get(bot.getUuid());
@@ -188,6 +199,90 @@ public final class AdvancedChaseController {
         // Mining and movement must happen together: once the selected block
         // breaks, the bot should already be pressing into the newly opened lane.
         moveAlongMiningRoute(bot, target, state);
+        return true;
+    }
+
+    /**
+     * Steps around a tree trunk that intersects the immediate pursuit lane.
+     * Only blocks tagged as logs/leaves are considered, and the bot must have
+     * a collision-free, supported side step. If both sides are blocked, normal
+     * mining/climbing logic remains available as a fallback.
+     */
+    private static boolean tryAvoidTreeObstruction(ServerPlayerEntity bot, LivingEntity target) {
+        if (bot.isUsingItem() || bot.isTouchingWater() || bot.isInLava()
+            || bot.hasVehicle() || isCobwebbed(bot)
+            || bot.squaredDistanceTo(target) < 10.0 || bot.squaredDistanceTo(target) > 225.0) {
+            return false;
+        }
+
+        World world = bot.getEntityWorld();
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0,
+            target.getZ() - bot.getZ());
+        if (toward.lengthSquared() < 1.0E-5) return false;
+        toward = toward.normalize();
+
+        boolean treeInLane = false;
+        BlockPos feet = bot.getBlockPos();
+        for (double distance : new double[] {0.75, 1.15, 1.55, 1.95, 2.35}) {
+            int x = MathHelper.floor(bot.getX() + toward.x * distance);
+            int z = MathHelper.floor(bot.getZ() + toward.z * distance);
+            for (int yOffset = 0; yOffset <= 2; yOffset++) {
+                BlockPos pos = new BlockPos(x, feet.getY() + yOffset, z);
+                BlockState block = world.getBlockState(pos);
+                if ((block.isIn(BlockTags.LOGS) || block.isIn(BlockTags.LEAVES))
+                    && !block.getCollisionShape(world, pos).isEmpty()) {
+                    treeInLane = true;
+                    break;
+                }
+            }
+            if (treeInLane) break;
+        }
+        if (!treeInLane) return false;
+
+        Vec3d side = new Vec3d(-toward.z, 0.0, toward.x);
+        Vec3d best = null;
+        double bestScore = Double.POSITIVE_INFINITY;
+        for (int sign : new int[] {-1, 1}) {
+            Vec3d candidate = toward.multiply(0.10).add(side.multiply(0.23 * sign));
+            if (!hasClearTreeAvoidStep(bot, candidate)) continue;
+            double nextX = bot.getX() + candidate.x * 3.0;
+            double nextZ = bot.getZ() + candidate.z * 3.0;
+            double dx = target.getX() - nextX;
+            double dz = target.getZ() - nextZ;
+            double score = dx * dx + dz * dz;
+            if (score < bestScore) {
+                bestScore = score;
+                best = candidate;
+            }
+        }
+        if (best == null) return false;
+
+        float yaw = (float)(Math.atan2(-toward.x, toward.z) * 180.0 / Math.PI);
+        bot.setYaw(yaw);
+        bot.setHeadYaw(yaw);
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(true);
+        Vec3d velocity = bot.getVelocity();
+        bot.setVelocity(best.x, velocity.y, best.z);
+        return true;
+    }
+
+    private static boolean hasClearTreeAvoidStep(ServerPlayerEntity bot, Vec3d movement) {
+        World world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        for (double scale : new double[] {0.75, 1.20, 1.75}) {
+            int x = MathHelper.floor(bot.getX() + movement.x * scale);
+            int z = MathHelper.floor(bot.getZ() + movement.z * scale);
+            for (int yOffset = 0; yOffset <= 1; yOffset++) {
+                BlockPos pos = new BlockPos(x, feet.getY() + yOffset, z);
+                if (!world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) return false;
+            }
+            if (bot.isOnGround()) {
+                BlockPos support = new BlockPos(x, feet.getY() - 1, z);
+                if (world.getBlockState(support).getCollisionShape(world, support).isEmpty()) return false;
+            }
+        }
         return true;
     }
 
