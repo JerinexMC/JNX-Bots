@@ -14,6 +14,7 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class BotKitManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
