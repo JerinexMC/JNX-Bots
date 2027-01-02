@@ -305,7 +305,7 @@ public final class SmartMendingController {
         if (PearlPvpController.throwMendingEscapePearl(bot, target, tick)) {
             bot.forwardSpeed = 0.0f;
             bot.sidewaysSpeed = 0.0f;
-            bot.setJumping(false);
+            bot.updateInput(0.0f, 0.0f, false, false);
             return;
         }
         Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
@@ -319,7 +319,7 @@ public final class SmartMendingController {
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(true);
-        bot.setJumping(false);
+        bot.updateInput(0.0f, 1.0f, false, false);
         bot.setVelocity(away.x * 0.28, bot.getVelocity().y, away.z * 0.28);
     }
 
