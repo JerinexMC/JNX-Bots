@@ -206,19 +206,20 @@ public final class SmartMendingController {
         return -1;
     }
 
-    private static int repairTarget(Session session) {
+    private static int repairTarget(ServerPlayerEntity bot, Session session) {
         int smallestMax = Integer.MAX_VALUE;
         for (ItemStack stack : session.originalArmor) {
-            if (!stack.isEmpty() && stack.getMaxDamage() > 0 && EnchantmentHelper.getLevel(net.minecraft.enchantment.Enchantments.MENDING, stack) > 0) smallestMax = Math.min(smallestMax, stack.getMaxDamage());
+            if (!stack.isEmpty() && stack.getMaxDamage() > 0 && isMending(bot, stack)) smallestMax = Math.min(smallestMax, stack.getMaxDamage());
         }
         return smallestMax == Integer.MAX_VALUE ? 0 : Math.min(300, smallestMax);
     }
 
     private static boolean allMendingArmorAtTarget(ServerPlayerEntity bot, Session session) {
-        int target = repairTarget(session);
+        int target = repairTarget(bot, session);
         if (target <= 0) return true;
         for (int i = 0; i < ARMOR.length; i++) {
-            ItemStack stack = session.storedSlots[i] >= 0 ? bot.getInventory().getStack(session.storedSlots[i]) : bot.getEquippedStack(ARMOR[i]);
+            ItemStack stored = session.storedSlots[i] >= 0 ? bot.getInventory().getStack(session.storedSlots[i]) : ItemStack.EMPTY;
+            ItemStack stack = stored.isEmpty() ? bot.getEquippedStack(ARMOR[i]) : stored;
             if (!stack.isEmpty() && isMending(bot, stack) && stack.getMaxDamage() - stack.getDamage() < target) return false;
         }
         return true;
@@ -244,7 +245,7 @@ public final class SmartMendingController {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (stack.isEmpty() || !isMending(bot, stack) || stack.getDamage() <= 0) continue;
             double ratio = (double)(stack.getMaxDamage() - stack.getDamage()) / stack.getMaxDamage();
-            if (ratio <= min + 0.05) { bot.equipStack(ARMOR[i], stack.copy()); bot.getInventory().setStack(slot, ItemStack.EMPTY); session.storedSlots[i] = -1; }
+            if (ratio <= min + 0.05) { bot.equipStack(ARMOR[i], stack.copy()); bot.getInventory().setStack(slot, ItemStack.EMPTY);  }
         }
         bot.playerScreenHandler.sendContentUpdates();
     }
@@ -277,9 +278,15 @@ public final class SmartMendingController {
     private static void restore(ServerPlayerEntity bot, Session session) {
         var inventory = bot.getInventory();
         for (int i = 0; i < ARMOR.length; i++) {
-            if (!session.originalArmor[i].isEmpty()) {
+            int slot = session.storedSlots[i];
+            if (slot >= 0) {
+                ItemStack stored = inventory.getStack(slot);
+                if (!stored.isEmpty()) {
+                    bot.equipStack(ARMOR[i], stored.copy());
+                    inventory.setStack(slot, ItemStack.EMPTY);
+                }
+            } else if (!session.originalArmor[i].isEmpty() && bot.getEquippedStack(ARMOR[i]).isEmpty()) {
                 bot.equipStack(ARMOR[i], session.originalArmor[i].copy());
-                if (session.storedSlots[i] >= 0) inventory.setStack(session.storedSlots[i], ItemStack.EMPTY);
             }
         }
         if (!session.originalMainhand.isEmpty() && session.mainhandStorageSlot >= 0) {
