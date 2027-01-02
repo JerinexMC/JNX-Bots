@@ -235,9 +235,9 @@ public final class BotKitManager {
             "wooden_axe", "stone_axe", "golden_axe", "iron_axe",
             "wooden_pickaxe", "stone_pickaxe", "iron_pickaxe", "wooden_shovel",
             "stone_shovel", "wooden_hoe", "bow", "crossbow", "fishing_rod",
-            "flint_and_steel", "water_bucket", "lava_bucket", "shears", "stick"};
+            "flint_and_steel", "water_bucket", "lava_bucket", "shears", "stick", "cobblestone", "dirt", "oak_planks"};
         String main = hands[r.nextInt(hands.length)];
-        weakPut(a, 0, main, 1, null, "iron_sword".equals(main) ? r.nextInt(90, 220) : null);
+        weakPut(a, 0, main, Set.of("cobblestone", "dirt", "oak_planks").contains(main) ? r.nextInt(1, 17) : 1, null, "iron_sword".equals(main) ? r.nextInt(90, 220) : null);
         if ("bow".equals(main)) weakPut(a, 1, "arrow", r.nextInt(1, 6), null, null);
         if ("crossbow".equals(main) && r.nextBoolean()) weakPut(a, 1, "arrow", 1, null, null);
         if (r.nextBoolean()) {
@@ -273,7 +273,11 @@ public final class BotKitManager {
 
     private static void weakArmor(JsonArray a, int slot, String item, ThreadLocalRandom random) {
         if (item == null || item.isEmpty()) return;
-        Integer dye = item.startsWith("leather_") ? random.nextInt(0x1000000) : null;
+        Integer dye = null;
+        if (item.startsWith("leather_")) {
+            int style = random.nextInt(3);
+            dye = style == 0 ? null : (style == 1 ? 0x171717 : random.nextInt(0x1000000));
+        }
         weakPut(a, slot, item, 1, dye, null);
     }
 
