@@ -174,6 +174,9 @@ public final class BotAiController {
         int baitTicks;
         int baitSpinTicks;
         boolean critChainActive;
+        boolean smartHardBurst;
+        int smartHardHitsRemaining;
+        long smartHardNextRollTick;
         long nextAggroRollTick;
         boolean targetSwingWasActive;
         boolean targetSwingCandidate;
@@ -766,6 +769,19 @@ public final class BotAiController {
             }
 
             boolean smartMode = isSmart(bot);
+            if (smartMode) {
+                if (state.smartHardBurst && state.smartHardHitsRemaining <= 0) {
+                    state.smartHardBurst = false;
+                    state.smartHardNextRollTick = serverTick + 60L + RANDOM.nextInt(161);
+                }
+                if (!state.smartHardBurst && serverTick >= state.smartHardNextRollTick) {
+                    if (RANDOM.nextFloat() < 0.28f) {
+                        state.smartHardBurst = true;
+                        state.smartHardHitsRemaining = 10;
+                    }
+                    state.smartHardNextRollTick = serverTick + 60L + RANDOM.nextInt(161);
+                }
+            }
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             boolean targetEatingFood = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
@@ -1111,9 +1127,9 @@ public final class BotAiController {
                 default -> 0.42f;
             };
             boolean diamondAllowsCrit = !diamondSmpKit || (state.successfulHitsInCombo % 3 == 0 && RANDOM.nextFloat() < 0.35f);
-            boolean smartCritAllowed = !smartMode || targetEatingFood || target.getHealth() <= 12.0f;
+            boolean smartCritAllowed = !smartMode || state.smartHardBurst || targetEatingFood || target.getHealth() <= 12.0f;
             boolean shouldStartCrit = !nethSmpKit && diamondAllowsCrit && smartCritAllowed
-                && (state.firstEncounterAxeActive || state.critChainActive) && safeForJumpCrit
+                && (state.firstEncounterAxeActive || state.critChainActive || (smartMode && state.smartHardBurst)) && safeForJumpCrit
                 && inCritSpacing && bot.isOnGround() && !state.critJumpPending;
 
             if (botConfig.uppercut && state.uppercutReady && bot.isOnGround() && !state.critJumpPending) {
@@ -1895,6 +1911,7 @@ public final class BotAiController {
         state.lastCombatTick = serverTick;
         state.encounterTick = serverTick;
         state.skipOpeningShield = RANDOM.nextFloat() < 0.25f;
+        state.smartHardNextRollTick = serverTick + 40L + RANDOM.nextInt(121);
         return state;
     }
 
@@ -1903,6 +1920,13 @@ public final class BotAiController {
         float targetHealth = target.getHealth();
 
         if (botHealth < state.botHealth - 0.01f) {
+            if (isSmart(bot) && state.smartHardBurst) {
+                state.smartHardHitsRemaining = Math.max(0, state.smartHardHitsRemaining - 1);
+                if (state.smartHardHitsRemaining == 0) {
+                    state.smartHardBurst = false;
+                    state.smartHardNextRollTick = serverTick + 60L + RANDOM.nextInt(161);
+                }
+            }
             state.lastCombatTick = serverTick;
             state.lastBotDamageTick = serverTick;
             String difficulty = combatDifficulty(bot);
@@ -3506,6 +3530,7 @@ public final class BotAiController {
                     : (crowded ? 2 + RANDOM.nextInt(2) : 1);
             }
             if (bot.isTouchingWater()) moveUnderwaterForwardDown(bot);
+            else moveWhileEating(bot, target, distance);
             state.autoEatWasUsing = true;
             if (state.armorDisadvantageMode) {
                 state.armorEatHitBaseline = state.hitsTaken.size();
@@ -3551,6 +3576,26 @@ public final class BotAiController {
         } else {
             state.autoEating = false;
             state.autoEatUsesRemaining = 0;
+        }
+    }
+
+    /** Keep the bot mobile during food use instead of freezing in place for the entire eat animation. */
+    private static void moveWhileEating(ServerPlayerEntity bot, LivingEntity target, double distance) {
+        if (target == null || !target.isAlive() || bot.isTouchingWater() || bot.isClimbing()) return;
+        Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+        if (toward.lengthSquared() < 1.0E-5) return;
+        toward = toward.normalize();
+        Vec3d desired;
+        if (distance > 5.5) {
+            desired = toward.multiply(0.18);
+        } else {
+            double sign = RANDOM.nextBoolean() ? 1.0 : -1.0;
+            desired = new Vec3d(-toward.z * sign, 0.0, toward.x * sign).multiply(0.15);
+        }
+        Vec3d safe = chooseSafeCombatVelocity(bot, desired);
+        if (safe != null) {
+            bot.setSprinting(false);
+            bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
         }
     }
 
