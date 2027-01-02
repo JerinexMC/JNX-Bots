@@ -534,22 +534,21 @@ public final class BotSpawnCommands {
         return spawned;
     }
     private static void applyRandomTeamColors(Team playerTeam, Team botTeam) {
-        List<Formatting> colors = new ArrayList<>(List.of(
-            Formatting.GREEN, Formatting.RED, Formatting.GOLD, Formatting.YELLOW,
-            Formatting.LIGHT_PURPLE, Formatting.BLUE, Formatting.AQUA, Formatting.DARK_GREEN,
-            Formatting.DARK_RED, Formatting.DARK_AQUA, Formatting.DARK_PURPLE, Formatting.WHITE
-        ));
-        Collections.shuffle(colors);
-        playerTeam.setColor(colors.get(0));
-        botTeam.setColor(colors.get(1));
-    }
-
-    /** Remove the active 5v5 name colors when the real player dies. */
-    public static void clearTeamColors(MinecraftServer server) {
-        Team playerTeam = server.getScoreboard().getTeam("TeamPlayer");
-        Team botTeam = server.getScoreboard().getTeam("TeamBot");
-        if (playerTeam != null) playerTeam.setColor(Formatting.RESET);
-        if (botTeam != null) botTeam.setColor(Formatting.RESET);
+        // Pick from deliberately high-contrast pairs so the two sides cannot end
+        // up with confusing near-matches such as blue versus aqua/light-blue.
+        List<List<Formatting>> contrastingPairs = List.of(
+            List.of(Formatting.RED, Formatting.BLUE),
+            List.of(Formatting.YELLOW, Formatting.DARK_BLUE),
+            List.of(Formatting.GREEN, Formatting.DARK_RED),
+            List.of(Formatting.GOLD, Formatting.DARK_PURPLE),
+            List.of(Formatting.AQUA, Formatting.DARK_RED),
+            List.of(Formatting.LIGHT_PURPLE, Formatting.DARK_GREEN),
+            List.of(Formatting.WHITE, Formatting.DARK_GRAY)
+        );
+        List<Formatting> pair = contrastingPairs.get(ThreadLocalRandom.current().nextInt(contrastingPairs.size()));
+        boolean reverse = ThreadLocalRandom.current().nextBoolean();
+        playerTeam.setColor(pair.get(reverse ? 1 : 0));
+        botTeam.setColor(pair.get(reverse ? 0 : 1));
     }
 
     private static int startNvN(ServerCommandSource source, int teamSize, String kit, String mode) {
