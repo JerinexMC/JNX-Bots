@@ -3624,6 +3624,40 @@ public final class BotAiController {
      * has no supporting floor. When blocked, try both sides and a short reverse
      * lane instead of repeatedly pushing the bot into the same wall/corner.
      */
+    /** Water movement must allow fluid-filled feet/head cells; the land-only safety
+     * probe rejects every water block and therefore returned null for every swim step. */
+    private static Vec3d chooseSafeWaterVelocity(ServerPlayerEntity bot, Vec3d desired) {
+        if (desired == null || desired.lengthSquared() < 1.0E-7) return Vec3d.ZERO;
+        Vec3d direction = new Vec3d(desired.x, 0.0, desired.z);
+        if (direction.lengthSquared() < 1.0E-7) return desired;
+        direction = direction.normalize();
+        Vec3d side = new Vec3d(-direction.z, 0.0, direction.x);
+        double speed = Math.max(0.14, Math.sqrt(desired.x * desired.x + desired.z * desired.z));
+        Vec3d[] candidates = {direction, side, side.multiply(-1.0),
+            direction.add(side).normalize(), direction.subtract(side).normalize(), direction.multiply(-1.0)};
+        var world = bot.getEntityWorld();
+        for (Vec3d candidate : candidates) {
+            if (candidate.lengthSquared() < 1.0E-7) continue;
+            Vec3d step = candidate.normalize().multiply(speed);
+            boolean clear = true;
+            for (double scale : new double[]{0.65, 1.05}) {
+                double x = bot.getX() + step.x * scale;
+                double z = bot.getZ() + step.z * scale;
+                int y = MathHelper.floor(bot.getY());
+                for (int offset : new int[]{0, 1}) {
+                    BlockPos pos = BlockPos.ofFloored(x, y + offset, z);
+                    if (!world.getBlockState(pos).getCollisionShape(world, pos).isEmpty()) {
+                        clear = false;
+                        break;
+                    }
+                }
+                if (!clear) break;
+            }
+            if (clear) return step;
+        }
+        return null;
+    }
+
     private static Vec3d chooseSafeCombatVelocity(ServerPlayerEntity bot, Vec3d desired) {
         if (desired == null || desired.lengthSquared() < 1.0E-7) return Vec3d.ZERO;
         Vec3d direction = new Vec3d(desired.x, 0.0, desired.z).normalize();
@@ -3689,7 +3723,7 @@ public final class BotAiController {
         bot.forwardSpeed = 1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
-        Vec3d safe = chooseSafeCombatVelocity(bot, forward);
+        Vec3d safe = chooseSafeWaterVelocity(bot, forward);
         if (safe == null) { bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return; }
         bot.setVelocity(safe.x, forward.y, safe.z);
     }
@@ -3725,7 +3759,7 @@ public final class BotAiController {
         bot.setHeadYaw(yaw);
         bot.setPitch((float)-Math.toDegrees(Math.atan2(movement.y,
             Math.sqrt(movement.x * movement.x + movement.z * movement.z))));
-        Vec3d safe = chooseSafeCombatVelocity(bot, movement);
+        Vec3d safe = chooseSafeWaterVelocity(bot, movement);
         if (safe == null) { bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return true; }
         bot.setVelocity(safe.x, movement.y, safe.z);
         return true;

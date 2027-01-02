@@ -24,6 +24,7 @@ public final class AudienceController {
     private static final Map<UUID, Long> LAST_JUMP = new HashMap<>();
     private static final Map<UUID, Long> NEXT_LOOK_TICK = new HashMap<>();
     private static final Map<UUID, Long> NEXT_STEP_TICK = new HashMap<>();
+    private static final Map<UUID, Long> STOP_STEP_TICK = new HashMap<>();
     private static final Map<UUID, Long> ACTIVE_FIGHTERS = new HashMap<>();
     private static long tickCounter;
 
@@ -124,6 +125,7 @@ public final class AudienceController {
                 LAST_JUMP.remove(spectator.getUuid());
                 NEXT_LOOK_TICK.remove(spectator.getUuid());
                 NEXT_STEP_TICK.remove(spectator.getUuid());
+                STOP_STEP_TICK.remove(spectator.getUuid());
                 continue;
             }
             List<ServerPlayerEntity> fighters = server.getPlayerManager().getPlayerList().stream()
@@ -134,6 +136,19 @@ public final class AudienceController {
                 .filter(p -> viewer.center().squaredDistanceTo(position(p)) <=
                     viewer.radius() * viewer.radius())
                 .toList();
+            // Audience movement is independent of combat detection: viewers should still
+            // look alive and shuffle even during quiet moments between exchanges.
+            long nextStep = NEXT_STEP_TICK.getOrDefault(spectator.getUuid(), 0L);
+            long stopStep = STOP_STEP_TICK.getOrDefault(spectator.getUuid(), 0L);
+            if (tickCounter >= stopStep && stopStep > 0L) {
+                runPlayerCommand(server, spectator, "stop");
+                STOP_STEP_TICK.remove(spectator.getUuid());
+                NEXT_STEP_TICK.put(spectator.getUuid(), tickCounter + ThreadLocalRandom.current().nextLong(12, 28));
+            } else if (tickCounter >= nextStep && stopStep == 0L) {
+                String direction = ThreadLocalRandom.current().nextBoolean() ? "left" : "right";
+                runPlayerCommand(server, spectator, "move " + direction);
+                STOP_STEP_TICK.put(spectator.getUuid(), tickCounter + ThreadLocalRandom.current().nextLong(5, 11));
+            }
             if (fighters.isEmpty()) continue;
 
             List<ServerPlayerEntity> centered = fighters.stream()
@@ -143,12 +158,7 @@ public final class AudienceController {
 
             long nextLook = NEXT_LOOK_TICK.getOrDefault(spectator.getUuid(), 0L);
             if (tickCounter >= nextLook) {
-                try {
-                    server.getCommandManager().getDispatcher().execute(
-                        "player " + spectator.getName().getString() + " look upon "
-                            + target.getName().getString() + " eyes,feet,closest",
-                        server.getCommandSource());
-                } catch (Exception ignored) { }
+                runPlayerCommand(server, spectator, "look upon " + target.getName().getString() + " eyes,feet,closest");
                 NEXT_LOOK_TICK.put(spectator.getUuid(),
                     tickCounter + ThreadLocalRandom.current().nextLong(2, 5));
             }
@@ -158,18 +168,12 @@ public final class AudienceController {
                 .filter(p -> spectator.squaredDistanceTo(p) < 4.0)
                 .min(Comparator.comparingDouble(p -> spectator.squaredDistanceTo(p))).orElse(null);
             if (tooClose != null) {
-                Vec3d away = position(spectator).subtract(position(tooClose)).normalize();
-                spectator.setVelocity(away.x * 0.24, spectator.getVelocity().y, away.z * 0.24);
-            } else {
-                long nextStep = NEXT_STEP_TICK.getOrDefault(spectator.getUuid(), 0L);
-                if (tickCounter >= nextStep && spectator.isOnGround()) {
-                    double angle = ThreadLocalRandom.current().nextDouble(Math.PI * 2.0);
-                    double speed = ThreadLocalRandom.current().nextDouble(0.025, 0.075);
-                    spectator.setVelocity(Math.cos(angle) * speed, spectator.getVelocity().y,
-                        Math.sin(angle) * speed);
-                    NEXT_STEP_TICK.put(spectator.getUuid(),
-                        tickCounter + ThreadLocalRandom.current().nextLong(45, 125));
-                }
+                // The viewer is already facing the fight; use the fake-player action
+                // pack to walk backward, rather than relying on setVelocity (which
+                // the fake-player tick can overwrite).
+                runPlayerCommand(server, spectator, "stop");
+                runPlayerCommand(server, spectator, "move backward");
+                STOP_STEP_TICK.put(spectator.getUuid(), tickCounter + 6L);
             }
 
             Long combatAt = RECENT_COMBAT.get(spectator.getUuid());
@@ -199,8 +203,17 @@ public final class AudienceController {
         LAST_JUMP.clear();
         NEXT_LOOK_TICK.clear();
         NEXT_STEP_TICK.clear();
+        STOP_STEP_TICK.clear();
         ACTIVE_FIGHTERS.clear();
         return removed;
+    }
+
+    private static void runPlayerCommand(MinecraftServer server, ServerPlayerEntity player, String action) {
+        try {
+            server.getCommandManager().getDispatcher().execute(
+                "player " + player.getName().getString() + " " + action,
+                server.getCommandSource());
+        } catch (Exception ignored) { }
     }
 
     private static Vec3d position(Entity entity) {
