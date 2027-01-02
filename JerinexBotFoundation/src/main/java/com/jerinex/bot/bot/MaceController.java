@@ -102,10 +102,9 @@ public final class MaceController {
     public static boolean isOnCooldown(UUID attacker) {
         if (attacker == null) return false;
         long until = MACE_COOLDOWN_UNTIL_MS.getOrDefault(attacker, 0L);
-        if (until <= System.currentTimeMillis()) {
-            MACE_COOLDOWN_UNTIL_MS.remove(attacker);
-            return false;
-        }
+        // Keep expired entries until the server-tick feedback handler consumes
+        // them, otherwise an attack on the first ready tick could suppress the alert.
+        if (until <= System.currentTimeMillis()) return false;
         return true;
     }
 
