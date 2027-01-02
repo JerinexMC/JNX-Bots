@@ -2931,8 +2931,8 @@ public final class BotAiController {
         // Never start or continue a healing launch while an offensive mace combo is committed.
         if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) return false;
         // A prior temporary aim miss must never suppress reacquiring the opponent
-        // after a wind-charge-away launch.
-        state.aimDisabledTicks = 0;
+        // during or immediately after an active wind-charge sequence.
+        if (state.windHealPhase > 0 || state.windChargeAttackPending) state.aimDisabledTicks = 0;
         // Wind charges are never used while the bot is trapped in a cobweb.
         if (isCobwebbed(bot)) {
             if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
