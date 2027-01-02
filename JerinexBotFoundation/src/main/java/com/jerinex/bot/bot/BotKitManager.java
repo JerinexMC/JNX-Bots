@@ -219,8 +219,9 @@ public final class BotKitManager {
         for (int i = 0; i < 41; i++) a.add(JsonParser.parseString("{\"id\":\"minecraft:air\",\"count\":0}"));
         ThreadLocalRandom r = ThreadLocalRandom.current();
 
-        String[] helmets = {"", "leather_helmet", "leather_helmet", "chainmail_helmet", "golden_helmet",
-            "iron_helmet", "turtle_helmet", "carved_pumpkin"};
+        String[] helmets = {"", "", "", "leather_helmet", "leather_helmet", "leather_helmet", "leather_helmet",
+            "chainmail_helmet", "chainmail_helmet", "golden_helmet", "golden_helmet",
+            "iron_helmet", "iron_helmet", "iron_helmet", "turtle_helmet", "carved_pumpkin"};
         String[] chests = {"", "leather_chestplate", "leather_chestplate", "chainmail_chestplate",
             "golden_chestplate", "iron_chestplate"};
         String[] legs = {"", "leather_leggings", "leather_leggings", "chainmail_leggings",
@@ -238,7 +239,7 @@ public final class BotKitManager {
             "stone_shovel", "wooden_hoe", "bow", "crossbow", "fishing_rod",
             "flint_and_steel", "water_bucket", "lava_bucket", "shears", "stick", "cobblestone", "dirt", "oak_planks"};
         String main = hands[r.nextInt(hands.length)];
-        weakPut(a, 0, main, Set.of("cobblestone", "dirt", "oak_planks").contains(main) ? r.nextInt(1, 17) : 1, null, "iron_sword".equals(main) ? r.nextInt(90, 220) : null);
+        weakPut(a, 0, main, Set.of("cobblestone", "dirt", "oak_planks").contains(main) ? r.nextInt(1, 17) : 1, null, "iron_sword".equals(main) ? r.nextInt(195, 246) : null);
         if ("bow".equals(main)) weakPut(a, 1, "arrow", r.nextInt(1, 6), null, null);
         if ("crossbow".equals(main) && r.nextBoolean()) weakPut(a, 1, "arrow", 1, null, null);
         if (r.nextBoolean()) {
@@ -258,12 +259,16 @@ public final class BotKitManager {
                 case "torch" -> r.nextInt(1, 5);
                 case "cobblestone", "dirt", "oak_planks" -> r.nextInt(1, 17);
                 case "bread" -> r.nextInt(1, 6);
-                case "baked_potato", "dried_kelp" -> r.nextInt(1, 5);
-                case "cooked_beef", "cooked_porkchop", "raw_iron" -> r.nextInt(1, 4);
-                case "cooked_chicken", "rotten_flesh", "coal" -> r.nextInt(1, 7);
+                case "baked_potato" -> r.nextInt(1, 5);
+                case "dried_kelp" -> r.nextInt(1, 6);
+                case "cooked_beef", "cooked_porkchop" -> r.nextInt(1, 3);
+                case "raw_iron", "cooked_chicken" -> r.nextInt(1, 4);
+                case "rotten_flesh" -> r.nextInt(1, 7);
+                case "coal" -> r.nextInt(1, 5);
                 case "sweet_berries" -> r.nextInt(2, 9);
                 case "apple", "egg" -> r.nextInt(1, 3);
-                case "arrow", "snowball" -> r.nextInt(1, 5);
+                case "arrow" -> r.nextInt(1, 4);
+                case "snowball" -> r.nextInt(1, 5);
                 default -> 1;
             };
             weakPut(a, 40, off, count, null,
