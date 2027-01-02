@@ -284,6 +284,7 @@ public final class BotAiController {
         int smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
         int smartLockInTicks;
         int smartArmorBreakTicks;
+        int smartTargetArmorPieces = -1;
         Vec3d smartPreviousTargetVelocity = Vec3d.ZERO;
         boolean smartHasPreviousTargetVelocity;
         float smartPreviousTargetHealth = -1.0f;
@@ -643,8 +644,8 @@ public final class BotAiController {
             // Give survival healing first refusal. Otherwise a shield/cobweb mace
             // opportunity can repeatedly take ownership before the wind-charge heal
             // ever gets a chance to start or finish.
-            if (!trappedTarget && bot.getHealth() > 8.0f && !MaceController.isComboActive(bot)
-                && tickWindchargeHeal(bot, target, state)) continue;
+            if (!trappedTarget && (!isSmart(bot) || bot.getHealth() > 8.0f || state.windChargeAttackPending)
+                && !MaceController.isComboActive(bot) && tickWindchargeHeal(bot, target, state)) continue;
             // Always tick the mace controller: gating this call on already holding a
             // mace meant bots with a mace in their inventory could never start a combo.
             if (MaceController.tick(bot, target, serverTick, server)) continue;
@@ -886,6 +887,13 @@ public final class BotAiController {
                 if (state.smartShieldCooldown > 0) state.smartShieldCooldown--;
                 if (state.smartLockInTicks > 0) state.smartLockInTicks--;
                 if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks--;
+                int armorPieces = countEquippedArmorPieces(target);
+                if (state.smartTargetArmorPieces >= 0 && armorPieces < state.smartTargetArmorPieces) {
+                    state.smartArmorBreakTicks = 60;
+                    state.windChargeAttackPending = true;
+                    state.smartBackTicks = Math.max(state.smartBackTicks, 8);
+                }
+                state.smartTargetArmorPieces = armorPieces;
             }
             if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
             else {
@@ -1490,6 +1498,17 @@ public final class BotAiController {
         if (state.botShielding) state.botShieldTicks++;
     }
 
+    private static int countEquippedArmorPieces(LivingEntity entity) {
+        int count = 0;
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
+        }) {
+            if (!entity.getEquippedStack(slot).isEmpty()) count++;
+        }
+        return count;
+    }
+
     private static boolean trySmartNaturalWebEscape(ServerPlayerEntity bot) {
         var world = bot.getEntityWorld();
         BlockPos feet = bot.getBlockPos();
@@ -1546,7 +1565,8 @@ public final class BotAiController {
         }
         boolean highHealthTarget = target.getHealth() / Math.max(1.0f, target.getMaxHealth()) >= 0.85f;
         boolean closeShieldDrop = distance <= 3.3 && state.smartShieldCooldown <= 0;
-        boolean highHealthCycle = highHealthTarget && state.smartHitsSinceShield >= state.smartShieldHitsRequired
+        boolean highHealthCycle = ((highHealthTarget && state.smartHitsSinceShield >= state.smartShieldHitsRequired)
+                || state.smartArmorBreakTicks > 0)
             && distance <= 3.5 && state.smartShieldCooldown <= 0;
         if (closeShieldDrop || highHealthCycle) {
             if (!bot.getOffHandStack().isOf(Items.SHIELD)) equipOffhandFromInventory(bot, "shield");
