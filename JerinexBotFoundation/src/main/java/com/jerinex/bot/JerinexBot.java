@@ -23,7 +23,6 @@ import com.jerinex.bot.bot.IncomingWindchargeController;
 import com.jerinex.bot.bot.AdvancedChaseController;
 import com.jerinex.bot.bot.JumpController;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
-import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.util.ActionResult;
 import net.minecraft.server.network.ServerPlayerEntity;
