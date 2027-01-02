@@ -42,6 +42,7 @@ public final class SmartMendingController {
         long lastUseTick = -1;
         boolean prepared;
         boolean interrupted;
+        int nextTieBreak;
     }
 
     private SmartMendingController() {}
@@ -71,12 +72,12 @@ public final class SmartMendingController {
         double distance = target == null || !target.isAlive()
             ? Double.POSITIVE_INFINITY : Math.sqrt(bot.squaredDistanceTo(target));
         if (target != null && target.isAlive() && distance <= 3.0) {
-            restore(bot, session);
-            session.prepared = false;
+            if (session.prepared) restore(bot, session);
             session.interrupted = true;
             session.activePiece = -1;
             // Keep the session: the next safe gap can resume even above 60 durability.
-            return false;
+            retreatOrPearl(bot, target, tick);
+            return true;
         }
 
         if (session.interrupted && target != null && target.isAlive()
@@ -95,7 +96,7 @@ public final class SmartMendingController {
             }
         }
 
-        int next = chooseLowestPiece(session, mending);
+        int next = chooseLowestPiece(bot, session, mending);
         if (next < 0) {
             restore(bot, session);
             SESSIONS.remove(bot.getUuid());
@@ -156,13 +157,14 @@ public final class SmartMendingController {
 
     private static boolean prepare(ServerPlayerEntity bot, Session session) {
         int bottle = findBottleSlot(bot);
-        if (bottle < 0) return false;
+        if (bottle < 0 || bottle == bot.getInventory().getSelectedSlot()) return false;
         session.originalSelectedSlot = bot.getInventory().getSelectedSlot();
         session.originalOffhand = bot.getOffHandStack().copy();
         session.bottleSlot = bottle;
         ItemStack bottleStack = bot.getInventory().getStack(bottle).copy();
         bot.getInventory().setStack(bottle, session.originalOffhand.copy());
         bot.equipStack(EquipmentSlot.OFFHAND, bottleStack);
+        session.prepared = true;
 
         session.originalMainhand = bot.getMainHandStack().copy();
         if (!session.originalMainhand.isEmpty() && hasMending(bot, session.originalMainhand)) {
@@ -219,12 +221,16 @@ public final class SmartMendingController {
         session.activePiece = selected;
     }
 
-    private static int chooseLowestPiece(Session session, RegistryEntry<Enchantment> mending) {
+    private static int chooseLowestPiece(ServerPlayerEntity bot, Session session,
+            RegistryEntry<Enchantment> mending) {
+        if (session.activePiece >= 0) {
+            session.armor[session.activePiece] = bot.getEquippedStack(ARMOR_SLOTS[session.activePiece]).copy();
+        }
         int selected = -1, lowest = Integer.MAX_VALUE;
-        for (int i = 0; i < 4; i++) {
-            ItemStack stack = i == session.activePiece
-                ? null : session.armor[i];
-            if (i == session.activePiece) continue;
+        int start = session.activePiece >= 0 ? (session.activePiece + 1) % 4 : session.nextTieBreak;
+        for (int offset = 0; offset < 4; offset++) {
+            int i = (start + offset) % 4;
+            ItemStack stack = session.armor[i];
             if (stack == null || stack.isEmpty() || !stack.isDamageable()
                 || EnchantmentHelper.getLevel(mending, stack) == 0) continue;
             int remaining = stack.getMaxDamage() - stack.getDamage();
@@ -233,16 +239,7 @@ public final class SmartMendingController {
                 selected = i;
             }
         }
-        if (session.activePiece >= 0) {
-            ItemStack active = session.armor[session.activePiece];
-            if (active != null && !active.isEmpty() && active.isDamageable()
-                && EnchantmentHelper.getLevel(mending, active) > 0) {
-                int remaining = active.getMaxDamage() - active.getDamage();
-                if (remaining > 0 && remaining < lowest) selected = session.activePiece;
-            }
-        }
-        // Equal deficits rotate to the next slot rather than repeatedly selecting the helmet.
-        if (selected < 0) return -1;
+        if (selected >= 0) session.nextTieBreak = (selected + 1) % 4;
         return selected;
     }
 
@@ -263,6 +260,28 @@ public final class SmartMendingController {
                 && stack.getMaxDamage() - stack.getDamage() < botLowest) return true;
         }
         return false;
+    }
+
+    private static void retreatOrPearl(ServerPlayerEntity bot, LivingEntity target, long tick) {
+        if (PearlPvpController.throwMendingEscapePearl(bot, target, tick)) {
+            bot.forwardSpeed = 0.0f;
+            bot.sidewaysSpeed = 0.0f;
+            bot.setJumping(false);
+            return;
+        }
+        Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+        if (away.lengthSquared() < 0.001) away = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())),
+            0.0, Math.cos(Math.toRadians(bot.getYaw())));
+        away = away.normalize();
+        float yaw = (float)(MathHelper.atan2(away.z, away.x) * 180.0 / Math.PI) - 90.0f;
+        bot.setYaw(yaw);
+        bot.setHeadYaw(yaw);
+        bot.setPitch(8.0f);
+        bot.forwardSpeed = 1.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(true);
+        bot.setJumping(false);
+        bot.setVelocity(away.x * 0.28, bot.getVelocity().y, away.z * 0.28);
     }
 
     private static void faceAndMove(ServerPlayerEntity bot, LivingEntity target) {
