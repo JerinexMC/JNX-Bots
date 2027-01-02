@@ -1023,12 +1023,19 @@ public final class BotAiController {
                 && ((bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f)
                     || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)))
                 && hasFoodInInventory(bot);
-            if (foodPriority && MaceController.isComboActive(bot)) {
+            // Do not abort a committed wind-charge/mace fall merely because the
+            // bot is hungry or has reached ordinary food range. Let the combo land;
+            // only a genuinely critical health state may interrupt it.
+            boolean criticalFoodInterrupt = bot.getHealth() <= 4.0f
+                || (bot.getHungerManager().getFoodLevel() <= 3 && bot.getHealth() <= 8.0f);
+            boolean maceComboActive = MaceController.isComboActive(bot);
+            if (criticalFoodInterrupt && maceComboActive) {
                 MaceController.cancel(bot, server);
+                maceComboActive = false;
             }
             if ((!trappedTarget || emergencyWebFood || foodPriority)
-                && (!MaceController.isComboActive(bot) || foodPriority)
-                && (!bot.getMainHandStack().isOf(Items.MACE) || foodPriority)
+                && (!maceComboActive || criticalFoodInterrupt)
+                && (!bot.getMainHandStack().isOf(Items.MACE) || criticalFoodInterrupt)
                 && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
