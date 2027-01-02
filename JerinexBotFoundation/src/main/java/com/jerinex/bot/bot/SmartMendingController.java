@@ -1,0 +1,314 @@
+package com.jerinex.bot.bot;
+
+import net.minecraft.enchantment.EnchantmentHelper;
+import net.minecraft.enchantment.Enchantments;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.registry.RegistryKeys;
+import net.minecraft.registry.entry.RegistryEntry;
+import net.minecraft.enchantment.Enchantment;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.server.network.ServerPlayerEntity;
+import net.minecraft.util.Hand;
+import net.minecraft.util.math.MathHelper;
+import net.minecraft.util.math.Vec3d;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
+
+/**
+ * Smart Mending for Hard, Smart and NN bots.
+ *
+ * Only one Mending armor piece is equipped while XP is being thrown. A bottle
+ * is allocated to the piece with the lowest remaining durability, then the
+ * controller re-evaluates the deficits so equal-durability pieces rotate
+ * fairly instead of dumping every bottle into one slot.
+ */
+public final class SmartMendingController {
+    private static final EquipmentSlot[] ARMOR_SLOTS = {
+        EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET
+    };
+    private static final Map<UUID, Session> SESSIONS = new HashMap<>();
+    private static final class Session {
+        final ItemStack[] armor = new ItemStack[4];
+        ItemStack originalOffhand = ItemStack.EMPTY;
+        ItemStack originalMainhand = ItemStack.EMPTY;
+        int bottleSlot = -1;
+        int originalSelectedSlot = -1;
+        int activePiece = -1;
+        int useAccumulator;
+        long lastUseTick = -1;
+        boolean prepared;
+        boolean interrupted;
+    }
+
+    private SmartMendingController() {}
+
+    /** Returns true while mending or deliberately creating distance to begin it. */
+    public static boolean tick(ServerPlayerEntity bot, LivingEntity target, long tick) {
+        if (bot == null || !bot.isAlive() || !eligibleDifficulty(bot)) return false;
+        RegistryEntry<Enchantment> mending = bot.getEntityWorld().getRegistryManager()
+            .getOrThrow(RegistryKeys.ENCHANTMENT).getEntry(Enchantments.MENDING).orElse(null);
+        if (mending == null) return false;
+
+        Session session = SESSIONS.get(bot.getUuid());
+        int[] equipped = equippedMendingPieces(bot, mending);
+        boolean hasBottle = session != null || findBottleSlot(bot) >= 0;
+        boolean shouldStart = hasBottle && hasCriticalPiece(bot, equipped);
+
+        if (session == null && !shouldStart) return false;
+        if (session == null) {
+            session = new Session();
+            for (int i = 0; i < ARMOR_SLOTS.length; i++) {
+                ItemStack worn = bot.getEquippedStack(ARMOR_SLOTS[i]);
+                session.armor[i] = worn.isEmpty() ? ItemStack.EMPTY : worn.copy();
+            }
+            SESSIONS.put(bot.getUuid(), session);
+        }
+
+        double distance = target == null || !target.isAlive()
+            ? Double.POSITIVE_INFINITY : Math.sqrt(bot.squaredDistanceTo(target));
+        if (target != null && target.isAlive() && distance <= 3.0) {
+            restore(bot, session);
+            session.prepared = false;
+            session.interrupted = true;
+            session.activePiece = -1;
+            // Keep the session: the next safe gap can resume even above 60 durability.
+            return false;
+        }
+
+        if (session.interrupted && target != null && target.isAlive()
+            && opponentHasLowerMendingArmor(target, mending, lowestRemaining(session.armor))) {
+            restore(bot, session);
+            SESSIONS.remove(bot.getUuid());
+            return false;
+        }
+
+        if (target != null && target.isAlive() && distance <= 3.0) return false;
+        if (!session.prepared) {
+            if (!prepare(bot, session)) {
+                restore(bot, session);
+                SESSIONS.remove(bot.getUuid());
+                return false;
+            }
+        }
+
+        int next = chooseLowestPiece(session, mending);
+        if (next < 0) {
+            restore(bot, session);
+            SESSIONS.remove(bot.getUuid());
+            return false;
+        }
+        equipOnly(bot, session, next);
+        faceAndMove(bot, target);
+        session.useAccumulator += 13;
+        if (session.useAccumulator >= 20 && tick != session.lastUseTick) {
+            session.useAccumulator -= 20;
+            session.lastUseTick = tick;
+            if (bot.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE)) {
+                var result = bot.interactionManager.interactItem(
+                    bot, bot.getEntityWorld(), bot.getOffHandStack(), Hand.OFF_HAND);
+                if (!result.isAccepted()) session.useAccumulator = Math.min(session.useAccumulator, 19);
+            }
+        }
+        // If the offhand stack ran out, finish safely and return every stored item.
+        if (!bot.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE) || bot.getOffHandStack().isEmpty()) {
+            restore(bot, session);
+            SESSIONS.remove(bot.getUuid());
+        }
+        return true;
+    }
+
+    public static void reset(ServerPlayerEntity bot) {
+        if (bot == null) return;
+        Session session = SESSIONS.remove(bot.getUuid());
+        if (session != null) restore(bot, session);
+    }
+
+    private static boolean eligibleDifficulty(ServerPlayerEntity bot) {
+        String difficulty = BotManager.difficulty(bot.getName().getString());
+        return difficulty.equals("hard") || difficulty.equals("smart") || difficulty.equals("nn");
+    }
+
+    private static int[] equippedMendingPieces(ServerPlayerEntity bot, RegistryEntry<Enchantment> mending) {
+        int[] result = new int[4];
+        for (int i = 0; i < 4; i++) {
+            ItemStack stack = bot.getEquippedStack(ARMOR_SLOTS[i]);
+            result[i] = !stack.isEmpty() && stack.isDamageable()
+                && EnchantmentHelper.getLevel(mending, stack) > 0 ? stack.getMaxDamage() - stack.getDamage() : -1;
+        }
+        return result;
+    }
+
+    private static boolean hasCriticalPiece(ServerPlayerEntity bot, int[] remaining) {
+        for (int value : remaining) if (value >= 0 && value <= 60) return true;
+        return false;
+    }
+
+    private static int findBottleSlot(ServerPlayerEntity bot) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            if (bot.getInventory().getStack(i).isOf(Items.EXPERIENCE_BOTTLE)) return i;
+        }
+        return -1;
+    }
+
+    private static boolean prepare(ServerPlayerEntity bot, Session session) {
+        int bottle = findBottleSlot(bot);
+        if (bottle < 0) return false;
+        session.originalSelectedSlot = bot.getInventory().getSelectedSlot();
+        session.originalOffhand = bot.getOffHandStack().copy();
+        session.bottleSlot = bottle;
+        ItemStack bottleStack = bot.getInventory().getStack(bottle).copy();
+        bot.getInventory().setStack(bottle, session.originalOffhand.copy());
+        bot.equipStack(EquipmentSlot.OFFHAND, bottleStack);
+
+        session.originalMainhand = bot.getMainHandStack().copy();
+        if (!session.originalMainhand.isEmpty() && hasMending(bot, session.originalMainhand)) {
+            int safe = findNonMendingSlot(bot);
+            if (safe < 0) return false;
+            bot.getInventory().setSelectedSlot(safe);
+        }
+        session.prepared = true;
+        session.interrupted = false;
+        session.activePiece = -1;
+        return true;
+    }
+
+    private static int findNonMendingSlot(ServerPlayerEntity bot) {
+        RegistryEntry<Enchantment> mending = bot.getEntityWorld().getRegistryManager()
+            .getOrThrow(RegistryKeys.ENCHANTMENT).getEntry(Enchantments.MENDING).orElse(null);
+        if (mending == null) return -1;
+        for (int i = 0; i < 9; i++) {
+            ItemStack stack = bot.getInventory().getStack(i);
+            if (i != bot.getInventory().getSelectedSlot()
+                && !stack.isEmpty() && EnchantmentHelper.getLevel(mending, stack) == 0) return i;
+        }
+        return -1;
+    }
+
+    private static boolean hasMending(ServerPlayerEntity bot, ItemStack stack) {
+        RegistryEntry<Enchantment> mending = bot.getEntityWorld().getRegistryManager()
+            .getOrThrow(RegistryKeys.ENCHANTMENT).getEntry(Enchantments.MENDING).orElse(null);
+        return mending != null && EnchantmentHelper.getLevel(mending, stack) > 0;
+    }
+
+    private static void equipOnly(ServerPlayerEntity bot, Session session, int selected) {
+        if (session.activePiece == selected) return;
+        if (session.activePiece >= 0) {
+            EquipmentSlot oldSlot = ARMOR_SLOTS[session.activePiece];
+            session.armor[session.activePiece] = bot.getEquippedStack(oldSlot).copy();
+            bot.equipStack(oldSlot, ItemStack.EMPTY);
+        }
+        // Capture the currently worn copy before the initial strip, then equip exactly one piece.
+        for (int i = 0; i < 4; i++) {
+            if (i == selected) continue;
+            ItemStack worn = bot.getEquippedStack(ARMOR_SLOTS[i]);
+            if (!worn.isEmpty()) {
+                session.armor[i] = worn.copy();
+                bot.equipStack(ARMOR_SLOTS[i], ItemStack.EMPTY);
+            }
+        }
+        ItemStack piece = session.armor[selected];
+        if (piece == null || piece.isEmpty()) {
+            session.activePiece = -1;
+            return;
+        }
+        bot.equipStack(ARMOR_SLOTS[selected], piece);
+        session.activePiece = selected;
+    }
+
+    private static int chooseLowestPiece(Session session, RegistryEntry<Enchantment> mending) {
+        int selected = -1, lowest = Integer.MAX_VALUE;
+        for (int i = 0; i < 4; i++) {
+            ItemStack stack = i == session.activePiece
+                ? null : session.armor[i];
+            if (i == session.activePiece) continue;
+            if (stack == null || stack.isEmpty() || !stack.isDamageable()
+                || EnchantmentHelper.getLevel(mending, stack) == 0) continue;
+            int remaining = stack.getMaxDamage() - stack.getDamage();
+            if (remaining > 0 && remaining < lowest) {
+                lowest = remaining;
+                selected = i;
+            }
+        }
+        if (session.activePiece >= 0) {
+            ItemStack active = session.armor[session.activePiece];
+            if (active != null && !active.isEmpty() && active.isDamageable()
+                && EnchantmentHelper.getLevel(mending, active) > 0) {
+                int remaining = active.getMaxDamage() - active.getDamage();
+                if (remaining > 0 && remaining < lowest) selected = session.activePiece;
+            }
+        }
+        // Equal deficits rotate to the next slot rather than repeatedly selecting the helmet.
+        if (selected < 0) return -1;
+        return selected;
+    }
+
+    private static int lowestRemaining(ItemStack[] armor) {
+        int lowest = Integer.MAX_VALUE;
+        for (ItemStack stack : armor) if (stack != null && !stack.isEmpty() && stack.isDamageable()) {
+            lowest = Math.min(lowest, stack.getMaxDamage() - stack.getDamage());
+        }
+        return lowest == Integer.MAX_VALUE ? -1 : lowest;
+    }
+
+    private static boolean opponentHasLowerMendingArmor(LivingEntity target,
+            RegistryEntry<Enchantment> mending, int botLowest) {
+        if (botLowest < 0) return false;
+        for (EquipmentSlot slot : ARMOR_SLOTS) {
+            ItemStack stack = target.getEquippedStack(slot);
+            if (!stack.isEmpty() && stack.isDamageable() && EnchantmentHelper.getLevel(mending, stack) > 0
+                && stack.getMaxDamage() - stack.getDamage() < botLowest) return true;
+        }
+        return false;
+    }
+
+    private static void faceAndMove(ServerPlayerEntity bot, LivingEntity target) {
+        Vec3d direction;
+        if (target != null && target.isAlive()) {
+            direction = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+            if (direction.lengthSquared() < 0.001) direction = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())),
+                0.0, Math.cos(Math.toRadians(bot.getYaw())));
+        } else {
+            direction = new Vec3d(-Math.sin(Math.toRadians(bot.getYaw())), 0.0,
+                Math.cos(Math.toRadians(bot.getYaw())));
+        }
+        direction = direction.normalize();
+        float yaw = (float)(MathHelper.atan2(direction.z, direction.x) * 180.0 / Math.PI) - 90.0f;
+        bot.setYaw(yaw);
+        bot.setHeadYaw(yaw);
+        bot.setPitch(12.0f);
+        bot.forwardSpeed = 1.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(true);
+        bot.setJumping(false);
+        bot.setVelocity(direction.x * 0.22, bot.getVelocity().y, direction.z * 0.22);
+    }
+
+    private static void restore(ServerPlayerEntity bot, Session session) {
+        if (session.activePiece >= 0) {
+            session.armor[session.activePiece] = bot.getEquippedStack(ARMOR_SLOTS[session.activePiece]).copy();
+        }
+        for (int i = 0; i < 4; i++) {
+            ItemStack worn = bot.getEquippedStack(ARMOR_SLOTS[i]);
+            if (!worn.isEmpty()) bot.equipStack(ARMOR_SLOTS[i], ItemStack.EMPTY);
+            ItemStack saved = session.armor[i];
+            if (saved != null && !saved.isEmpty()) bot.equipStack(ARMOR_SLOTS[i], saved.copy());
+        }
+        if (session.prepared) {
+            ItemStack bottles = bot.getOffHandStack().copy();
+            bot.equipStack(EquipmentSlot.OFFHAND, session.originalOffhand.copy());
+            if (session.bottleSlot >= 0 && session.bottleSlot < bot.getInventory().size()) {
+                bot.getInventory().setStack(session.bottleSlot, bottles);
+            }
+            if (session.originalSelectedSlot >= 0) bot.getInventory().setSelectedSlot(session.originalSelectedSlot);
+        }
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(false);
+        bot.setJumping(false);
+        session.prepared = false;
+    }
+}
