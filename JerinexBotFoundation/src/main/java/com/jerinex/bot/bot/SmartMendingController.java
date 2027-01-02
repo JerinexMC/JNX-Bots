@@ -37,6 +37,7 @@ public final class SmartMendingController {
         ItemStack originalMainhand = ItemStack.EMPTY;
         int bottleSlot = -1;
         int mainhandStoredSlot = -1;
+        int mainhandSwapSlot = -1;
         int originalSelectedSlot = -1;
         int activePiece = -1;
         int useAccumulator;
@@ -174,6 +175,7 @@ public final class SmartMendingController {
         int bottle = findBottleSlot(bot);
         if (bottle < 0) return false;
         session.mainhandStoredSlot = -1;
+        session.mainhandSwapSlot = -1;
         session.originalSelectedSlot = bot.getInventory().getSelectedSlot();
         session.originalOffhand = bot.getOffHandStack().copy();
         session.originalMainhand = bot.getMainHandStack().copy();
@@ -196,7 +198,7 @@ public final class SmartMendingController {
         }
 
         if (hasMending(bot, bot.getMainHandStack())) {
-            int safe = findNonMendingSlot(bot);
+            int safe = findNonMendingSlot(bot, session);
             if (safe < 0) return false;
             bot.getInventory().setSelectedSlot(safe);
         }
@@ -229,14 +231,20 @@ public final class SmartMendingController {
         return -1;
     }
 
-    private static int findNonMendingSlot(ServerPlayerEntity bot) {
+    private static int findNonMendingSlot(ServerPlayerEntity bot, Session session) {
         RegistryEntry<Enchantment> mending = bot.getEntityWorld().getRegistryManager()
             .getOrThrow(RegistryKeys.ENCHANTMENT).getEntry(Enchantments.MENDING).orElse(null);
         if (mending == null) return -1;
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
             ItemStack stack = bot.getInventory().getStack(i);
-            if (i != bot.getInventory().getSelectedSlot()
-                && !stack.isEmpty() && EnchantmentHelper.getLevel(mending, stack) == 0) return i;
+            if (i == bot.getInventory().getSelectedSlot()
+                || stack.isEmpty() || EnchantmentHelper.getLevel(mending, stack) > 0) continue;
+            if (i >= 9) {
+                bot.getInventory().swapSlotWithHotbar(i);
+                session.mainhandSwapSlot = i;
+                return bot.getInventory().getSelectedSlot();
+            }
+            return i;
         }
         return -1;
     }
@@ -366,6 +374,7 @@ public final class SmartMendingController {
             if (saved != null && !saved.isEmpty()) bot.equipStack(ARMOR_SLOTS[i], saved.copy());
         }
         if (session.prepared) {
+            if (session.mainhandSwapSlot >= 9) bot.getInventory().swapSlotWithHotbar(session.mainhandSwapSlot);
             ItemStack bottles = bot.getOffHandStack().copy();
             bot.equipStack(EquipmentSlot.OFFHAND, session.originalOffhand.copy());
             if (session.bottleSlot >= 0 && session.bottleSlot < bot.getInventory().size()) {
