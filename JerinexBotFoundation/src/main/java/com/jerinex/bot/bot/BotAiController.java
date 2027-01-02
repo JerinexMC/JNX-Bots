@@ -498,6 +498,7 @@ public final class BotAiController {
     public static void resetBotState(String botName) {
         ServerPlayerEntity bot = BotManager.get(botName);
         stop(bot);
+        SmartMendingController.reset(bot);
         CartPvpController.reset(bot);
         EmergencyTotemController.reset(bot);
         IncomingWindchargeController.reset(bot);
@@ -539,6 +540,7 @@ public final class BotAiController {
                     finishWindchargeHeal(bot, activeState);
                 }
                 stop(bot);
+                SmartMendingController.reset(bot);
                 STATES.remove(botId);
             }
             return;
