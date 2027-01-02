@@ -469,20 +469,25 @@ public final class BotSpawnCommands {
                     + " tracked player-, bot-, setblock-, and fill-placed block(s)."), false);
                 return removed;
             })));
-        // Hidden optional FUN suffix: intentionally has no suggestions, so normal command autocomplete stays unchanged.
+        // Hidden optional FUN suffix: use an argument with empty suggestions so autocomplete never advertises it.
         for (int size = 1; size <= 20; size++) {
             final int teamSize = size;
             dispatcher.register(literal("nexbot").then(literal(size + "v" + size)
                 .then(argument("kit", StringArgumentType.word())
                     .suggests((ctx, builder) -> { suggestKits(builder); return builder.buildFuture(); })
-                    .then(literal("FUN").executes(ctx -> startNvN(ctx.getSource(), teamSize,
-                        StringArgumentType.getString(ctx, "kit"), "default", true)))
+                    .then(argument("fun", StringArgumentType.word())
+                        .suggests((ctx, builder) -> builder.buildFuture())
+                        .executes(ctx -> "FUN".equalsIgnoreCase(StringArgumentType.getString(ctx, "fun"))
+                            ? startNvN(ctx.getSource(), teamSize, StringArgumentType.getString(ctx, "kit"), "default", true) : 0))
                     .then(argument("mode", StringArgumentType.word())
                         .suggests((ctx, builder) -> { suggestModes(builder); return builder.buildFuture(); })
                         .executes(ctx -> startNvN(ctx.getSource(), teamSize,
                             StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode"), false))
-                        .then(literal("FUN").executes(ctx -> startNvN(ctx.getSource(), teamSize,
-                            StringArgumentType.getString(ctx, "kit"), StringArgumentType.getString(ctx, "mode"), true)))))));
+                        .then(argument("fun", StringArgumentType.word())
+                            .suggests((ctx, builder) -> builder.buildFuture())
+                            .executes(ctx -> "FUN".equalsIgnoreCase(StringArgumentType.getString(ctx, "fun"))
+                                ? startNvN(ctx.getSource(), teamSize, StringArgumentType.getString(ctx, "kit"),
+                                    StringArgumentType.getString(ctx, "mode"), true) : 0))))));
         }
         dispatcher.register(literal("nexbot")
             .then(literal("audience")
