@@ -1042,7 +1042,7 @@ public final class BotAiController {
                 default -> 0.42f;
             };
             boolean diamondAllowsCrit = !diamondSmpKit || (state.successfulHitsInCombo % 3 == 0 && RANDOM.nextFloat() < 0.35f);
-            boolean smartCritAllowed = !smartMode || targetEatingFood || target.getHealth() <= 6.0f;
+            boolean smartCritAllowed = !smartMode || targetEatingFood || target.getHealth() <= 12.0f;
             boolean shouldStartCrit = !nethSmpKit && diamondAllowsCrit && smartCritAllowed
                 && (state.firstEncounterAxeActive || state.critChainActive) && safeForJumpCrit
                 && inCritSpacing && bot.isOnGround() && !state.critJumpPending;
@@ -1176,7 +1176,7 @@ public final class BotAiController {
                             }
                         }
                         state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
-                        if (target.getHealth() <= 6.0f || targetEatingFood) state.smartLockInTicks = 30;
+                        if (target.getHealth() <= 12.0f || targetEatingFood) state.smartLockInTicks = 30;
                         if (bot.getHealth() <= 8.0f || bot.getHealth() <= target.getHealth() - 2.0f) {
                             state.smartPostHitRetreatTicks = 20;
                             state.windChargeAttackPending = true;
@@ -1649,7 +1649,7 @@ public final class BotAiController {
         }
         boolean eating = target.isUsingItem() && !target.getActiveItem().isEmpty()
             && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
-        boolean lowTarget = target.getHealth() <= 6.0f;
+        boolean lowTarget = target.getHealth() <= 12.0f;
         boolean lockIn = eating || lowTarget || state.smartLockInTicks > 0;
         if (state.smartAnnoyingTicks > 0 && state.botShieldDisabledTicks > 0
             && state.smartLongSpinTicks <= 0 && state.smartSpinTicks <= 0) {
