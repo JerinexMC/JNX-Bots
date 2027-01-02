@@ -468,7 +468,7 @@ public final class MaceController {
 
         // Occasionally abandon the assigned opponent for a nearby vulnerable enemy.
         // Only scan while this bot's mace is ready; a cooldown makes the detour pointless.
-        LivingEntity thirdPartyTarget = !isMaceCoolingDown(bot)
+        LivingEntity thirdPartyTarget = !isMaceCoolingDown(bot) && has(bot, Items.WIND_CHARGE)
             ? chooseLowHealthThirdPartyTarget(bot, currentTarget, tick) : null;
         boolean thirdPartyLowHealthTarget = thirdPartyTarget != null;
         LivingEntity target = thirdPartyLowHealthTarget
