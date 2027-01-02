@@ -111,8 +111,6 @@ public final class CobwebController {
         int lowHealthFoodPreviousSlot = -1;
         int lowHealthFoodSourceSlot = -1;
         boolean lowHealthFoodWasSwapped;
-        UUID webBubbleGambleTarget;
-        boolean webBubbleOpponentAteDuringGamble;
     }
 
     private record Pending(BlockPos pos, int hotbarSlot, int previousSlot, long placeAtTick) {}
