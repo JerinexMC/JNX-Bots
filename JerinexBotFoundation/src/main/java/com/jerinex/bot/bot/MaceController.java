@@ -159,7 +159,6 @@ public final class MaceController {
                 && !isMaceCoolingDown(bot)) {
                 face(bot, target);
                 heroAttack(bot, target, server);
-                recordAttack(bot);
             }
             DRAGON_MACE.remove(bot.getUuid());
             equipBestSword(bot, server);
@@ -286,7 +285,6 @@ public final class MaceController {
                             && bot.fallDistance >= 2.0f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
-                            recordAttack(bot);
                             combo.phase = 3;
                         } else if (bot.isOnGround() || tick - combo.startedAt > 18L
                             || bot.squaredDistanceTo(target) > 9.0) {
@@ -308,7 +306,6 @@ public final class MaceController {
                         && !bot.isOnGround() && bot.getVelocity().y < 0.0) {
                         face(bot, target);
                         heroAttack(bot, target, server);
-                        recordAttack(bot);
                     }
                     combo.phase = 3;
                 }
@@ -344,7 +341,6 @@ public final class MaceController {
                             && bot.fallDistance >= 2.0f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
-                            recordAttack(bot);
                             equipBestSword(bot, server);
                             combo.phase = 3;
                         } else if (bot.isOnGround() || tick - combo.startedAt > 18L
@@ -389,7 +385,6 @@ public final class MaceController {
                         if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && bot.fallDistance >= 3.0f) {
                             face(bot, target);
                             heroAttack(bot, target, server);
-                            recordAttack(bot);
                         } else if (!bot.isOnGround() && bot.getVelocity().y < 0.0) {
                             face(bot, target);
                             return true;
@@ -407,7 +402,6 @@ public final class MaceController {
                         && !isMaceCoolingDown(bot)) {
                         face(bot, target);
                         heroAttack(bot, target, server);
-                        recordAttack(bot);
                     }
                     finish(bot, server);
                 }
