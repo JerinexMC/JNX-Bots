@@ -139,7 +139,7 @@ public final class MaceController {
                 state.axeEquipped = true;
             }
             if (!bot.isOnGround() && bot.getVelocity().y < 0.0
-                && bot.fallDistance >= 2.0f && bot.squaredDistanceTo(target) <= 9.0) {
+                && bot.fallDistance >= 1.6f && bot.squaredDistanceTo(target) <= 9.0) {
                 face(bot, target);
                 heroAttack(bot, target, server);
                 state.phase = 2;
@@ -264,13 +264,13 @@ public final class MaceController {
                         heroAttack(bot, target, server);
                         combo.phase = 2;
                     } else {
-                        // Against an unshielded target, land a normal weapon hit first,
-                        // then switch to mace on the following tick for the second strike.
-                        equipBestSword(bot, server);
-                        heroAttack(bot, target, server);
-                        combo.phase = 5;
+                        // No shield to disable: use the mace directly for the falling smash.
+                        // Select it now and strike on the next server tick while still falling.
+                        equip(bot, Items.MACE, server);
+                        combo.phase = 6;
+                        combo.actionAt = tick + 1;
                     }
-                    combo.actionAt = tick + 1;
+                    if (combo.phase == 2) combo.actionAt = tick + 1;
                 } else if (bot.isOnGround() && tick > combo.startedAt + 2) {
                     finish(bot, server);
                 }
@@ -287,7 +287,7 @@ public final class MaceController {
                         if (!combo.maceSwitchStarted) {
                             equip(bot, Items.MACE, server);
                             combo.maceSwitchStarted = true;
-                            combo.actionAt = tick + 3L;
+                            combo.actionAt = tick + 1L;
                             return true;
                         }
                         if (tick < combo.actionAt) return true;
@@ -316,7 +316,7 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && bot.squaredDistanceTo(target) <= 9.0
                         && bot.getMainHandStack().isOf(Items.MACE) && !isMaceCoolingDown(bot)
-                        && !bot.isOnGround() && bot.getVelocity().y < 0.0) {
+                        && !bot.isOnGround() && bot.getVelocity().y < 0.0 && bot.fallDistance >= 1.6f) {
                         face(bot, target);
                         heroAttack(bot, target, server);
                     }
