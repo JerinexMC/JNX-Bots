@@ -291,8 +291,7 @@ public final class SmartMendingController {
         if (botLowest < 0) return false;
         for (EquipmentSlot slot : ARMOR_SLOTS) {
             ItemStack stack = target.getEquippedStack(slot);
-            if (!stack.isEmpty() && stack.isDamageable() && EnchantmentHelper.getLevel(mending, stack) > 0
-                && stack.getMaxDamage() - stack.getDamage() < botLowest) return true;
+            if (!stack.isEmpty() && stack.isDamageable() && stack.getMaxDamage() - stack.getDamage() < botLowest) return true;
         }
         return false;
     }
