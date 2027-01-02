@@ -52,7 +52,6 @@ public final class TrappedTargetBowController {
             return false;
         }
 
-        ShotState state = STATES.get(bot.getUuid());
         if (state == null || !target.getUuid().equals(state.target)) {
             state = new ShotState();
             state.target = target.getUuid();
@@ -63,9 +62,13 @@ public final class TrappedTargetBowController {
         double estimatedDamage = estimateFullChargeDamage(target);
         boolean lethalShot = estimatedDamage >= target.getHealth() + 0.01;
         boolean botNeedsDistance = bot.getHealth() <= 8.0f && horizontal >= 12.0;
+        ShotState state = STATES.get(bot.getUuid());
+        boolean sameTargetState = state != null && target.getUuid().equals(state.target);
+        boolean alreadyCommitted = sameTargetState && (state.charging || state.cooldown > 0);
         boolean worthwhile = (targetLow && lethalShot)
             || (botNeedsDistance && estimatedDamage >= 2.0)
-            || (horizontal >= 10.0 && estimatedDamage >= 3.0 && RANDOM.nextFloat() < 0.18f);
+            || (horizontal >= 10.0 && estimatedDamage >= 3.0
+                && (alreadyCommitted || (state == null && RANDOM.nextFloat() < 0.18f)));
 
         if (!worthwhile) {
             reset(bot);
