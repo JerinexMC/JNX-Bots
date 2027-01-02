@@ -176,6 +176,7 @@ public final class BotAiController {
         boolean critChainActive;
         boolean smartHardBurst;
         int smartHardHitsRemaining;
+        int smartShieldBreakCooldownTicks;
         long smartHardNextRollTick;
         long nextAggroRollTick;
         boolean targetSwingWasActive;
@@ -729,6 +730,7 @@ public final class BotAiController {
             if (serverTick <= state.goldenAppleAggroUntil && targetDistance <= 5.0) state.critChainActive = true;
             if (state.botShieldLockTicks > 0) state.botShieldLockTicks--;
             if (state.targetShieldDisabledTicks > 0) state.targetShieldDisabledTicks--;
+            if (state.smartShieldBreakCooldownTicks > 0) state.smartShieldBreakCooldownTicks--;
             if (state.botShieldDisabledTicks > 0) state.botShieldDisabledTicks--;
             if (state.shieldBreakCooldownTicks > 0) state.shieldBreakCooldownTicks--;
             if (state.shieldCounterCooldownTicks > 0) state.shieldCounterCooldownTicks--;
@@ -1505,6 +1507,23 @@ public final class BotAiController {
 
         boolean enemyHasShield = enemyShielding && state.targetShieldDisabledTicks <= 0;
         boolean axeAvailable = hasItem(bot, "_axe");
+        // Smart bots should sometimes choose a direct shield disable instead of
+        // always spending the opening on a backstab route. Keep it occasional.
+        if (isSmart(bot) && enemyShielding && axeAvailable && distance <= 3.4
+            && state.enemyShieldHoldTicks >= 2 && !state.axeBreakReady
+            && state.smartShieldBreakCooldownTicks <= 0 && RANDOM.nextFloat() < 0.38f) {
+            state.positioningForBackstab = false;
+            state.backstabPositioned = false;
+            state.positioningForSideHit = false;
+            state.repositionSequence = false;
+            state.axeBreakReady = true;
+            state.axeBreakReadyTicks = 20;
+            state.axeBreakDelay = -1;
+            state.shieldBreakWaitTicks = -1;
+            state.shieldBreakPlan = -1;
+            state.smartShieldBreakCooldownTicks = 100 + RANDOM.nextInt(81);
+            equipBestAxe(bot);
+        }
         // Backstab is occasional; most shield holds get a direct axe break.
         // If the flank route stalls, the timeout falls back to the same break.
         boolean canBreak = enemyShielding && axeAvailable && distance <= 3.2
@@ -2870,7 +2889,8 @@ public final class BotAiController {
             || state.positioningForSideHit || (target.getHealth() <= 4.0f && state.critChainActive)
             || targetShielding;
         if (!allowInsideGap) {
-            double desiredGap = targetWebbed ? 1.8 : 1.5;
+            double desiredGap = isSmart(bot) ? (targetWebbed ? 2.2 : 2.0)
+                : (targetWebbed ? 1.8 : 1.5);
             if (distance < desiredGap) {
                 Vec3d awayFromTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
                 if (awayFromTarget.lengthSquared() > 0.0001) awayFromTarget = awayFromTarget.normalize();
