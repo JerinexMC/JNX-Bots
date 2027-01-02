@@ -127,7 +127,7 @@ public final class SmartMendingController {
         }
         // Refill from another inventory stack before ending the repair session.
         if (!bot.getOffHandStack().isOf(Items.EXPERIENCE_BOTTLE) || bot.getOffHandStack().isEmpty()) {
-            int nextBottleSlot = findBottleSlot(bot);
+            int nextBottleSlot = findBottleSlot(bot, session.bottleSlot);
             if (nextBottleSlot >= 0 && nextBottleSlot != bot.getInventory().getSelectedSlot()) {
                 ItemStack nextBottles = bot.getInventory().getStack(nextBottleSlot).copy();
                 bot.getInventory().setStack(nextBottleSlot, ItemStack.EMPTY);
@@ -207,11 +207,17 @@ public final class SmartMendingController {
     }
 
     private static int findBottleSlot(ServerPlayerEntity bot) {
+        return findBottleSlot(bot, -1);
+    }
+
+    private static int findBottleSlot(ServerPlayerEntity bot, int excludedSlot) {
         int selected = bot.getInventory().getSelectedSlot();
         for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
-            if (i != selected && bot.getInventory().getStack(i).isOf(Items.EXPERIENCE_BOTTLE)) return i;
+            if (i != selected && i != excludedSlot
+                && bot.getInventory().getStack(i).isOf(Items.EXPERIENCE_BOTTLE)) return i;
         }
         if (selected >= 0 && selected < Math.min(36, bot.getInventory().size())
+            && selected != excludedSlot
             && bot.getInventory().getStack(selected).isOf(Items.EXPERIENCE_BOTTLE)) return selected;
         return -1;
     }
