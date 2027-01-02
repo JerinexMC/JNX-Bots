@@ -43,6 +43,7 @@ public final class MaceController {
         boolean started;
         boolean aimedDown;
         boolean windChargeUsed;
+        boolean maceSwitchStarted;
         UUID target;
         float previousYaw;
         float previousPitch;
@@ -62,6 +63,12 @@ public final class MaceController {
 
     public static boolean isComboActive(ServerPlayerEntity bot) {
         return bot != null && COMBOS.containsKey(bot.getUuid());
+    }
+
+    /** Abort an offensive combo when universal survival eating takes priority. */
+    public static void cancel(ServerPlayerEntity bot, MinecraftServer server) {
+        if (bot == null) return;
+        if (COMBOS.containsKey(bot.getUuid())) finish(bot, server);
     }
 
     public static boolean isOnCooldown(UUID attacker) {
@@ -277,9 +284,15 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && !isMaceCoolingDown(bot) && has(bot, Items.MACE)
                         && bot.squaredDistanceTo(target) <= 9.0) {
-                        equip(bot, Items.MACE, server);
-                        // Do not spend the configured cooldown on a grounded/ascending
-                        // swing. Keep the combo alive until a real falling-hit window.
+                        if (!combo.maceSwitchStarted) {
+                            equip(bot, Items.MACE, server);
+                            combo.maceSwitchStarted = true;
+                            combo.actionAt = tick + 3L;
+                            return true;
+                        }
+                        if (tick < combo.actionAt) return true;
+                        // Allow three complete server ticks for the inventory/hotbar
+                        // swap to settle before attempting the mace strike.
                         if (bot.getMainHandStack().isOf(Items.MACE)
                             && !bot.isOnGround() && bot.getVelocity().y < 0.0
                             && bot.fallDistance >= 2.0f) {
@@ -333,9 +346,14 @@ public final class MaceController {
                     if (entity instanceof LivingEntity target && isCombatTargetAllowed(target)
                         && target.isAlive() && bot.squaredDistanceTo(target) <= 9.0
                         && !isMaceCoolingDown(bot) && has(bot, Items.MACE)) {
-                        equip(bot, Items.MACE, server);
-                        // The sword-first route can reach this phase before the bot
-                        // is actually descending. Wait briefly instead of wasting the mace.
+                        if (!combo.maceSwitchStarted) {
+                            equip(bot, Items.MACE, server);
+                            combo.maceSwitchStarted = true;
+                            combo.actionAt = tick + 3L;
+                            return true;
+                        }
+                        if (tick < combo.actionAt) return true;
+                        // Three-tick equip settle before the falling-hit check.
                         if (!bot.getMainHandStack().isOf(Items.MACE)) return true;
                         if (!bot.isOnGround() && bot.getVelocity().y < 0.0
                             && bot.fallDistance >= 2.0f) {

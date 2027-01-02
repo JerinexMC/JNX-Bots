@@ -553,7 +553,6 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
-            if (TrappedTargetBowController.tick(bot, target)) continue;
             // A committed mine-chase owns the bot's movement and item use. Run it
             // before any cobweb utility so hitweb/web-bubble logic cannot place a web
             // under the miner or interrupt its tunnel route.
@@ -561,7 +560,9 @@ public final class BotAiController {
             if (miningChaseOwnsBot) continue;
             // React only to a real opponent cobweb placement (inventory decrease + new world block).
             // This intentionally does not react to predicted/hit/stun web logic or the bot's own web bubble.
-            if (tickOpponentCobwebDodge(bot, target, id, serverTick)) continue;
+            boolean currentlyEatingFood = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
+            if (!currentlyEatingFood && tickOpponentCobwebDodge(bot, target, id, serverTick)) continue;
             // NN combat stays in the main combat loop. Do not run the old water-to-web
             // experiment: its water source can wash away the opponent's existing cobweb.
             // Pressure-plate webbing must run before the trapped-target combat branch;
@@ -586,13 +587,22 @@ public final class BotAiController {
             boolean activeFoodUse = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
             double priorDistance = target == null ? 0.0 : Math.sqrt(bot.squaredDistanceTo(target));
+            // Universal survival rule: once food use begins, utility webbing and
+            // non-emergency item reactions must not steal the eating ticks.
+            if (activeFoodUse && target != null) {
+                State eatingState = STATES.get(id);
+                if (eatingState != null) {
+                    moveBackwardWhileEating(bot, target);
+                    if (eatingState.autoEating) eatingState.autoEatWasUsing = true;
+                }
+            }
             boolean targetEatingBeforeMining = target != null && target.isUsingItem()
                 && !target.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath())
                 && bot.getHealth() < target.getHealth();
             boolean needsFoodBeforeMining = activeFoodUse
                 || (bot.getHungerManager().getFoodLevel() < 20
-                    && (bot.getHealth() <= 8.0f
+                    && (bot.getHealth() <= 12.0f
                         || (bot.getHealth() <= 10.0f && countNearbyOpponents(bot, 4.0) >= 2)
                         || (target != null && priorDistance >= 6.0)
                         || targetEatingBeforeMining
@@ -600,15 +610,18 @@ public final class BotAiController {
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
             if (!trappedTarget) {
-                if (CobwebController.tickLowHealthCobwebSurvival(bot, target, combatDifficulty(bot), serverTick)) continue;
+                if (!needsFoodBeforeMining
+                    && CobwebController.tickLowHealthCobwebSurvival(bot, target, combatDifficulty(bot), serverTick)) continue;
                 IncomingWindchargeController.cancelIfCobwebbed(bot);
                 // Critical food takes priority over optional web bubbles, defensive
                 // mining, water escapes and incoming-charge reactions. Those routines
                 // used to own the tick and could leave a low bot exposed without eating.
                 boolean criticalFoodPriority = needsFoodBeforeMining && hasFoodInInventory(bot);
                 if (!criticalFoodPriority) {
-                    if (CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
-                    if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
+                    if (!needsFoodBeforeMining
+                        && CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
+                    if (!needsFoodBeforeMining
+                        && CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
                     if (isSmart(bot) && isCobwebbed(bot) && trySmartNaturalWebEscape(bot)) continue;
                     if (isSmart(bot) && priorState != null) {
                         if (isCobwebbed(bot)) priorState.smartWasCobwebbed = true;
@@ -629,8 +642,9 @@ public final class BotAiController {
                         smartWateringAllowed = !bothWebbedClose && !justLandedLongHit
                             && (priorDistance >= 3.1 || closeShielding);
                     }
-                    if (smartWateringAllowed && CobwebController.tickWateringAway(bot, combatDifficulty(bot),
-                        serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
+                    if (!needsFoodBeforeMining && smartWateringAllowed
+                        && CobwebController.tickWateringAway(bot, combatDifficulty(bot),
+                            serverTick, false, mediumDurabilityAdvantage)) continue;
                     if (IncomingWindchargeController.tick(bot, serverTick)) continue;
                 }
             }
@@ -964,7 +978,8 @@ public final class BotAiController {
                 // Keep emergency eating available while the opponent is webbed.
                 // Otherwise the bot still commits to the trapped-target punish.
                 boolean emergencyWebFood = (isCobwebbed(target) || isCobwebbed(bot))
-                    && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 8.0f
+                    && ((bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f)
+                        || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)))
                     && hasFoodInInventory(bot);
                 boolean activeFood = bot.isUsingItem() && !bot.getActiveItem().isEmpty()
                     && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath());
@@ -986,27 +1001,41 @@ public final class BotAiController {
                 state.autoEatWasUsing = false;
                 state.autoEatUsesRemaining = 0;
             }
-            if (!trappedTarget && updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
+            boolean universalFoodEmergency = bot.getHungerManager().getFoodLevel() < 20
+                && bot.getHealth() <= 12.0f && hasFoodInInventory(bot);
+            if (!universalFoodEmergency && !trappedTarget
+                && updateAutoPotions(bot, state, target, distance, currentProfile)) continue;
             boolean crowdedOpponents = countNearbyOpponents(bot, 5.0) >= 2;
-            boolean foodPriority = bot.getHungerManager().getFoodLevel() < 20
-                && (bot.getHealth() <= 8.0f
-                    || (bot.getHealth() <= 10.0f && countNearbyOpponents(bot, 4.0) >= 2)
+            boolean foodPriority = (bot.getHungerManager().getFoodLevel() < 20
+                && (bot.getHealth() <= 14.0f
                     || distance >= 6.0
                     || (target.isUsingItem() && !target.getActiveItem().isEmpty()
                         && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath()))
                     || (state.armorDisadvantageMode && serverTick >= state.nextArmorEatTick
-                        && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold));
-            if (!trappedTarget && crowdedOpponents && foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
+                        && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold)))
+                || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot));
+            if (!trappedTarget && !foodPriority && crowdedOpponents && !state.autoEating
+                && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
             boolean emergencyWebFood = trappedTarget && (isCobwebbed(target) || isCobwebbed(bot))
-                && bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 8.0f
+                && ((bot.getHungerManager().getFoodLevel() < 20 && bot.getHealth() <= 12.0f)
+                    || (bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)))
                 && hasFoodInInventory(bot);
-            if ((!trappedTarget || emergencyWebFood) && !MaceController.isComboActive(bot)
-                && !bot.getMainHandStack().isOf(Items.MACE) && !isStandingOnPressurePlate(target)) {
+            if (foodPriority && MaceController.isComboActive(bot)) {
+                MaceController.cancel(bot, server);
+            }
+            if ((!trappedTarget || emergencyWebFood || foodPriority)
+                && (!MaceController.isComboActive(bot) || foodPriority)
+                && (!bot.getMainHandStack().isOf(Items.MACE) || foodPriority)
+                && !isStandingOnPressurePlate(target)) {
                 updateAutoEat(bot, state, target, distance);
             }
-            if (!trappedTarget && !state.autoEating && !isStandingOnPressurePlate(target) && (!crowdedOpponents || !foodPriority)
+            if (!trappedTarget && !foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
+            // Ranged bow utility runs only after the universal eating decision. It must
+            // never pre-empt a survival eat, mace cancellation, or active food use.
+            if (!foodPriority && !state.autoEating && !bot.isUsingItem()
+                && !trappedTarget && TrappedTargetBowController.tick(bot, target)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
@@ -1683,7 +1712,7 @@ public final class BotAiController {
             if (state.smartShieldTicks == 0) {
                 bot.clearActiveItem();
                 state.botShielding = false;
-                state.smartShieldCooldown = 8;
+                state.smartShieldCooldown = 24 + RANDOM.nextInt(13);
                 state.smartStrafeTicks = 12;
             }
             return;
@@ -1693,14 +1722,17 @@ public final class BotAiController {
         boolean highHealthCycle = ((highHealthTarget && state.smartHitsSinceShield >= state.smartShieldHitsRequired)
                 || state.smartArmorBreakTicks > 0 || state.smartAnnoyingTicks > 0)
             && distance <= 3.5 && state.smartShieldCooldown <= 0;
-        if (closeShieldDrop || highHealthCycle) {
+        boolean incomingThreat = (target instanceof PlayerEntity playerTarget
+                && playerTarget.getAttackCooldownProgress(0.5f) >= 0.75f)
+            || hasAxeOrMace(target);
+        if ((closeShieldDrop || highHealthCycle) && incomingThreat) {
             if (!bot.getOffHandStack().isOf(Items.SHIELD)) equipOffhandFromInventory(bot, "shield");
             if (bot.getOffHandStack().isOf(Items.SHIELD)) {
                 bot.setCurrentHand(Hand.OFF_HAND);
                 state.botShielding = true;
-                state.smartShieldTicks = (highHealthCycle || state.smartAnnoyingTicks > 0) ? 12 : 10;
+                state.smartShieldTicks = 5 + RANDOM.nextInt(3);
                 state.smartHitsSinceShield = 0;
-                state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
+                state.smartShieldHitsRequired = 2 + RANDOM.nextInt(2);
             }
         }
     }
@@ -2757,16 +2789,18 @@ public final class BotAiController {
             }
         }
 
-        // Keep a deliberate combat gap instead of walking through the opponent.
-        // A webbed target gets 2.7 blocks; otherwise hold about 2.5 blocks.
-        // Only low-health or actively shielding opponents permit a close-in commit.
+        // Maintain roughly 1.5 blocks of separation in ordinary pressure.
+        // Only a deliberate backstab/reposition or a finishing commit may close
+        // that gap; a webbed target gets a little extra room.
         boolean targetWebbed = isCobwebbed(target);
         boolean targetShielding = target.isBlocking() || (target.isUsingItem()
             && !target.getActiveItem().isEmpty()
             && Registries.ITEM.getId(target.getActiveItem().getItem()).getPath().equals("shield"));
-        boolean allowInsideTwoBlocks = target.getHealth() <= 8.0f || targetShielding;
-        if (!allowInsideTwoBlocks) {
-            double desiredGap = targetWebbed ? 2.7 : 2.5;
+        boolean allowInsideGap = state.positioningForBackstab || state.backstabPositioned
+            || state.positioningForSideHit || (target.getHealth() <= 4.0f && state.critChainActive)
+            || targetShielding;
+        if (!allowInsideGap) {
+            double desiredGap = targetWebbed ? 1.8 : 1.5;
             if (distance < desiredGap) {
                 Vec3d awayFromTarget = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
                 if (awayFromTarget.lengthSquared() > 0.0001) awayFromTarget = awayFromTarget.normalize();
@@ -3371,9 +3405,14 @@ public final class BotAiController {
         boolean armorDisadvantageEat = state.armorDisadvantageMode
             && serverTick >= state.nextArmorEatTick
             && state.hitsTaken.size() - state.armorEatHitBaseline >= state.armorEatHitThreshold;
-        boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
-                || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
-            && bot.getHungerManager().getFoodLevel() < 20;
+        // Shared eating rules across Easy, Medium, Hard and Smart. Difficulty
+        // changes how the bot creates a safe eating window, never whether it
+        // recognizes a survival need.
+        boolean goldenAppleReady = bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot);
+        boolean needsToEat = ((eatAtDistance || eatWithLowerHealth || emergencyEat
+                || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat
+                || bot.getHealth() <= 12.0f) && bot.getHungerManager().getFoodLevel() < 20)
+            || goldenAppleReady;
         // Smart's low-health gamble: when both fighters are at five hearts or less
         // and within one heart of each other, hold food until the opponent finishes
         // healing. If that opponent is eating from six blocks away, heal concurrently.
@@ -3426,7 +3465,7 @@ public final class BotAiController {
             restoreAutoEatSelection(bot, state);
         }
 
-        // Keep the shield raised during normal defense. Only lower it when food is actually needed.
+        // Eating has priority over shield uptime at every difficulty.
         if (needsToEat && state.botShielding) {
             bot.clearActiveItem();
             state.botShielding = false;
@@ -3434,7 +3473,8 @@ public final class BotAiController {
         }
 
         if (state.autoEating) {
-            if (state.autoEatUsesRemaining > 0 && bot.getHungerManager().getFoodLevel() < 20
+            if (state.autoEatUsesRemaining > 0
+                && (bot.getHungerManager().getFoodLevel() < 20 || goldenAppleReady)
                 && startAutoEatUse(bot, state)) {
                 bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 3, 1, true, false, true));
                 return;
@@ -3460,11 +3500,24 @@ public final class BotAiController {
     private static boolean startAutoEatUse(ServerPlayerEntity bot, State state) {
         var inventory = bot.getInventory();
         int foodSlot = -1;
-        for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
-            ItemStack stack = inventory.getStack(slot);
-            if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
-                foodSlot = slot;
-                break;
+        // At full hunger, ordinary food cannot start. Prefer a golden apple when
+        // the health-based rule has explicitly requested a healing item.
+        if (bot.getHealth() <= 14.0f) {
+            for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+                ItemStack stack = inventory.getStack(slot);
+                if (stack.isOf(Items.ENCHANTED_GOLDEN_APPLE) || stack.isOf(Items.GOLDEN_APPLE)) {
+                    foodSlot = slot;
+                    break;
+                }
+            }
+        }
+        if (foodSlot < 0) {
+            for (int slot = 0; slot < Math.min(36, inventory.size()); slot++) {
+                ItemStack stack = inventory.getStack(slot);
+                if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) {
+                    foodSlot = slot;
+                    break;
+                }
             }
         }
         if (foodSlot < 0) return false;
@@ -3654,14 +3707,17 @@ public final class BotAiController {
 
     private static void moveBackwardWhileEating(ServerPlayerEntity bot, LivingEntity target) {
         Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
-        if (away.lengthSquared() > 0.0001) away = away.normalize().multiply(0.18);
+        double distance = Math.sqrt(bot.squaredDistanceTo(target));
+        // Do not bunny-hop or endlessly retreat while holding food. Keep only a
+        // tiny safety step when the opponent is inside the 1.5-block comfort gap.
+        if (away.lengthSquared() > 0.0001 && distance < 1.45) away = away.normalize().multiply(0.10);
+        else away = Vec3d.ZERO;
         bot.forwardSpeed = 0.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
-        Vec3d safe = chooseSafeCombatVelocity(bot, away);
-        if (safe == null) { bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return; }
+        Vec3d safe = away.lengthSquared() > 0.0 ? chooseSafeCombatVelocity(bot, away) : Vec3d.ZERO;
+        if (safe == null) safe = Vec3d.ZERO;
         bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
-        if (bot.isOnGround()) bot.jump();
     }
 
     private static int countNearbyOpponents(ServerPlayerEntity bot, double radius) {
@@ -3676,6 +3732,15 @@ public final class BotAiController {
         for (int slot = 0; slot < bot.getInventory().size(); slot++) {
             ItemStack stack = bot.getInventory().getStack(slot);
             if (!stack.isEmpty() && isFoodItem(Registries.ITEM.getId(stack.getItem()).getPath())) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasGoldenAppleInInventory(ServerPlayerEntity bot) {
+        for (int slot = 0; slot < bot.getInventory().size(); slot++) {
+            ItemStack stack = bot.getInventory().getStack(slot);
+            if (!stack.isEmpty() && (stack.isOf(Items.GOLDEN_APPLE)
+                || stack.isOf(Items.ENCHANTED_GOLDEN_APPLE))) return true;
         }
         return false;
     }
