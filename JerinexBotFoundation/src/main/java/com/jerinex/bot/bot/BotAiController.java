@@ -2448,8 +2448,9 @@ public final class BotAiController {
             }
             if (state.smartSpinTicks > 0 || state.smartLongSpinTicks > 0) {
                 moveForwardLookingBack(bot, target);
-                bot.setYaw(bot.getYaw() + (state.smartLongSpinTicks > 0 ? 18.0f : 36.0f));
-                bot.setHeadYaw(yawToTarget(bot, target));
+                float targetYaw = yawToTarget(bot, target);
+                bot.setYaw(targetYaw);
+                bot.setHeadYaw(targetYaw);
                 if (state.smartSpinTicks > 0) state.smartSpinTicks--;
                 else state.smartLongSpinTicks--;
                 if (state.smartSpinTicks == 0 && state.smartLongSpinTicks == 0) {
@@ -2862,11 +2863,9 @@ public final class BotAiController {
             boolean lowArmor = hasArmorPieceAtOrBelowDurability(bot, 0.20);
             boolean opponentEatingForGamble = target.isUsingItem() && !target.getActiveItem().isEmpty()
                 && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
-            boolean smartGambleWait = isSmart(bot) && bot.getHealth() <= 10.0f
-                && target.getHealth() <= 10.0f && Math.abs(bot.getHealth() - target.getHealth()) <= 2.0f
-                && target.getHealth() < target.getMaxHealth()
-                && !(opponentEatingForGamble && distance >= 6.0);
-            if (smartGambleWait) needsFood = false;
+            // Never suppress an actual Smart survival heal for the low-health
+            // gamble; food use is more valuable than waiting for the opponent.
+            boolean smartGambleWait = false;
             // Healing launches are a separate, more reliable action than offensive
             // wind-charge-away attacks. If food is needed, prefer a vertical launch.
             boolean smartForceEat = isSmart(bot) && state.smartForceWindHealEat
@@ -2945,7 +2944,10 @@ public final class BotAiController {
                 // Land healing retreat: body faces the escape lane, head looks back at
                 // the opponent, and ordinary combat aim never runs during this sequence.
                 moveForwardLookingBack(bot, target);
-                bot.setPitch(pitchToTarget(bot, target));
+                // Healing windcharges must launch vertically to boost the bot;
+                // aiming at the opponent here made the charge fly forward and miss.
+                bot.setPitch(90.0f);
+                bot.setHeadYaw(bot.getYaw());
                 if (--state.windHealTicks <= 0) {
                     if (bot.isOnGround()) bot.jump();
                     runBotPlayerCommand(bot, "use once");
@@ -3375,10 +3377,12 @@ public final class BotAiController {
         // Smart's low-health gamble: when both fighters are at five hearts or less
         // and within one heart of each other, hold food until the opponent finishes
         // healing. If that opponent is eating from six blocks away, heal concurrently.
-        boolean smartGamble = isSmart(bot) && bot.getHealth() <= 10.0f && target.getHealth() <= 10.0f
-            && Math.abs(bot.getHealth() - target.getHealth()) <= 2.0f;
-        if (smartGamble && !(opponentEating && distance >= 6.0)
-            && target.getHealth() < target.getMaxHealth()) needsToEat = false;
+        // Smart must not sit on food while critically injured waiting for a
+        // speculative equal-health gamble. Survival takes priority over that feint.
+        if (isSmart(bot) && bot.getHungerManager().getFoodLevel() < 20
+            && bot.getHealth() <= 14.0f && hasFoodInInventory(bot)) {
+            needsToEat = true;
+        }
 
         if (bot.isTouchingWater() && needsToEat && hasFoodInInventory(bot) && !bot.isUsingItem()) {
             if (!state.underwaterEatPreparing) {
@@ -3540,19 +3544,19 @@ public final class BotAiController {
     }
 
     private static void moveForwardLookingBack(ServerPlayerEntity bot, LivingEntity target) {
-        float lookYaw = yawToTarget(bot, target);
-        float escapeYaw = MathHelper.wrapDegrees(lookYaw + 180.0f);
-        bot.setYaw(escapeYaw);
-        bot.setHeadYaw(lookYaw);
-        Vec3d forward = new Vec3d(-Math.sin(Math.toRadians(escapeYaw)), 0.0,
-            Math.cos(Math.toRadians(escapeYaw))).normalize().multiply(0.22);
-        bot.forwardSpeed = 1.0f;
+        // Retreat without rotating the body away from the opponent. The old
+        // escapeYaw/headYaw split made Smart look jittery and visually desynced.
+        float targetYaw = yawToTarget(bot, target);
+        bot.setYaw(targetYaw);
+        bot.setHeadYaw(targetYaw);
+        Vec3d backward = new Vec3d(Math.sin(Math.toRadians(targetYaw)), 0.0,
+            -Math.cos(Math.toRadians(targetYaw))).normalize().multiply(0.22);
+        bot.forwardSpeed = -1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(true);
-        Vec3d safe = chooseSafeCombatVelocity(bot, forward);
+        Vec3d safe = chooseSafeCombatVelocity(bot, backward);
         if (safe == null) { bot.setSprinting(false); bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return; }
         bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
-        if (bot.isOnGround()) bot.jump();
     }
 
     private static void moveUnderwaterForwardDown(ServerPlayerEntity bot) {
@@ -4311,7 +4315,7 @@ public final class BotAiController {
             yaw += state.closeMissYaw;
             pitch += state.closeMissPitch;
         }
-        float turnRate = switch (combatDifficulty(bot)) {
+        float turnRate = isSmart(bot) ? (distance < 3.0 ? 30.0f : 24.0f) : switch (combatDifficulty(bot)) {
             case "hard" -> distance < 3.0 ? 25.0f : 19.0f;
             case "medium" -> distance < 3.0 ? 21.0f : 16.0f;
             case "normal" -> distance < 3.0 ? 17.0f : 13.0f;
@@ -4319,9 +4323,12 @@ public final class BotAiController {
         };
         turnRate *= BotConfig.forBot(bot.getName().getString()).aimTurnMultiplier / 100.0f;
         if (MaceThreatController.isActive(bot)) turnRate *= 0.33333334f;
-        bot.setYaw(approachAngle(bot.getYaw(), yaw, turnRate));
-        bot.setHeadYaw(approachAngle(bot.getHeadYaw(), yaw, turnRate + 2.0f));
-        bot.setPitch(approachAngle(bot.getPitch(), pitch, 11.0f));
+        float nextYaw = approachAngle(bot.getYaw(), yaw, turnRate);
+        bot.setYaw(nextYaw);
+        // Smart mode keeps body and head on one stable facing target. Separate
+        // turn rates caused visible head/body desynchronization during fast jukes.
+        bot.setHeadYaw(isSmart(bot) ? nextYaw : approachAngle(bot.getHeadYaw(), yaw, turnRate + 2.0f));
+        bot.setPitch(approachAngle(bot.getPitch(), pitch, isSmart(bot) ? 18.0f : 11.0f));
     }
 
     /** Reject a short movement segment if it would enter a cobweb at feet or head height. */

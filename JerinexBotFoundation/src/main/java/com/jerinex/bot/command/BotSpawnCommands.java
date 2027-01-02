@@ -743,12 +743,12 @@ public final class BotSpawnCommands {
 
     private static String difficultyFor(String mode) {
         return mode.equalsIgnoreCase("random")
-            ? List.of("default", "easy", "medium", "hard", "nn").get(ThreadLocalRandom.current().nextInt(5))
+            ? List.of("default", "easy", "medium", "hard", "nn", "smart").get(ThreadLocalRandom.current().nextInt(6))
             : mode.toLowerCase(Locale.ROOT);
     }
 
     private static boolean validMode(String mode) {
-        return Set.of("default", "easy", "medium", "hard", "nn", "random").contains(mode.toLowerCase(Locale.ROOT));
+        return Set.of("default", "easy", "medium", "hard", "nn", "smart", "random").contains(mode.toLowerCase(Locale.ROOT));
     }
 
     private static void suggestKits(com.mojang.brigadier.suggestion.SuggestionsBuilder builder) {
@@ -762,6 +762,7 @@ public final class BotSpawnCommands {
         builder.suggest("medium");
         builder.suggest("hard");
         builder.suggest("nn");
+        builder.suggest("smart");
         builder.suggest("random");
     }
 }
