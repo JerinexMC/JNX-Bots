@@ -169,7 +169,10 @@ public final class CobwebController {
                 && world.setBlockState(pending.pos(), Blocks.COBWEB.getDefaultState())) {
                 BotPlacedBlockTracker.record(world, pending.pos());
                 ItemStack web = inventory.getStack(pending.hotbarSlot());
-                if (!web.isEmpty() && Registries.ITEM.getId(web.getItem()).getPath().equals("cobweb")) web.decrement(1);
+                if (!web.isEmpty() && Registries.ITEM.getId(web.getItem()).getPath().equals("cobweb")) {
+                    web.decrement(1);
+                    inventory.markDirty();
+                }
                 world.playSound(null, pending.pos(), SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 0.9f, 0.92f + RANDOM.nextFloat() * 0.16f);
             }
             inventory.setSelectedSlot(pending.previousSlot());
@@ -289,7 +292,8 @@ public final class CobwebController {
         // clearance, regardless of which offensive web tactic requested them.
         if (isCrawling(target) && pos.equals(target.getBlockPos().up())) return false;
         World world = bot.getEntityWorld();
-        if (!isSafePlacement(world, pos)) return false;
+        BlockPos supportedPos = findSupportedPlacement(world, pos);
+        if (supportedPos == null) return false;
         int webSlot = findCobweb(bot);
         if (webSlot < 0) return false;
         PlayerInventory inventory = bot.getInventory();
@@ -300,7 +304,7 @@ public final class CobwebController {
         }
         inventory.setSelectedSlot(webSlot);
         aimAt(bot, pos);
-        brain.pending = new Pending(pos.toImmutable(), webSlot, previous, tick + 1);
+        brain.pending = new Pending(supportedPos.toImmutable(), webSlot, previous, tick + 1);
         return true;
     }
 
@@ -361,13 +365,10 @@ public final class CobwebController {
                     // that meal has already finished.
                     BlockPos headPos = bot.getBlockPos().up();
                     World world = bot.getEntityWorld();
-                    if (!world.getBlockState(headPos).isOf(Blocks.COBWEB)
-                        && countCobwebs(bot) > 0 && world.getBlockState(headPos).isAir()
-                        && world.setBlockState(headPos, Blocks.COBWEB.getDefaultState(), 3)) {
-                        BotPlacedBlockTracker.record(world, headPos);
-                        consumeItems(bot, Items.COBWEB, 1);
-                        world.playSound(null, headPos, SoundEvents.BLOCK_COBWEB_PLACE,
-                            SoundCategory.BLOCKS, 1.0f, 1.0f);
+                    if (!world.getBlockState(headPos).isOf(Blocks.COBWEB) && countCobwebs(bot) > 0) {
+                        // If the requested head cell is unsupported, resolve down at the
+                        // same X/Z to the first genuinely supported placement level.
+                        placeSupportedCobweb(bot, headPos);
                     }
                     brain.lowHealthHeadWebPlaced = true;
                     brain.lowHealthFoodStartTick = tick;
@@ -395,12 +396,10 @@ public final class CobwebController {
             World world = bot.getEntityWorld();
             if (world.getBlockState(headPos).isOf(Blocks.COBWEB)) {
                 brain.lowHealthHeadWebPlaced = true;
-            } else if (countCobwebs(bot) > 0 && world.getBlockState(headPos).isAir()
-                && world.setBlockState(headPos, Blocks.COBWEB.getDefaultState(), 3)) {
-                BotPlacedBlockTracker.record(world, headPos);
-                consumeItems(bot, Items.COBWEB, 1);
-                world.playSound(null, headPos, SoundEvents.BLOCK_COBWEB_PLACE,
-                    SoundCategory.BLOCKS, 1.0f, 1.0f);
+            } else if (countCobwebs(bot) > 0) {
+                // Never create a head web in unsupported air. If no supported
+                // position exists, skip the optional web and continue healing.
+                placeSupportedCobweb(bot, headPos);
                 brain.lowHealthHeadWebPlaced = true;
             } else if (countCobwebs(bot) <= 0) {
                 // Do not prevent a critical-health bot from eating if its kit has no spare web.
@@ -980,28 +979,31 @@ public final class CobwebController {
         BlockPos feet = bot.getBlockPos();
         BlockPos head = feet.up();
         World world = bot.getEntityWorld();
-        if (!isSafePlacement(world, feet)) {
+        BlockPos supportedFeet = findSupportedPlacement(world, feet);
+        BlockPos supportedHead = findSupportedPlacement(world, head);
+        // The two-cell bubble must remain a connected feet/head pair. A head
+        // cell supported only by the feet cobweb is not real block support.
+        if (supportedFeet == null || supportedHead == null || !supportedHead.equals(supportedFeet.up())) {
             brain.webBubbleFailedFoodFallback = true;
             brain.webBubbleFailureCooldownUntil = tick + 200L;
             return tickFailedBubbleFoodFallback(bot, brain);
         }
-        if (!world.setBlockState(feet, Blocks.COBWEB.getDefaultState(), 3)) {
+        if (!world.setBlockState(supportedFeet, Blocks.COBWEB.getDefaultState(), 3)) {
             brain.webBubbleFailedFoodFallback = true;
             brain.webBubbleFailureCooldownUntil = tick + 200L;
             return tickFailedBubbleFoodFallback(bot, brain);
         }
-        BotPlacedBlockTracker.record(world, feet);
-        if (!world.getBlockState(head).isAir() || !Blocks.COBWEB.getDefaultState().canPlaceAt(world, head)
-            || !world.setBlockState(head, Blocks.COBWEB.getDefaultState(), 3)) {
-            world.setBlockState(feet, Blocks.AIR.getDefaultState(), 3);
+        BotPlacedBlockTracker.record(world, supportedFeet);
+        if (!world.setBlockState(supportedHead, Blocks.COBWEB.getDefaultState(), 3)) {
+            world.setBlockState(supportedFeet, Blocks.AIR.getDefaultState(), 3);
             brain.webBubbleFailedFoodFallback = true;
             brain.webBubbleFailureCooldownUntil = tick + 200L;
             return tickFailedBubbleFoodFallback(bot, brain);
         }
-        BotPlacedBlockTracker.record(world, head);
+        BotPlacedBlockTracker.record(world, supportedHead);
         consumeItems(bot, Items.COBWEB, 2);
-        world.playSound(null, feet, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
-        world.playSound(null, head, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        world.playSound(null, supportedFeet, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        world.playSound(null, supportedHead, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
         brain.webBubbleActive = true;
         brain.webBubbleFinalFeetPending = true;
         brain.lowHealthWebKnockbackBubblePending = false;
@@ -1011,15 +1013,16 @@ public final class CobwebController {
         return true;
     }
 
-    private static boolean placeBubbleWebIfAir(ServerPlayerEntity bot, BlockPos pos) {
-        World world = bot.getEntityWorld();
-        if (!world.getBlockState(pos).isAir() || !Blocks.COBWEB.getDefaultState().canPlaceAt(world, pos)) return false;
+    private static boolean placeBubbleWebIfAir(ServerPlayerEntity bot, BlockPos requestedPos) {
+        BlockPos pos = findSupportedPlacement(bot.getEntityWorld(), requestedPos);
+        if (pos == null) return false;
         int slot = findItem(bot, Items.COBWEB, 1);
-        if (slot < 0 || !world.setBlockState(pos, Blocks.COBWEB.getDefaultState(), 3)) return false;
+        if (slot < 0 || !bot.getEntityWorld().setBlockState(pos, Blocks.COBWEB.getDefaultState(), 3)) return false;
         bot.getInventory().getStack(slot).decrement(1);
         bot.getInventory().markDirty();
-        BotPlacedBlockTracker.record(world, pos);
-        world.playSound(null, pos, SoundEvents.BLOCK_COBWEB_PLACE, SoundCategory.BLOCKS, 1.0f, 1.0f);
+        BotPlacedBlockTracker.record(bot.getEntityWorld(), pos);
+        bot.getEntityWorld().playSound(null, pos, SoundEvents.BLOCK_COBWEB_PLACE,
+            SoundCategory.BLOCKS, 1.0f, 1.0f);
         return true;
     }
 
@@ -1113,6 +1116,7 @@ public final class CobwebController {
             stack.decrement(used);
             amount -= used;
         }
+        bot.getInventory().markDirty();
     }
 
     private static void moveBackwardAndJump(ServerPlayerEntity bot) {
@@ -1411,6 +1415,33 @@ public final class CobwebController {
         if (!hasNearbySupport(world, pos)) return false;
         BlockState state = Blocks.COBWEB.getDefaultState();
         return state.canPlaceAt(world, pos);
+    }
+
+    /**
+     * Resolve an unsupported mid-air request to a supported block at the same X/Z.
+     * Existing wall/ceiling/ground-supported requests are kept in place; otherwise
+     * search downward for the first valid cell with actual adjacent solid support.
+     */
+    private static BlockPos findSupportedPlacement(World world, BlockPos requested) {
+        if (isSafePlacement(world, requested)) return requested.toImmutable();
+        for (int y = requested.getY() - 1; y >= world.getBottomY(); y--) {
+            BlockPos candidate = new BlockPos(requested.getX(), y, requested.getZ());
+            if (isSafePlacement(world, candidate)) return candidate.toImmutable();
+        }
+        return null;
+    }
+
+    /** Place, account for, and play the sound for one successfully placed cobweb. */
+    private static BlockPos placeSupportedCobweb(ServerPlayerEntity bot, BlockPos requested) {
+        World world = bot.getEntityWorld();
+        BlockPos supported = findSupportedPlacement(world, requested);
+        if (supported == null || countCobwebs(bot) <= 0
+            || !world.setBlockState(supported, Blocks.COBWEB.getDefaultState(), 3)) return null;
+        BotPlacedBlockTracker.record(world, supported);
+        consumeItems(bot, Items.COBWEB, 1);
+        world.playSound(null, supported, SoundEvents.BLOCK_COBWEB_PLACE,
+            SoundCategory.BLOCKS, 1.0f, 1.0f);
+        return supported;
     }
 
     private static boolean hasNearbySupport(World world, BlockPos pos) {

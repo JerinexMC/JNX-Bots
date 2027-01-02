@@ -3607,10 +3607,16 @@ public final class BotAiController {
             desired = new Vec3d(-toward.z * sign, 0.0, toward.x * sign).multiply(0.15);
         }
         Vec3d safe = chooseSafeCombatVelocity(bot, desired);
-        if (safe != null) {
-            bot.setSprinting(false);
-            bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+        if (safe == null || safe.lengthSquared() < 1.0E-5) {
+            // If the preferred strafe/advance lane is blocked, never stand still
+            // with food in hand: fall back to a backward retreat and repeated hops.
+            moveBackwardWhileEating(bot, target);
+            return;
         }
+        bot.forwardSpeed = 0.0f;
+        bot.sidewaysSpeed = 0.0f;
+        bot.setSprinting(false);
+        bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
     }
 
     private static boolean startAutoEatUse(ServerPlayerEntity bot, State state) {
@@ -3867,18 +3873,36 @@ public final class BotAiController {
     }
 
     private static void moveBackwardWhileEating(ServerPlayerEntity bot, LivingEntity target) {
-        Vec3d away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
-        double distance = Math.sqrt(bot.squaredDistanceTo(target));
-        // Do not bunny-hop or endlessly retreat while holding food. Keep only a
-        // tiny safety step when the opponent is inside the 1.5-block comfort gap.
-        if (away.lengthSquared() > 0.0001 && distance < 1.45) away = away.normalize().multiply(0.10);
-        else away = Vec3d.ZERO;
-        bot.forwardSpeed = 0.0f;
+        Vec3d away;
+        if (target != null && target.isAlive()) {
+            away = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+        } else {
+            Vec3d facing = bot.getRotationVec(1.0f);
+            away = new Vec3d(-facing.x, 0.0, -facing.z);
+        }
+        if (away.lengthSquared() < 1.0E-4) {
+            Vec3d facing = bot.getRotationVec(1.0f);
+            away = new Vec3d(-facing.x, 0.0, -facing.z);
+        }
+        away = away.normalize().multiply(0.20);
+        if (target != null && target.isAlive()) {
+            float faceTargetYaw = yawToTarget(bot, target);
+            bot.setYaw(faceTargetYaw);
+            bot.setHeadYaw(faceTargetYaw);
+        }
+        Vec3d safe = chooseSafeCombatVelocity(bot, away);
+        if (safe == null || safe.lengthSquared() < 1.0E-5) {
+            Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
+            if (current.lengthSquared() > 0.0025) safe = current.normalize().multiply(0.12);
+            else safe = away;
+        }
+        bot.forwardSpeed = -1.0f;
         bot.sidewaysSpeed = 0.0f;
         bot.setSprinting(false);
-        Vec3d safe = away.lengthSquared() > 0.0 ? chooseSafeCombatVelocity(bot, away) : Vec3d.ZERO;
-        if (safe == null) safe = Vec3d.ZERO;
         bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+        // Keep hopping during a retreating eat; jump() is only issued on landing,
+        // so the bot repeats the hop naturally without cancelling item use.
+        if (bot.isOnGround()) bot.jump();
     }
 
     private static int countNearbyOpponents(ServerPlayerEntity bot, double radius) {
