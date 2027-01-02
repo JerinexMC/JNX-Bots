@@ -275,6 +275,20 @@ public final class BotAiController {
         boolean pressureTrapSneaking;
         int pressureTrapStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
         long goldenAppleAggroUntil;
+        int smartBackTicks;
+        int smartSpinTicks;
+        int smartStrafeTicks;
+        int smartShieldTicks;
+        int smartShieldCooldown;
+        int smartHitsSinceShield;
+        int smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
+        int smartLockInTicks;
+        int smartArmorBreakTicks;
+        Vec3d smartPreviousTargetVelocity = Vec3d.ZERO;
+        boolean smartHasPreviousTargetVelocity;
+        float smartPreviousTargetHealth = -1.0f;
+        int smartEncounterHits;
+        int smartPostHitRetreatTicks;
     }
 
     public static boolean isCombatTargetAllowed(LivingEntity target) {
@@ -840,19 +854,21 @@ public final class BotAiController {
             }
             boolean priorityAction = hasExternalPriorityAction(bot);
 
-            if (combatDifficulty(bot).equals("hard") && state.firstEncounter
+            boolean smartMode = isSmart(bot);
+            if ((combatDifficulty(bot).equals("hard") || smartMode) && state.firstEncounter
                 && hasAxeInHands(target) && distance >= 4.0) {
                 state.targetAxeHoldTicks++;
             } else {
                 state.targetAxeHoldTicks = 0;
             }
-            if (combatDifficulty(bot).equals("hard") && state.firstEncounter
+            if ((combatDifficulty(bot).equals("hard") || smartMode) && state.firstEncounter
                 && hasItem(bot, "_axe")
-                && (distance >= 5.0 || (distance >= 4.0 && state.targetAxeHoldTicks > 5))) {
+                && (smartMode ? (distance >= 5.0 || (hasAxeInHands(target) && state.targetAxeHoldTicks >= 4))
+                    : (distance >= 5.0 || (distance >= 4.0 && state.targetAxeHoldTicks > 5)))) {
                 state.firstEncounterAxeActive = true;
                 state.firstEncounterAxeUsed = true;
                 state.firstEncounterAxeHits = 0;
-                state.firstEncounterAxeHitsRequired = 1 + RANDOM.nextInt(2);
+                state.firstEncounterAxeHitsRequired = smartMode ? 1 : 1 + RANDOM.nextInt(2);
                 state.firstEncounter = false;
                 state.encounterActive = true;
                 state.encounterTick = serverTick;
@@ -865,6 +881,11 @@ public final class BotAiController {
             boolean diamondSmpKit = isDiamondSmpKit(bot);
             updateMovement(bot, target, state, distance);
             dodgeNearbyCobweb(bot, state);
+            if (smartMode) {
+                if (state.smartShieldCooldown > 0) state.smartShieldCooldown--;
+                if (state.smartLockInTicks > 0) state.smartLockInTicks--;
+                if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks--;
+            }
             if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
             else {
                 state.pressureTrapStrafeTicks = 0;
@@ -974,7 +995,8 @@ public final class BotAiController {
                 default -> 0.42f;
             };
             boolean diamondAllowsCrit = !diamondSmpKit || (state.successfulHitsInCombo % 3 == 0 && RANDOM.nextFloat() < 0.35f);
-            boolean shouldStartCrit = !nethSmpKit && diamondAllowsCrit
+            boolean smartCritAllowed = !smartMode || targetEatingFood || target.getHealth() <= 6.0f;
+            boolean shouldStartCrit = !nethSmpKit && diamondAllowsCrit && smartCritAllowed
                 && (state.firstEncounterAxeActive || state.critChainActive) && safeForJumpCrit
                 && inCritSpacing && bot.isOnGround() && !state.critJumpPending;
 
@@ -1086,6 +1108,13 @@ public final class BotAiController {
                         state.shieldCounterJumped = false;
                         state.shieldCounterReshieldTicks = 2 + RANDOM.nextInt(4);
                         state.botShielding = false;
+                    }
+                    if (smartMode && target.getHealth() < targetHealthBeforeAttack) {
+                        state.smartEncounterHits++;
+                        state.smartHitsSinceShield++;
+                        state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
+                        if (target.getHealth() <= 6.0f || targetEatingFood) state.smartLockInTicks = 30;
+                        if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks = 0;
                     }
                     if (target.getHealth() < targetHealthBeforeAttack && state.backstabPositioned) {
                         state.backstabHits++;
@@ -1230,6 +1259,10 @@ public final class BotAiController {
     }
 
     private static void updateShielding(ServerPlayerEntity bot, LivingEntity target, State state, double distance, BotConfig config) {
+        if (isSmart(bot)) {
+            updateSmartShielding(bot, target, state, distance, config);
+            return;
+        }
         if (!config.shieldingEnabled) {
             if (state.botShielding) bot.clearActiveItem();
             state.botShielding = false;
@@ -1450,6 +1483,52 @@ public final class BotAiController {
             bot.setCurrentHand(Hand.OFF_HAND);
         }
         if (state.botShielding) state.botShieldTicks++;
+    }
+
+    private static void updateSmartShielding(ServerPlayerEntity bot, LivingEntity target, State state,
+                                              double distance, BotConfig config) {
+        if (!config.shieldingEnabled || !hasItem(bot, "shield")) {
+            if (state.botShielding || bot.isUsingItem()) bot.clearActiveItem();
+            state.botShielding = false;
+            state.smartShieldTicks = 0;
+            return;
+        }
+        boolean eating = target.isUsingItem() && !target.getActiveItem().isEmpty()
+            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        boolean lowTarget = target.getHealth() <= 6.0f;
+        boolean lockIn = eating || lowTarget || state.smartLockInTicks > 0;
+        if (lockIn || distance > 3.5 || state.botShieldDisabledTicks > 0
+            || bot.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack())) {
+            if (state.botShielding || bot.isUsingItem()) bot.clearActiveItem();
+            state.botShielding = false;
+            state.smartShieldTicks = 0;
+            return;
+        }
+        if (state.botShielding && state.smartShieldTicks > 0) {
+            state.smartShieldTicks--;
+            bot.setCurrentHand(Hand.OFF_HAND);
+            if (state.smartShieldTicks == 0) {
+                bot.clearActiveItem();
+                state.botShielding = false;
+                state.smartShieldCooldown = 8;
+                state.smartStrafeTicks = 12;
+            }
+            return;
+        }
+        boolean highHealthTarget = target.getHealth() / Math.max(1.0f, target.getMaxHealth()) >= 0.85f;
+        boolean closeShieldDrop = distance <= 3.3 && state.smartShieldCooldown <= 0;
+        boolean highHealthCycle = highHealthTarget && state.smartHitsSinceShield >= state.smartShieldHitsRequired
+            && distance <= 3.5 && state.smartShieldCooldown <= 0;
+        if (closeShieldDrop || highHealthCycle) {
+            if (!bot.getOffHandStack().isOf(Items.SHIELD)) equipOffhandFromInventory(bot, "shield");
+            if (bot.getOffHandStack().isOf(Items.SHIELD)) {
+                bot.setCurrentHand(Hand.OFF_HAND);
+                state.botShielding = true;
+                state.smartShieldTicks = highHealthCycle ? 12 : 10;
+                state.smartHitsSinceShield = 0;
+                state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
+            }
+        }
     }
 
     private static boolean hasItem(ServerPlayerEntity bot, String path) {
@@ -2050,6 +2129,61 @@ public final class BotAiController {
         }
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()&&!state.positioningForBackstab){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = combatDifficulty(bot);
+        if (isSmart(bot)) {
+            if (state.smartStrafeTicks > 0) {
+                Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+                if (toward.lengthSquared() > 1.0E-5) {
+                    toward = toward.normalize();
+                    Vec3d side = new Vec3d(-toward.z, 0.0, toward.x)
+                        .multiply(state.preferredStrafeSign * 0.17);
+                    Vec3d move = toward.multiply(0.12).add(side);
+                    Vec3d safe = chooseSafeCombatVelocity(bot, move);
+                    if (safe != null) bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+                }
+                bot.setSprinting(true);
+                state.smartStrafeTicks--;
+                return;
+            }
+            Vec3d targetVelocity = target.getVelocity();
+            Vec3d awayDirection = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+            if (awayDirection.lengthSquared() > 1.0E-5) {
+                Vec3d acceleration = targetVelocity.subtract(state.smartPreviousTargetVelocity);
+                boolean acceleratingAtBot = state.smartHasPreviousTargetVelocity
+                    && acceleration.dotProduct(awayDirection.normalize()) > 0.035;
+                if (distance >= 3.2 && distance <= 6.0 && acceleratingAtBot
+                    && state.smartBackTicks <= 0 && state.smartSpinTicks <= 0
+                    && !state.botShielding && !state.autoEating) {
+                    state.smartBackTicks = 5 + RANDOM.nextInt(4);
+                }
+            }
+            state.smartPreviousTargetVelocity = targetVelocity;
+            state.smartHasPreviousTargetVelocity = true;
+            if (state.smartBackTicks > 0) {
+                moveForwardLookingBack(bot, target);
+                state.smartBackTicks--;
+                return;
+            }
+            if (state.smartSpinTicks > 0) {
+                bot.setYaw(bot.getYaw() + 18.0f);
+                bot.setHeadYaw(yawToTarget(bot, target));
+                moveForwardLookingBack(bot, target);
+                state.smartSpinTicks--;
+                if (state.smartSpinTicks == 0) equipBestAxe(bot);
+                return;
+            }
+            if (state.smartPostHitRetreatTicks > 0) {
+                moveForwardLookingBack(bot, target);
+                state.smartPostHitRetreatTicks--;
+                return;
+            }
+            if (distance <= 4.0 && state.smartSpinTicks == 0 && !state.botShielding
+                && !state.autoEating && RANDOM.nextFloat() < 0.0035f) {
+                state.smartSpinTicks = 10;
+                equipBestAxe(bot);
+                moveForwardLookingBack(bot, target);
+                return;
+            }
+        }
         boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
             || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath())
             || (target.isUsingItem() && !target.getActiveItem().isEmpty()
@@ -3953,9 +4087,13 @@ public final class BotAiController {
         bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
     }
 
+    private static boolean isSmart(ServerPlayerEntity bot) {
+        return "smart".equals(BotManager.difficulty(bot.getName().getString()));
+    }
+
     private static String combatDifficulty(ServerPlayerEntity bot) {
         String difficulty = BotManager.difficulty(bot.getName().getString());
-        return "nn".equals(difficulty) ? "hard" : difficulty;
+        return ("nn".equals(difficulty) || "smart".equals(difficulty)) ? "hard" : difficulty;
     }
 
     private static String key(String name) {
