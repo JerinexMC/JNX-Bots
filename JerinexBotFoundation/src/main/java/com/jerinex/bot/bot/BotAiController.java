@@ -563,9 +563,6 @@ public final class BotAiController {
 
             // Keep reusable combat supplies in the hotbar as stacks run low or empty.
             if (serverTick % 5 == 0) InventoryRefillController.tick(bot);
-            // End encounters own the entire combat tick: crystal phase, dragon phase,
-            // then post-dragon egg/PvP. Do not let ordinary target selection override it.
-            if (EndFightController.tick(bot, server, serverTick)) continue;
             String id = key(bot.getName().getString());
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
