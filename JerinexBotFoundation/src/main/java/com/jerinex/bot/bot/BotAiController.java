@@ -553,7 +553,6 @@ public final class BotAiController {
             recordNearbyAttackers(bot, id);
             LivingEntity target = getCachedTarget(bot, id);
             target = resolveTemporaryDefenseTarget(bot, id, target);
-            if (TrappedTargetBowController.tick(bot, target)) continue;
             // A committed mine-chase owns the bot's movement and item use. Run it
             // before any cobweb utility so hitweb/web-bubble logic cannot place a web
             // under the miner or interrupt its tunnel route.
@@ -1033,6 +1032,10 @@ public final class BotAiController {
             }
             if (!trappedTarget && !foodPriority && !state.autoEating && !isStandingOnPressurePlate(target)
                 && CobwebController.tick(bot, target, combatDifficulty(bot), serverTick)) continue;
+            // Ranged bow utility runs only after the universal eating decision. It must
+            // never pre-empt a survival eat, mace cancellation, or active food use.
+            if (!foodPriority && !state.autoEating && !bot.isUsingItem()
+                && !trappedTarget && TrappedTargetBowController.tick(bot, target)) continue;
 
             if (state.uppercutDelay > 0) state.uppercutDelay--;
             if (state.groundHitPause > 0) state.groundHitPause--;
@@ -1719,7 +1722,8 @@ public final class BotAiController {
         boolean highHealthCycle = ((highHealthTarget && state.smartHitsSinceShield >= state.smartShieldHitsRequired)
                 || state.smartArmorBreakTicks > 0 || state.smartAnnoyingTicks > 0)
             && distance <= 3.5 && state.smartShieldCooldown <= 0;
-        boolean incomingThreat = target.getAttackCooldownProgress(0.5f) >= 0.75f
+        boolean incomingThreat = (target instanceof PlayerEntity playerTarget
+                && playerTarget.getAttackCooldownProgress(0.5f) >= 0.75f)
             || hasAxeOrMace(target);
         if ((closeShieldDrop || highHealthCycle) && incomingThreat) {
             if (!bot.getOffHandStack().isOf(Items.SHIELD)) equipOffhandFromInventory(bot, "shield");
