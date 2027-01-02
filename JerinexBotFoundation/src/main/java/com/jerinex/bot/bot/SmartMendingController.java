@@ -159,13 +159,6 @@ public final class SmartMendingController {
         return false;
     }
 
-    private static int findBottleSlot(ServerPlayerEntity bot) {
-        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
-            if (bot.getInventory().getStack(i).isOf(Items.EXPERIENCE_BOTTLE)) return i;
-        }
-        return -1;
-    }
-
     private static boolean prepare(ServerPlayerEntity bot, Session session) {
         int bottle = findBottleSlot(bot);
         if (bottle < 0) return false;
