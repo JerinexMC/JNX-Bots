@@ -14,13 +14,14 @@ import net.minecraft.server.network.ServerPlayerEntity;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ThreadLocalRandom;
 
 public final class BotKitManager {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Path FILE = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("jerinexbot-kits.json");
     private static final Path RANDOM_WEIGHTS_FILE = net.fabricmc.loader.api.FabricLoader.getInstance().getConfigDir().resolve("jerinexbot-kit-weights.json");
     private static final Map<String, JsonElement> CUSTOM_KITS = new TreeMap<>();
-    private static final Set<String> BUILT_INS = Set.of("sword", "money_smp", "diamond_smp", "netherite_smp");
+    private static final Set<String> BUILT_INS = Set.of("sword", "money_smp", "diamond_smp", "netherite_smp", "weak", "weakkits");
     private static boolean loaded;
     private BotKitManager() {}
 
@@ -159,6 +160,7 @@ public final class BotKitManager {
     private static JsonArray buildPreset(String name, RegistryOps<NbtElement> ops) {
         JsonArray a = new JsonArray();
         for (int i = 0; i < 41; i++) a.add(JsonParser.parseString("{\"id\":\"minecraft:air\",\"count\":0}"));
+        if (name.equals("weak") || name.equals("weakkits")) return buildWeakPreset();
         if (name.equals("sword")) {
             armor(a, "diamond", false);
             put(a, 1, "diamond_sword", 1, null);
@@ -210,6 +212,92 @@ public final class BotKitManager {
             put(a,35,"totem_of_undying",1,null);
         }
         return a;
+    }
+
+    private static JsonArray buildWeakPreset() {
+        JsonArray a = new JsonArray();
+        for (int i = 0; i < 41; i++) a.add(JsonParser.parseString("{\"id\":\"minecraft:air\",\"count\":0}"));
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+
+        String[] helmets = {"", "", "", "leather_helmet", "leather_helmet", "leather_helmet", "leather_helmet",
+            "chainmail_helmet", "chainmail_helmet", "golden_helmet", "golden_helmet",
+            "iron_helmet", "iron_helmet", "iron_helmet", "turtle_helmet", "carved_pumpkin"};
+        String[] chests = {"", "leather_chestplate", "leather_chestplate", "chainmail_chestplate",
+            "golden_chestplate", "iron_chestplate"};
+        String[] legs = {"", "leather_leggings", "leather_leggings", "chainmail_leggings",
+            "golden_leggings", "iron_leggings"};
+        String[] boots = {"", "leather_boots", "leather_boots", "chainmail_boots",
+            "golden_boots", "iron_boots"};
+        weakArmor(a, 39, helmets[r.nextInt(helmets.length)], r);
+        weakArmor(a, 38, chests[r.nextInt(chests.length)], r);
+        weakArmor(a, 37, legs[r.nextInt(legs.length)], r);
+        weakArmor(a, 36, boots[r.nextInt(boots.length)], r);
+
+        String[] hands = {"wooden_sword", "stone_sword", "golden_sword", "iron_sword",
+            "wooden_axe", "stone_axe", "golden_axe", "iron_axe",
+            "wooden_pickaxe", "stone_pickaxe", "iron_pickaxe", "wooden_shovel",
+            "stone_shovel", "wooden_hoe", "bow", "crossbow", "fishing_rod",
+            "flint_and_steel", "water_bucket", "lava_bucket", "shears", "stick", "cobblestone", "dirt", "oak_planks"};
+        String main = hands[r.nextInt(hands.length)];
+        weakPut(a, 0, main, Set.of("cobblestone", "dirt", "oak_planks").contains(main) ? r.nextInt(1, 17) : 1, null, "iron_sword".equals(main) ? r.nextInt(195, 246) : null);
+        if ("bow".equals(main)) weakPut(a, 1, "arrow", r.nextInt(1, 6), null, null);
+        if ("crossbow".equals(main) && r.nextBoolean()) weakPut(a, 1, "arrow", 1, null, null);
+        if (r.nextBoolean()) {
+            String[] blocks = {"cobblestone", "dirt", "oak_planks"};
+            String block = blocks[r.nextInt(blocks.length)];
+            weakPut(a, r.nextInt(2, 9), block, r.nextInt(1, 17), null, null);
+        }
+
+        String[] offhand = {"", "shield", "shield", "torch", "cobblestone", "dirt", "oak_planks",
+            "bread", "baked_potato", "cooked_beef", "cooked_porkchop", "cooked_chicken",
+            "beef", "chicken", "sweet_berries", "rotten_flesh", "apple", "poisonous_potato",
+            "dried_kelp", "feather", "poppy", "dandelion", "bone", "string", "flint",
+            "stick", "bowl", "raw_iron", "coal", "compass", "clock", "arrow", "snowball", "egg"};
+        String off = offhand[r.nextInt(offhand.length)];
+        if (!off.isEmpty()) {
+            int count = switch (off) {
+                case "torch" -> r.nextInt(1, 5);
+                case "cobblestone", "dirt", "oak_planks" -> r.nextInt(1, 17);
+                case "bread" -> r.nextInt(1, 6);
+                case "baked_potato" -> r.nextInt(1, 5);
+                case "dried_kelp" -> r.nextInt(1, 6);
+                case "cooked_beef", "cooked_porkchop" -> r.nextInt(1, 3);
+                case "raw_iron", "cooked_chicken" -> r.nextInt(1, 4);
+                case "rotten_flesh" -> r.nextInt(1, 7);
+                case "coal" -> r.nextInt(1, 5);
+                case "sweet_berries" -> r.nextInt(2, 9);
+                case "apple", "egg" -> r.nextInt(1, 3);
+                case "arrow" -> r.nextInt(1, 4);
+                case "snowball" -> r.nextInt(1, 5);
+                default -> 1;
+            };
+            weakPut(a, 40, off, count, null,
+                "shield".equals(off) && r.nextBoolean() ? r.nextInt(285, 335) : null);
+        }
+        return a;
+    }
+
+    private static void weakArmor(JsonArray a, int slot, String item, ThreadLocalRandom random) {
+        if (item == null || item.isEmpty()) return;
+        Integer dye = null;
+        if (item.startsWith("leather_")) {
+            int style = random.nextInt(3);
+            dye = style == 0 ? null : (style == 1 ? 0x171717 : random.nextInt(0x1000000));
+        }
+        weakPut(a, slot, item, 1, dye, null);
+    }
+
+    private static void weakPut(JsonArray a, int slot, String item, int count, Integer dye, Integer damage) {
+        JsonObject stack = new JsonObject();
+        stack.addProperty("id", "minecraft:" + item);
+        stack.addProperty("count", count);
+        if (dye != null || damage != null) {
+            JsonObject components = new JsonObject();
+            if (dye != null) components.addProperty("minecraft:dyed_color", dye);
+            if (damage != null) components.addProperty("minecraft:damage", damage);
+            stack.add("components", components);
+        }
+        a.set(slot, stack);
     }
 
     private static void armor(JsonArray a, String material, boolean enchanted) {
