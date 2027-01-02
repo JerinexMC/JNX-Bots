@@ -508,9 +508,30 @@ public final class CobwebController {
         if (bot == null || !bot.isAlive()) return false;
         Brain brain = BRAINS.computeIfAbsent(bot.getUuidAsString(), ignored -> new Brain());
         if (handleWebBubble(bot, null, difficulty, tick, brain, false)) return true;
-        // Let the normal food controller finish a needed meal before starting water escape.
-        if (!brain.lowHealthEscapeReady && !brain.webBubbleWaterPending
-            && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) return false;
+        // Web escape always precedes healing. If physically trapped, cancel any
+        // active meal and bypass the usual reaction delay for an immediate water attempt.
+        boolean physicallyWebbed = findPhysicalCobweb(bot) != null;
+        if (physicallyWebbed) {
+            if (bot.isUsingItem() && isFood(bot.getActiveItem())) bot.stopUsingItem();
+            restoreLowHealthFoodSlot(bot, brain);
+            brain.lowHealthSurvivalActive = false;
+            brain.lowHealthFoodActive = false;
+            brain.lowHealthFoodAdopted = false;
+            brain.lowHealthFoodSequenceInitialized = false;
+            brain.lowHealthFoodUsesRemaining = 0;
+            brain.lowHealthFoodStartTick = -1;
+            brain.lowHealthEscapeReady = true;
+            brain.waterWasWebbed = true;
+            brain.waterQuickAttemptDone = true;
+            brain.waterReactionTicks = 0;
+        } else if (!brain.lowHealthEscapeReady && !brain.webBubbleWaterPending
+            && (needsToEat || (bot.isUsingItem() && isFood(bot.getActiveItem())))) {
+            return false;
+        }
+        if (physicallyWebbed && !CobwebConfig.forDifficulty(difficulty).wateringAway) {
+            brain.waterReactionTicks = -1;
+            return false;
+        }
         handleWateringAway(bot, null, difficulty, tick, brain,
             "medium".equals(difficulty) && mediumDurabilityAdvantage);
         if (brain.webBubbleWaterPending && (brain.waterPos != null || brain.waterReactionTicks < 0)) {
@@ -541,7 +562,21 @@ public final class CobwebController {
 
         // Finish an already-running placement before considering another trigger.
         if (brain.waterPos != null) {
-            if (tick - brain.waterPlacedTick < Math.max(1, brain.waterReturnTicks)) return;
+            if (tick - brain.waterPlacedTick < Math.max(1, brain.waterReturnTicks)) {
+                // Keep moving out of the web while the temporary water source is
+                // active. Merely placing water and standing still left bots trapped.
+                Vec3d escape = new Vec3d(bot.getX() - (brain.waterPos.getX() + 0.5), 0.0,
+                    bot.getZ() - (brain.waterPos.getZ() + 0.5));
+                if (escape.lengthSquared() < 1.0E-4) {
+                    double yaw = Math.toRadians(bot.getYaw());
+                    escape = new Vec3d(Math.sin(yaw), 0.0, -Math.cos(yaw));
+                }
+                escape = escape.normalize().multiply(0.18);
+                bot.setVelocity(escape.x, bot.getVelocity().y, escape.z);
+                bot.setSprinting(true);
+                if (bot.isOnGround()) bot.jump();
+                return;
+            }
 
             boolean sourceStillThere = world.getBlockState(brain.waterPos).isOf(Blocks.WATER);
             if (sourceStillThere) {

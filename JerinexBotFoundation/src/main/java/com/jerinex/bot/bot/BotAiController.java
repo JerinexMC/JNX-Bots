@@ -300,6 +300,8 @@ public final class BotAiController {
         float smartPreviousTargetHealth = -1.0f;
         int smartEncounterHits;
         int smartPostHitRetreatTicks;
+        int smartHardBurstTicks;
+        int smartHardBurstCooldown;
         boolean smartForceWindHealEat;
         boolean smartOffensiveDisengage;
         boolean smartWindHealCloseRange;
@@ -609,20 +611,30 @@ public final class BotAiController {
                         || (priorState != null && priorState.armorDisadvantageMode
                             && serverTick >= priorState.nextArmorEatTick
                             && priorState.hitsTaken.size() - priorState.armorEatHitBaseline >= priorState.armorEatHitThreshold)));
-            if (!trappedTarget) {
-                if (!needsFoodBeforeMining
-                    && CobwebController.tickLowHealthCobwebSurvival(bot, target, combatDifficulty(bot), serverTick)) continue;
+            // Own-web escape is unconditional, even when the opponent is trapped.
+            // Healing and offensive actions wait until the bot is physically free.
+            if (isCobwebbed(bot)) {
                 IncomingWindchargeController.cancelIfCobwebbed(bot);
-                // Critical food takes priority over optional web bubbles, defensive
-                // mining, water escapes and incoming-charge reactions. Those routines
-                // used to own the tick and could leave a low bot exposed without eating.
+                if (CobwebController.tickWateringAway(bot, combatDifficulty(bot), serverTick,
+                    false, mediumDurabilityAdvantage)) continue;
+                if (trySmartNaturalWebEscape(bot)) continue;
+                if (bot.isUsingItem() && !bot.getActiveItem().isEmpty()
+                    && isFoodItem(Registries.ITEM.getId(bot.getActiveItem().getItem()).getPath())) {
+                    bot.stopUsingItem();
+                }
+                stop(bot);
+                continue;
+            }
+            if (!trappedTarget) {
+                IncomingWindchargeController.cancelIfCobwebbed(bot);
+                // Critical food takes priority over optional web bubbles and mining
+                // once the bot is free of cobwebs.
                 boolean criticalFoodPriority = needsFoodBeforeMining && hasFoodInInventory(bot);
                 if (!criticalFoodPriority) {
                     if (!needsFoodBeforeMining
                         && CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
                     if (!needsFoodBeforeMining
                         && CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
-                    if (isSmart(bot) && isCobwebbed(bot) && trySmartNaturalWebEscape(bot)) continue;
                     if (isSmart(bot) && priorState != null) {
                         if (isCobwebbed(bot)) priorState.smartWasCobwebbed = true;
                         else if (priorState.smartWasCobwebbed && hasItem(bot, "water_bucket")) {
@@ -2439,6 +2451,27 @@ public final class BotAiController {
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()&&!state.positioningForBackstab){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = combatDifficulty(bot);
         if (isSmart(bot)) {
+            if (state.smartHardBurstCooldown > 0) state.smartHardBurstCooldown--;
+            if (state.smartHardBurstTicks <= 0 && state.smartHardBurstCooldown <= 0
+                && distance >= 2.6 && distance <= 7.5 && RANDOM.nextFloat() < 0.0045f) {
+                state.smartHardBurstTicks = 40 + RANDOM.nextInt(41);
+                state.smartHardBurstCooldown = 180 + RANDOM.nextInt(241);
+                state.preferredStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
+            }
+            if (state.smartHardBurstTicks > 0) {
+                Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+                if (toward.lengthSquared() > 1.0E-5) {
+                    toward = toward.normalize();
+                    Vec3d side = new Vec3d(-toward.z, 0.0, toward.x)
+                        .multiply(state.preferredStrafeSign * 0.20);
+                    Vec3d pressure = toward.multiply(distance > 3.0 ? 0.19 : -0.07).add(side);
+                    Vec3d safe = chooseSafeCombatVelocity(bot, pressure);
+                    if (safe != null) bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+                    bot.setSprinting(safe != null);
+                }
+                state.smartHardBurstTicks--;
+                return;
+            }
             if (state.smartHitStrafeTicks > 0) {
                 Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
                 if (toward.lengthSquared() > 1.0E-5) {
@@ -2897,6 +2930,9 @@ public final class BotAiController {
     private static boolean tickWindchargeHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
         // Never start or continue a healing launch while an offensive mace combo is committed.
         if (MaceController.isComboActive(bot) || bot.getMainHandStack().isOf(Items.MACE)) return false;
+        // A prior temporary aim miss must never suppress reacquiring the opponent
+        // during or immediately after an active wind-charge sequence.
+        if (state.windHealPhase > 0 || state.windChargeAttackPending) state.aimDisabledTicks = 0;
         // Wind charges are never used while the bot is trapped in a cobweb.
         if (isCobwebbed(bot)) {
             if (state.windHealPhase > 0) finishWindchargeHeal(bot, state);
@@ -2978,7 +3014,7 @@ public final class BotAiController {
             bot.getInventory().setSelectedSlot(chargeSlot);
             bot.setYaw(yawToTarget(bot, target));
             bot.setHeadYaw(bot.getYaw());
-            bot.setPitch(preEatCharge ? 90.0f : pitchToTargetFeet(bot, target));
+            bot.setPitch(preEatCharge ? 85.0f : pitchToTargetFeet(bot, target));
             runBotPlayerCommand(bot, "hotbar " + (chargeSlot + 1));
             state.windHealPhase = 1;
             state.windHealTicks = 1;
@@ -2993,7 +3029,7 @@ public final class BotAiController {
                 moveForwardLookingBack(bot, target);
                 // Healing windcharges must launch vertically to boost the bot;
                 // aiming at the opponent here made the charge fly forward and miss.
-                bot.setPitch(90.0f);
+                bot.setPitch(85.0f);
                 bot.setHeadYaw(bot.getYaw());
                 if (--state.windHealTicks <= 0) {
                     if (bot.isOnGround()) bot.jump();
@@ -3004,7 +3040,7 @@ public final class BotAiController {
             } else {
                 bot.setYaw(yawToTarget(bot, target));
                 bot.setHeadYaw(bot.getYaw());
-                bot.setPitch(pitchToTarget(bot, target));
+                bot.setPitch(pitchToTargetFeet(bot, target));
                 if (--state.windHealTicks <= 0) {
                     runBotPlayerCommand(bot, "use once");
                     state.windHealPhase = 2;
@@ -3237,6 +3273,7 @@ public final class BotAiController {
     }
 
     private static void finishWindchargeHeal(ServerPlayerEntity bot, State state) {
+        state.aimDisabledTicks = 0;
         restoreWindHealFoodSlot(bot, state);
         if (state.windHealChargeWasSwapped && state.windHealSourceSlot >= 9
             && state.windHealSourceSlot < bot.getInventory().size()) {
@@ -3427,16 +3464,17 @@ public final class BotAiController {
         // recognizes a survival need.
         boolean goldenAppleReady = bot.getHealth() <= 14.0f && hasGoldenAppleInInventory(bot)
             && (distance >= 6.0 || opponentEating || botOrTargetWebbed || bot.getHealth() <= 8.0f);
-        boolean needsToEat = ((eatAtDistance || eatWithLowerHealth || emergencyEat
+        boolean needsToEat = !isCobwebbed(bot)
+            && (((eatAtDistance || eatWithLowerHealth || emergencyEat
                 || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
                 && bot.getHungerManager().getFoodLevel() < 20)
-            || goldenAppleReady;
+            || goldenAppleReady);
         // Smart's low-health gamble: when both fighters are at five hearts or less
         // and within one heart of each other, hold food until the opponent finishes
         // healing. If that opponent is eating from six blocks away, heal concurrently.
         // Smart must not sit on food while critically injured waiting for a
         // speculative equal-health gamble. Survival takes priority over that feint.
-        if (isSmart(bot) && bot.getHungerManager().getFoodLevel() < 20
+        if (isSmart(bot) && !isCobwebbed(bot) && bot.getHungerManager().getFoodLevel() < 20
             && bot.getHealth() <= 14.0f && hasFoodInInventory(bot)
             && (distance >= 6.0 || opponentEating || botOrTargetWebbed || bot.getHealth() <= 8.0f)) {
             needsToEat = true;
@@ -3624,19 +3662,22 @@ public final class BotAiController {
     }
 
     private static void moveForwardLookingBack(ServerPlayerEntity bot, LivingEntity target) {
-        // Retreat without rotating the body away from the opponent. The old
-        // escapeYaw/headYaw split made Smart look jittery and visually desynced.
+        // Keep the eyes on the opponent while the body actually retreats. Apply a
+        // minimum backward impulse so healing phases do not stall at zero velocity.
         float targetYaw = yawToTarget(bot, target);
         bot.setYaw(targetYaw);
         bot.setHeadYaw(targetYaw);
         Vec3d backward = new Vec3d(Math.sin(Math.toRadians(targetYaw)), 0.0,
-            -Math.cos(Math.toRadians(targetYaw))).normalize().multiply(0.22);
+            -Math.cos(Math.toRadians(targetYaw))).normalize();
+        Vec3d safe = chooseSafeCombatVelocity(bot, backward.multiply(0.24));
+        if (safe == null) {
+            Vec3d current = new Vec3d(bot.getVelocity().x, 0.0, bot.getVelocity().z);
+            if (current.lengthSquared() > 0.0025) safe = current.normalize().multiply(0.12);
+        }
         bot.forwardSpeed = -1.0f;
         bot.sidewaysSpeed = 0.0f;
-        bot.setSprinting(true);
-        Vec3d safe = chooseSafeCombatVelocity(bot, backward);
-        if (safe == null) { bot.setSprinting(false); bot.setVelocity(0.0, bot.getVelocity().y, 0.0); return; }
-        bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+        bot.setSprinting(safe != null);
+        if (safe != null) bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
     }
 
     private static void moveUnderwaterForwardDown(ServerPlayerEntity bot) {
