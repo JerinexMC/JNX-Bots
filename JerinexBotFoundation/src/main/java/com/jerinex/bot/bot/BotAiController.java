@@ -275,6 +275,34 @@ public final class BotAiController {
         boolean pressureTrapSneaking;
         int pressureTrapStrafeSign = RANDOM.nextBoolean() ? -1 : 1;
         long goldenAppleAggroUntil;
+        int smartBackTicks;
+        int smartSpinTicks;
+        int smartLongSpinTicks;
+        boolean smartSpinAxePending;
+        int smartAnnoyingTicks;
+        int smartAnnoyingHits;
+        int smartAnnoyingHitsRequired = 2 + RANDOM.nextInt(2);
+        int smartWebHealCooldown;
+        boolean smartWasCobwebbed;
+        int smartStrafeTicks;
+        int smartHitStrafeTicks;
+        int smartShieldTicks;
+        int smartShieldCooldown;
+        int smartHitsSinceShield;
+        int smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
+        int smartLockInTicks;
+        int smartArmorBreakTicks;
+        int smartTargetArmorPieces = -1;
+        Vec3d smartPreviousTargetVelocity = Vec3d.ZERO;
+        boolean smartHasPreviousTargetVelocity;
+        float smartPreviousTargetHealth = -1.0f;
+        int smartEncounterHits;
+        int smartPostHitRetreatTicks;
+        boolean smartForceWindHealEat;
+        boolean smartOffensiveDisengage;
+        boolean smartWindHealCloseRange;
+        long smartLastHitTick = -1000;
+        double smartLastHitDistance;
     }
 
     public static boolean isCombatTargetAllowed(LivingEntity target) {
@@ -579,7 +607,27 @@ public final class BotAiController {
                 if (!criticalFoodPriority) {
                     if (CobwebController.tickWebBubble(bot, target, combatDifficulty(bot), serverTick)) continue;
                     if (CobwebController.tickDefensiveMining(bot, serverTick, needsFoodBeforeMining)) continue;
-                    if (CobwebController.tickWateringAway(bot, combatDifficulty(bot),
+                    if (isSmart(bot) && isCobwebbed(bot) && trySmartNaturalWebEscape(bot)) continue;
+                    if (isSmart(bot) && priorState != null) {
+                        if (isCobwebbed(bot)) priorState.smartWasCobwebbed = true;
+                        else if (priorState.smartWasCobwebbed && hasItem(bot, "water_bucket")) {
+                            priorState.smartWasCobwebbed = false;
+                            if (tickSmartWebPunish(bot, target, priorState)) continue;
+                        }
+                    }
+                    boolean smartWateringAllowed = true;
+                    if (isSmart(bot)) {
+                        boolean bothWebbedClose = target != null && isCobwebbed(bot) && isCobwebbed(target)
+                            && priorDistance <= 3.0;
+                        boolean justLandedLongHit = priorState != null
+                            && serverTick - priorState.smartLastHitTick <= 2
+                            && priorState.smartLastHitDistance >= 2.6;
+                        boolean closeShielding = target != null && priorDistance <= 3.0
+                            && target.isBlocking() && RANDOM.nextFloat() < 0.35f;
+                        smartWateringAllowed = !bothWebbedClose && !justLandedLongHit
+                            && (priorDistance >= 3.1 || closeShielding);
+                    }
+                    if (smartWateringAllowed && CobwebController.tickWateringAway(bot, combatDifficulty(bot),
                         serverTick, needsFoodBeforeMining && hasFoodInInventory(bot), mediumDurabilityAdvantage)) continue;
                     if (IncomingWindchargeController.tick(bot, serverTick)) continue;
                 }
@@ -628,8 +676,11 @@ public final class BotAiController {
             // Give survival healing first refusal. Otherwise a shield/cobweb mace
             // opportunity can repeatedly take ownership before the wind-charge heal
             // ever gets a chance to start or finish.
-            if (!trappedTarget && bot.getHealth() > 8.0f && !MaceController.isComboActive(bot)
-                && tickWindchargeHeal(bot, target, state)) continue;
+            if (isSmart(bot) && state.smartWebHealCooldown > 0) state.smartWebHealCooldown--;
+            if (isSmart(bot) && bot.getHealth() <= 4.0f && target.getHealth() > bot.getHealth()
+                && state.smartWebHealCooldown <= 0 && tickSmartWebHeal(bot, target, state)) continue;
+            if (!trappedTarget && (!isSmart(bot) || bot.getHealth() > 8.0f || state.windChargeAttackPending)
+                && !MaceController.isComboActive(bot) && tickWindchargeHeal(bot, target, state)) continue;
             // Always tick the mace controller: gating this call on already holding a
             // mace meant bots with a mace in their inventory could never start a combo.
             if (MaceController.tick(bot, target, serverTick, server)) continue;
@@ -840,19 +891,21 @@ public final class BotAiController {
             }
             boolean priorityAction = hasExternalPriorityAction(bot);
 
-            if (combatDifficulty(bot).equals("hard") && state.firstEncounter
-                && hasAxeInHands(target) && distance >= 4.0) {
+            boolean smartMode = isSmart(bot);
+            if ((combatDifficulty(bot).equals("hard") || smartMode) && state.firstEncounter
+                && hasAxeInHands(target)) {
                 state.targetAxeHoldTicks++;
             } else {
                 state.targetAxeHoldTicks = 0;
             }
-            if (combatDifficulty(bot).equals("hard") && state.firstEncounter
+            if ((combatDifficulty(bot).equals("hard") || smartMode) && state.firstEncounter
                 && hasItem(bot, "_axe")
-                && (distance >= 5.0 || (distance >= 4.0 && state.targetAxeHoldTicks > 5))) {
+                && (smartMode ? (distance >= 5.0 || state.targetAxeHoldTicks >= 4)
+                    : (distance >= 5.0 || (distance >= 4.0 && state.targetAxeHoldTicks > 5)))) {
                 state.firstEncounterAxeActive = true;
                 state.firstEncounterAxeUsed = true;
                 state.firstEncounterAxeHits = 0;
-                state.firstEncounterAxeHitsRequired = 1 + RANDOM.nextInt(2);
+                state.firstEncounterAxeHitsRequired = smartMode ? 1 : 1 + RANDOM.nextInt(2);
                 state.firstEncounter = false;
                 state.encounterActive = true;
                 state.encounterTick = serverTick;
@@ -865,6 +918,20 @@ public final class BotAiController {
             boolean diamondSmpKit = isDiamondSmpKit(bot);
             updateMovement(bot, target, state, distance);
             dodgeNearbyCobweb(bot, state);
+            if (smartMode) {
+                if (state.smartShieldCooldown > 0) state.smartShieldCooldown--;
+                if (state.smartAnnoyingTicks > 0) state.smartAnnoyingTicks--;
+                if (state.smartLongSpinTicks > 0) state.smartLongSpinTicks--;
+                if (state.smartLockInTicks > 0) state.smartLockInTicks--;
+                if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks--;
+                int armorPieces = countEquippedArmorPieces(target);
+                if (state.smartTargetArmorPieces >= 0 && armorPieces < state.smartTargetArmorPieces) {
+                    state.smartArmorBreakTicks = 60;
+                    state.windChargeAttackPending = true;
+                    state.smartBackTicks = Math.max(state.smartBackTicks, 8);
+                }
+                state.smartTargetArmorPieces = armorPieces;
+            }
             if (isPressurePlateWebbed(target)) applyPressureTrapStance(bot, target, state);
             else {
                 state.pressureTrapStrafeTicks = 0;
@@ -874,6 +941,7 @@ public final class BotAiController {
                 }
             }
             equipCombatWeapon(bot, target, state);
+            if (smartMode && (state.smartAnnoyingTicks > 0 || state.smartSpinAxePending)) equipBestAxe(bot);
             updateShielding(bot, target, state, distance, BotConfig.forBot(bot.getName().getString()));
             // A trapped opponent is a damage opportunity, not a utility/shielding window.
             // Clear any active use and force a real sword after all defensive item logic.
@@ -974,7 +1042,8 @@ public final class BotAiController {
                 default -> 0.42f;
             };
             boolean diamondAllowsCrit = !diamondSmpKit || (state.successfulHitsInCombo % 3 == 0 && RANDOM.nextFloat() < 0.35f);
-            boolean shouldStartCrit = !nethSmpKit && diamondAllowsCrit
+            boolean smartCritAllowed = !smartMode || targetEatingFood || target.getHealth() <= 12.0f;
+            boolean shouldStartCrit = !nethSmpKit && diamondAllowsCrit && smartCritAllowed
                 && (state.firstEncounterAxeActive || state.critChainActive) && safeForJumpCrit
                 && inCritSpacing && bot.isOnGround() && !state.critJumpPending;
 
@@ -1086,6 +1155,36 @@ public final class BotAiController {
                         state.shieldCounterJumped = false;
                         state.shieldCounterReshieldTicks = 2 + RANDOM.nextInt(4);
                         state.botShielding = false;
+                    }
+                    if (smartMode && target.getHealth() < targetHealthBeforeAttack) {
+                        if (state.smartSpinAxePending) {
+                            state.smartSpinAxePending = false;
+                            equipBestSword(bot);
+                        }
+                        state.smartLastHitTick = serverTick;
+                        state.smartLastHitDistance = distance;
+                        state.smartEncounterHits++;
+                        state.smartHitsSinceShield++;
+                        state.smartStrafeTicks = 0;
+                        state.smartHitStrafeTicks = 4;
+                        if (state.smartAnnoyingTicks > 0) {
+                            state.smartAnnoyingHits++;
+                            if (state.smartAnnoyingHits >= state.smartAnnoyingHitsRequired) {
+                                state.smartAnnoyingTicks = 0;
+                                state.smartAnnoyingHits = 0;
+                                equipBestSword(bot);
+                            }
+                        }
+                        state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
+                        if (target.getHealth() <= 12.0f || targetEatingFood) state.smartLockInTicks = 30;
+                        if (bot.getHealth() <= 8.0f || bot.getHealth() <= target.getHealth() - 2.0f) {
+                            state.smartPostHitRetreatTicks = 20;
+                            state.windChargeAttackPending = true;
+                            state.smartOffensiveDisengage = bot.getHealth() <= 4.0f
+                                || bot.getHealth() < target.getHealth();
+                            state.smartForceWindHealEat = !state.smartOffensiveDisengage;
+                        }
+                        if (state.smartArmorBreakTicks > 0) state.smartArmorBreakTicks = 0;
                     }
                     if (target.getHealth() < targetHealthBeforeAttack && state.backstabPositioned) {
                         state.backstabHits++;
@@ -1230,6 +1329,10 @@ public final class BotAiController {
     }
 
     private static void updateShielding(ServerPlayerEntity bot, LivingEntity target, State state, double distance, BotConfig config) {
+        if (isSmart(bot)) {
+            updateSmartShielding(bot, target, state, distance, config);
+            return;
+        }
         if (!config.shieldingEnabled) {
             if (state.botShielding) bot.clearActiveItem();
             state.botShielding = false;
@@ -1450,6 +1553,141 @@ public final class BotAiController {
             bot.setCurrentHand(Hand.OFF_HAND);
         }
         if (state.botShielding) state.botShieldTicks++;
+    }
+
+    private static boolean tickSmartWebHeal(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (isCobwebbed(bot) || isCobwebbed(target) || target.distanceTo(bot) > 7.0f) return false;
+        int placed = placeSmartPredictedWebs(bot, target, state, 3);
+        if (placed == 0) return false;
+        state.smartWebHealCooldown = 100;
+        state.windChargeAttackPending = true;
+        state.smartForceWindHealEat = true;
+        state.smartWindHealCloseRange = Math.sqrt(bot.squaredDistanceTo(target)) <= 3.0;
+        state.smartPostHitRetreatTicks = 20;
+        return true;
+    }
+
+    private static boolean tickSmartWebPunish(ServerPlayerEntity bot, LivingEntity target, State state) {
+        if (target == null || !target.isAlive() || target.distanceTo(bot) > 7.0f) return false;
+        return placeSmartPredictedWebs(bot, target, state, 1) > 0;
+    }
+
+    private static int placeSmartPredictedWebs(ServerPlayerEntity bot, LivingEntity target, State state, int maximum) {
+        int slot = -1;
+        for (int i = 0; i < Math.min(36, bot.getInventory().size()); i++) {
+            if (bot.getInventory().getStack(i).isOf(Items.COBWEB)
+                && bot.getInventory().getStack(i).getCount() >= maximum) { slot = i; break; }
+        }
+        if (slot < 0) return 0;
+        Vec3d velocity = target.getVelocity();
+        Vec3d acceleration = velocity.subtract(state.smartPreviousTargetVelocity);
+        java.util.LinkedHashSet<BlockPos> predictions = new java.util.LinkedHashSet<>();
+        for (int ticks : new int[] {2, 4, 6}) {
+            Vec3d predicted = new Vec3d(target.getX(), target.getY(), target.getZ()).add(velocity.multiply(ticks))
+                .add(acceleration.multiply(0.5 * ticks * ticks));
+            predictions.add(BlockPos.ofFloored(predicted.x, predicted.y, predicted.z));
+        }
+        int placed = 0;
+        for (BlockPos pos : predictions) {
+            if (placed >= maximum) break;
+            if (!bot.getEntityWorld().getBlockState(pos).isReplaceable()
+                || !bot.getEntityWorld().getBlockState(pos.up()).isAir()) continue;
+            if (bot.getEntityWorld().setBlockState(pos, Blocks.COBWEB.getDefaultState(), 3)) {
+                bot.getInventory().getStack(slot).decrement(1);
+                placed++;
+            }
+        }
+        if (placed > 0) {
+            bot.getInventory().markDirty();
+            bot.playerScreenHandler.sendContentUpdates();
+        }
+        return placed;
+    }
+
+    private static int countEquippedArmorPieces(LivingEntity entity) {
+        int count = 0;
+        for (net.minecraft.entity.EquipmentSlot slot : new net.minecraft.entity.EquipmentSlot[] {
+            net.minecraft.entity.EquipmentSlot.HEAD, net.minecraft.entity.EquipmentSlot.CHEST,
+            net.minecraft.entity.EquipmentSlot.LEGS, net.minecraft.entity.EquipmentSlot.FEET
+        }) {
+            if (!entity.getEquippedStack(slot).isEmpty()) count++;
+        }
+        return count;
+    }
+
+    private static boolean trySmartNaturalWebEscape(ServerPlayerEntity bot) {
+        var world = bot.getEntityWorld();
+        BlockPos feet = bot.getBlockPos();
+        Vec3d[] directions = new Vec3d[] {
+            new Vec3d(1, 0, 0), new Vec3d(-1, 0, 0),
+            new Vec3d(0, 0, 1), new Vec3d(0, 0, -1)
+        };
+        for (Vec3d direction : directions) {
+            BlockPos next = feet.add((int) direction.x, 0, (int) direction.z);
+            BlockPos nextHead = next.up();
+            if (world.getBlockState(next).isOf(Blocks.COBWEB)
+                || world.getBlockState(nextHead).isOf(Blocks.COBWEB)
+                || !world.getBlockState(next).getCollisionShape(world, next).isEmpty()
+                || !world.getBlockState(nextHead).getCollisionShape(world, nextHead).isEmpty()) continue;
+            Vec3d movement = direction.multiply(0.16);
+            Vec3d safe = chooseSafeCombatVelocity(bot, movement);
+            if (safe == null) continue;
+            bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+            bot.setSprinting(true);
+            return true;
+        }
+        return false;
+    }
+
+    private static void updateSmartShielding(ServerPlayerEntity bot, LivingEntity target, State state,
+                                              double distance, BotConfig config) {
+        if (!config.shieldingEnabled || !hasItem(bot, "shield")) {
+            if (state.botShielding || bot.isUsingItem()) bot.clearActiveItem();
+            state.botShielding = false;
+            state.smartShieldTicks = 0;
+            return;
+        }
+        boolean eating = target.isUsingItem() && !target.getActiveItem().isEmpty()
+            && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+        boolean lowTarget = target.getHealth() <= 12.0f;
+        boolean lockIn = eating || lowTarget || state.smartLockInTicks > 0;
+        if (state.smartAnnoyingTicks > 0 && state.botShieldDisabledTicks > 0
+            && state.smartLongSpinTicks <= 0 && state.smartSpinTicks <= 0) {
+            state.smartLongSpinTicks = 40;
+        }
+        if (lockIn || distance > 3.5 || state.botShieldDisabledTicks > 0
+            || bot.getItemCooldownManager().isCoolingDown(Items.SHIELD.getDefaultStack())) {
+            if (state.botShielding || bot.isUsingItem()) bot.clearActiveItem();
+            state.botShielding = false;
+            state.smartShieldTicks = 0;
+            return;
+        }
+        if (state.botShielding && state.smartShieldTicks > 0) {
+            state.smartShieldTicks--;
+            bot.setCurrentHand(Hand.OFF_HAND);
+            if (state.smartShieldTicks == 0) {
+                bot.clearActiveItem();
+                state.botShielding = false;
+                state.smartShieldCooldown = 8;
+                state.smartStrafeTicks = 12;
+            }
+            return;
+        }
+        boolean highHealthTarget = target.getHealth() / Math.max(1.0f, target.getMaxHealth()) >= 0.85f;
+        boolean closeShieldDrop = distance <= 3.3 && state.smartShieldCooldown <= 0;
+        boolean highHealthCycle = ((highHealthTarget && state.smartHitsSinceShield >= state.smartShieldHitsRequired)
+                || state.smartArmorBreakTicks > 0 || state.smartAnnoyingTicks > 0)
+            && distance <= 3.5 && state.smartShieldCooldown <= 0;
+        if (closeShieldDrop || highHealthCycle) {
+            if (!bot.getOffHandStack().isOf(Items.SHIELD)) equipOffhandFromInventory(bot, "shield");
+            if (bot.getOffHandStack().isOf(Items.SHIELD)) {
+                bot.setCurrentHand(Hand.OFF_HAND);
+                state.botShielding = true;
+                state.smartShieldTicks = (highHealthCycle || state.smartAnnoyingTicks > 0) ? 12 : 10;
+                state.smartHitsSinceShield = 0;
+                state.smartShieldHitsRequired = 1 + RANDOM.nextInt(2);
+            }
+        }
     }
 
     private static boolean hasItem(ServerPlayerEntity bot, String path) {
@@ -2050,6 +2288,92 @@ public final class BotAiController {
         }
         if(bot.horizontalCollision&&bot.isOnGround()&&state.obstacleJumpCooldown<=0&&!bot.isTouchingWater()&&!bot.isClimbing()&&!state.positioningForBackstab){bot.jump();state.obstacleJumpCooldown=12;}
         String difficulty = combatDifficulty(bot);
+        if (isSmart(bot)) {
+            if (state.smartHitStrafeTicks > 0) {
+                Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+                if (toward.lengthSquared() > 1.0E-5) {
+                    toward = toward.normalize();
+                    Vec3d side = new Vec3d(-toward.z, 0.0, toward.x)
+                        .multiply(state.preferredStrafeSign * 0.18);
+                    Vec3d move = state.smartHitStrafeTicks > 2
+                        ? toward.multiply(-0.10).add(side) : toward.multiply(0.10).subtract(side);
+                    Vec3d safe = chooseSafeCombatVelocity(bot, move);
+                    if (safe != null) bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+                }
+                state.smartHitStrafeTicks--;
+                bot.setSprinting(true);
+                return;
+            }
+            if (state.smartStrafeTicks > 0) {
+                Vec3d toward = new Vec3d(target.getX() - bot.getX(), 0.0, target.getZ() - bot.getZ());
+                if (toward.lengthSquared() > 1.0E-5) {
+                    toward = toward.normalize();
+                    Vec3d side = new Vec3d(-toward.z, 0.0, toward.x)
+                        .multiply(state.preferredStrafeSign * 0.17);
+                    Vec3d move = toward.multiply(0.12).add(side);
+                    Vec3d safe = chooseSafeCombatVelocity(bot, move);
+                    if (safe != null) bot.setVelocity(safe.x, bot.getVelocity().y, safe.z);
+                }
+                bot.setSprinting(true);
+                state.smartStrafeTicks--;
+                return;
+            }
+            if (state.smartArmorBreakTicks > 0 && distance >= 3.5
+                && state.smartBackTicks <= 0 && RANDOM.nextFloat() < 0.12f) {
+                state.smartBackTicks = 5 + RANDOM.nextInt(4);
+            }
+            Vec3d targetVelocity = target.getVelocity();
+            Vec3d awayDirection = new Vec3d(bot.getX() - target.getX(), 0.0, bot.getZ() - target.getZ());
+            if (awayDirection.lengthSquared() > 1.0E-5) {
+                Vec3d acceleration = targetVelocity.subtract(state.smartPreviousTargetVelocity);
+                boolean acceleratingAtBot = state.smartHasPreviousTargetVelocity
+                    && acceleration.dotProduct(awayDirection.normalize()) > 0.035;
+                if (distance >= 3.2 && distance <= 6.0 && acceleratingAtBot
+                    && state.smartBackTicks <= 0 && state.smartSpinTicks <= 0
+                    && !state.botShielding && !state.autoEating) {
+                    state.smartBackTicks = 5 + RANDOM.nextInt(4);
+                }
+            }
+            state.smartPreviousTargetVelocity = targetVelocity;
+            state.smartHasPreviousTargetVelocity = true;
+            if (state.smartBackTicks > 0) {
+                moveForwardLookingBack(bot, target);
+                state.smartBackTicks--;
+                return;
+            }
+            if (state.smartSpinTicks > 0 || state.smartLongSpinTicks > 0) {
+                moveForwardLookingBack(bot, target);
+                bot.setYaw(bot.getYaw() + (state.smartLongSpinTicks > 0 ? 18.0f : 36.0f));
+                bot.setHeadYaw(yawToTarget(bot, target));
+                if (state.smartSpinTicks > 0) state.smartSpinTicks--;
+                else state.smartLongSpinTicks--;
+                if (state.smartSpinTicks == 0 && state.smartLongSpinTicks == 0) {
+                    state.smartSpinAxePending = true;
+                    equipBestAxe(bot);
+                }
+                return;
+            }
+            if (state.smartPostHitRetreatTicks > 0) {
+                moveForwardLookingBack(bot, target);
+                state.smartPostHitRetreatTicks--;
+                return;
+            }
+            if (distance <= 4.0 && state.smartSpinTicks == 0 && state.smartLongSpinTicks == 0
+                && !state.botShielding && !state.autoEating && RANDOM.nextFloat() < 0.0035f) {
+                state.smartSpinTicks = 10;
+                if (RANDOM.nextFloat() < 0.20f) state.smartLongSpinTicks = 30;
+                equipBestAxe(bot);
+                moveForwardLookingBack(bot, target);
+                return;
+            }
+            if (distance <= 3.3 && state.smartAnnoyingTicks <= 0 && !state.autoEating
+                && !state.botShielding && RANDOM.nextFloat() < 0.0015f) {
+                state.smartAnnoyingTicks = 100;
+                state.smartAnnoyingHits = 0;
+                state.smartAnnoyingHitsRequired = 2 + RANDOM.nextInt(2);
+                equipBestAxe(bot);
+            }
+        }
         boolean targetHoldingFood = isFoodItem(Registries.ITEM.getId(target.getMainHandStack().getItem()).getPath())
             || isFoodItem(Registries.ITEM.getId(target.getOffHandStack().getItem()).getPath())
             || (target.isUsingItem() && !target.getActiveItem().isEmpty()
@@ -2431,11 +2755,21 @@ public final class BotAiController {
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             boolean needsFood = shouldEatBeforeWindcharge(bot, target, state, distance);
             boolean lowArmor = hasArmorPieceAtOrBelowDurability(bot, 0.20);
+            boolean opponentEatingForGamble = target.isUsingItem() && !target.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+            boolean smartGambleWait = isSmart(bot) && bot.getHealth() <= 10.0f
+                && target.getHealth() <= 10.0f && Math.abs(bot.getHealth() - target.getHealth()) <= 2.0f
+                && target.getHealth() < target.getMaxHealth()
+                && !(opponentEatingForGamble && distance >= 6.0);
+            if (smartGambleWait) needsFood = false;
             // Healing launches are a separate, more reliable action than offensive
             // wind-charge-away attacks. If food is needed, prefer a vertical launch.
-            boolean preEatCharge = needsFood && hasWindChargeInInventory(bot)
-                && serverTick >= state.nextWindchargeHealTick;
-            boolean comboCharge = state.windChargeAttackPending && distance <= 4.0
+            boolean smartForceEat = isSmart(bot) && state.smartForceWindHealEat
+                && hasFoodInInventory(bot) && !state.smartOffensiveDisengage && !smartGambleWait;
+            boolean preEatCharge = (needsFood || smartForceEat) && hasWindChargeInInventory(bot)
+                && serverTick >= state.nextWindchargeHealTick && !state.smartOffensiveDisengage;
+            boolean comboCharge = state.windChargeAttackPending
+                && distance <= (isSmart(bot) && state.smartOffensiveDisengage ? 6.0 : 4.0)
                 && !isCobwebbed(target) && target.getHealth() > bot.getHealth()
                 && hasWindChargeInInventory(bot);
             boolean spacingCharge = !needsFood && distance >= 3.1 && distance <= 4.0
@@ -2457,6 +2791,10 @@ public final class BotAiController {
             }
             state.windHealSlot = chargeSlot;
             state.windHealThenEat = preEatCharge;
+            if (preEatCharge && isSmart(bot)) {
+                state.smartWindHealCloseRange = distance <= 3.0;
+                state.smartForceWindHealEat = false;
+            }
             state.windHealGroundEatUsed = false;
             state.windChargeAttackPending = false;
             if (preEatCharge && bot.isTouchingWater()) {
@@ -2548,7 +2886,7 @@ public final class BotAiController {
         if (state.windHealPhase == 6) {
             bot.getInventory().setSelectedSlot(state.windHealSlot);
             if (--state.windHealTicks > 0) return true;
-            state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(3);
+            state.windHealFoodUsesRemaining = isSmart(bot) ? 1 + RANDOM.nextInt(4) : 1 + RANDOM.nextInt(3);
             state.windHealPhase = 3;
             return true;
         }
@@ -2559,15 +2897,26 @@ public final class BotAiController {
             if (--state.windHealTicks > 0) return true;
             bot.setPitch(state.windHealPreviousPitch);
             if (!state.windHealThenEat) {
+                boolean followWithSmartHeal = isSmart(bot) && state.smartOffensiveDisengage;
                 finishWindchargeHeal(bot, state);
+                if (followWithSmartHeal) {
+                    state.smartOffensiveDisengage = false;
+                    state.smartForceWindHealEat = true;
+                    state.windChargeAttackPending = true;
+                }
                 return false;
             }
-            state.windHealFoodUsesRemaining = 1 + RANDOM.nextInt(2);
+            state.windHealFoodUsesRemaining = isSmart(bot) ? 1 + RANDOM.nextInt(4) : 1 + RANDOM.nextInt(2);
             state.windHealPhase = 3;
             return true;
         }
 
         if (state.windHealPhase == 3) {
+            if (isSmart(bot) && state.smartWindHealCloseRange
+                && (bot.getHealth() >= 17.0f || bot.getHungerManager().getFoodLevel() >= 20)) {
+                finishWindchargeHeal(bot, state);
+                return false;
+            }
             if (bot.isUsingItem()) {
                 if (bot.isTouchingWater()) moveUnderwaterForwardDown(bot);
                 else moveForwardLookingBack(bot, target);
@@ -2918,6 +3267,13 @@ public final class BotAiController {
         boolean needsToEat = (eatAtDistance || eatWithLowerHealth || emergencyEat
                 || webbedTargetEmergencyEat || crowdedEmergencyEat || armorDisadvantageEat)
             && bot.getHungerManager().getFoodLevel() < 20;
+        // Smart's low-health gamble: when both fighters are at five hearts or less
+        // and within one heart of each other, hold food until the opponent finishes
+        // healing. If that opponent is eating from six blocks away, heal concurrently.
+        boolean smartGamble = isSmart(bot) && bot.getHealth() <= 10.0f && target.getHealth() <= 10.0f
+            && Math.abs(bot.getHealth() - target.getHealth()) <= 2.0f;
+        if (smartGamble && !(opponentEating && distance >= 6.0)
+            && target.getHealth() < target.getMaxHealth()) needsToEat = false;
 
         if (bot.isTouchingWater() && needsToEat && hasFoodInInventory(bot) && !bot.isUsingItem()) {
             if (!state.underwaterEatPreparing) {
@@ -3953,9 +4309,13 @@ public final class BotAiController {
         bot.setVelocity(0.0, bot.getVelocity().y, 0.0);
     }
 
+    private static boolean isSmart(ServerPlayerEntity bot) {
+        return "smart".equals(BotManager.difficulty(bot.getName().getString()));
+    }
+
     private static String combatDifficulty(ServerPlayerEntity bot) {
         String difficulty = BotManager.difficulty(bot.getName().getString());
-        return "nn".equals(difficulty) ? "hard" : difficulty;
+        return ("nn".equals(difficulty) || "smart".equals(difficulty)) ? "hard" : difficulty;
     }
 
     private static String key(String name) {

@@ -38,6 +38,7 @@ public final class BotCommands {
                         .then(literal("normal").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "normal")))
                         .then(literal("medium").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "medium")))
                         .then(literal("hard").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "hard")))
+                        .then(literal("smart").executes(context -> spawn(context.getSource(), StringArgumentType.getString(context, "name"), "smart")))
                     )
                 )
                 .then(literal("difficulty")
@@ -45,14 +46,14 @@ public final class BotCommands {
                         .then(argument("name", StringArgumentType.word())
                             .then(argument("difficulty", StringArgumentType.word())
                                 .suggests((context, builder) -> {
-                                    builder.suggest("easy"); builder.suggest("medium"); builder.suggest("hard"); builder.suggest("default");
+                                    builder.suggest("easy"); builder.suggest("medium"); builder.suggest("hard"); builder.suggest("smart"); builder.suggest("default");
                                     return builder.buildFuture();
                                 })
                                 .executes(context -> {
                                     String name = StringArgumentType.getString(context, "name");
                                     String difficulty = StringArgumentType.getString(context, "difficulty");
                                     if (!BotManager.setDifficulty(name, difficulty)) {
-                                        context.getSource().sendError(Text.literal("Bot not found, or difficulty must be easy, medium, hard, or default."));
+                                        context.getSource().sendError(Text.literal("Bot not found, or difficulty must be easy, medium, hard, smart, or default."));
                                         return 0;
                                     }
                                     context.getSource().sendFeedback(() -> Text.literal(name + " difficulty changed to " + difficulty + " immediately."), false);
