@@ -2755,10 +2755,17 @@ public final class BotAiController {
             double distance = Math.sqrt(bot.squaredDistanceTo(target));
             boolean needsFood = shouldEatBeforeWindcharge(bot, target, state, distance);
             boolean lowArmor = hasArmorPieceAtOrBelowDurability(bot, 0.20);
+            boolean opponentEatingForGamble = target.isUsingItem() && !target.getActiveItem().isEmpty()
+                && isFoodItem(Registries.ITEM.getId(target.getActiveItem().getItem()).getPath());
+            boolean smartGambleWait = isSmart(bot) && bot.getHealth() <= 10.0f
+                && target.getHealth() <= 10.0f && Math.abs(bot.getHealth() - target.getHealth()) <= 2.0f
+                && target.getHealth() < target.getMaxHealth()
+                && !(opponentEatingForGamble && distance >= 6.0);
+            if (smartGambleWait) needsFood = false;
             // Healing launches are a separate, more reliable action than offensive
             // wind-charge-away attacks. If food is needed, prefer a vertical launch.
             boolean smartForceEat = isSmart(bot) && state.smartForceWindHealEat
-                && hasFoodInInventory(bot) && !state.smartOffensiveDisengage;
+                && hasFoodInInventory(bot) && !state.smartOffensiveDisengage && !smartGambleWait;
             boolean preEatCharge = (needsFood || smartForceEat) && hasWindChargeInInventory(bot)
                 && serverTick >= state.nextWindchargeHealTick && !state.smartOffensiveDisengage;
             boolean comboCharge = state.windChargeAttackPending
