@@ -57,6 +57,7 @@ public final class SmartMendingController {
         if (mending == null) return false;
 
         Session session = SESSIONS.get(bot.getUuid());
+        boolean justCreated = session == null;
         int[] equipped = equippedMendingPieces(bot, mending);
         boolean hasBottle = session != null || findBottleSlot(bot) >= 0;
         boolean shouldStart = hasBottle && hasCriticalPiece(bot, equipped);
@@ -71,7 +72,6 @@ public final class SmartMendingController {
             SESSIONS.put(bot.getUuid(), session);
         }
 
-        boolean justCreated = session == null;
         double distance = target == null || !target.isAlive()
             ? Double.POSITIVE_INFINITY : Math.sqrt(bot.squaredDistanceTo(target));
         if (target != null && target.isAlive() && distance <= 3.0) {
