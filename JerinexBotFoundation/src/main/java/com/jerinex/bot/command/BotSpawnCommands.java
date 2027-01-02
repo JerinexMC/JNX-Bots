@@ -2,6 +2,7 @@ package com.jerinex.bot.command;
 
 import com.jerinex.bot.bot.BotKitManager;
 import com.jerinex.bot.bot.BotManager;
+import com.jerinex.bot.bot.AudienceController;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -468,7 +469,45 @@ public final class BotSpawnCommands {
                     + " tracked player-, bot-, setblock-, and fill-placed block(s)."), false);
                 return removed;
             })));
+        dispatcher.register(literal("nexbot")
+            .then(literal("audience")
+                .then(literal("clear").executes(ctx -> {
+                    int removed = AudienceController.clear(ctx.getSource().getServer());
+                    ctx.getSource().sendFeedback(() -> Text.literal("Removed " + removed + " audience player(s)."), false);
+                    return removed;
+                }))
+                .then(argument("shape", StringArgumentType.word())
+                    .suggests((ctx, builder) -> {
+                        for (String shape : List.of("circle", "square", "scrambled", "irregular", "random")) builder.suggest(shape);
+                        return builder.buildFuture();
+                    })
+                    .then(argument("radius", IntegerArgumentType.integer(3, 64))
+                        .then(argument("count", IntegerArgumentType.integer(1, 64))
+                            .executes(ctx -> startAudience(ctx.getSource(),
+                                StringArgumentType.getString(ctx, "shape"),
+                                IntegerArgumentType.getInteger(ctx, "radius"),
+                                IntegerArgumentType.getInteger(ctx, "count"), null))
+                            .then(argument("kit", StringArgumentType.word())
+                                .suggests((ctx, builder) -> { suggestKits(builder); return builder.buildFuture(); })
+                                .executes(ctx -> startAudience(ctx.getSource(),
+                                    StringArgumentType.getString(ctx, "shape"),
+                                    IntegerArgumentType.getInteger(ctx, "radius"),
+                                    IntegerArgumentType.getInteger(ctx, "count"),
+                                    StringArgumentType.getString(ctx, "kit")))))))));
 
+    }
+
+    private static int startAudience(ServerCommandSource source, String shape, int radius, int count, String kit) {
+        try {
+            int spawned = AudienceController.spawn(source, shape, radius, count, kit);
+            source.sendFeedback(() -> Text.literal("Audience spawned: " + spawned + "/" + count
+                + " viewers (" + shape + ", radius " + radius + ")."
+                + (kit == null ? " Naked." : " Kit: " + kit + ".")), false);
+            return spawned;
+        } catch (IllegalArgumentException exception) {
+            source.sendError(Text.literal(exception.getMessage()));
+            return 0;
+        }
     }
 
     private static String randomJumpStyle() {
